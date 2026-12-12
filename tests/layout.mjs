@@ -14,6 +14,7 @@ const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 try {
   await page.addInitScript(() => {
+    window.dictationCalls = []
     window.played = []
     window.sent = []
     let receive
@@ -78,6 +79,13 @@ try {
     Object.defineProperty(window.chrome, 'webview', {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
+          if (op === 'dictationKey' || op === 'dictate') {
+            window.dictationCalls.push({ op, data, focused: document.activeElement.id })
+            if (data === 'Ctrl+Alt+X') {
+              setTimeout(() => incoming({ id: host, error: { message: 'Shortcut already in use' } }), 1)
+              return
+            }
+          }
           if (op === 'speak') {
             window.played.push(data.text)
             return
@@ -92,7 +100,7 @@ try {
                     op === 'folder'
                       ? 'R:\\Tests'
                       : op === 'voices'
-                        ? [{ name: 'Test', gender: 'Female' }]
+                        ? [{ name: 'Test voice', gender: 'Female', language: 'en-US' }]
                         : null,
                 }),
               1,
@@ -168,11 +176,47 @@ try {
   console.log('Passed project matching, resume, configuration notices and account usage')
   await page.screenshot({ path: '.test/navigation.png' })
   await page.keyboard.press('Control+,')
+  const mic = page.getByRole('button', { name: 'Start voice typing' })
+  const hotkey = page.getByLabel('Shortcut key')
+  await hotkey.selectOption('X')
+  await page.getByRole('button', { name: 'Apply', exact: true }).click()
+  await page.getByText('Shortcut already in use').waitFor()
+  await page.getByText('Global shortcut · Ctrl + Alt + Space').waitFor()
+  await page.getByRole('button', { name: 'Disable', exact: true }).click()
+  await page.getByText('Global shortcut off').waitFor()
+  await page.getByLabel('Shortcut modifiers').selectOption('Ctrl+Shift')
+  await hotkey.selectOption('F9')
+  await page.getByRole('button', { name: 'Apply', exact: true }).click()
+  await page.getByText('Global shortcut · Ctrl + Shift + F9').waitFor()
+  assert.equal(
+    await page.evaluate(() => JSON.parse(localStorage.preferences).dictationKey),
+    'Ctrl+Shift+F9',
+  )
+  await page.screenshot({ path: '.test/voice-settings.png' })
   await page.getByText('Appearance', { exact: true }).click()
   await page.getByLabel('Layout', { exact: true }).selectOption('Portrait')
   await page.waitForSelector('.portrait')
   await page.getByLabel('Layout', { exact: true }).selectOption('Auto')
   await page.keyboard.press('Escape')
+  const draft = page.locator('#draft')
+  await draft.fill('Keep this draft. ')
+  await mic.click()
+  await page.waitForFunction(() => window.dictationCalls.some((x) => x.op === 'dictate'))
+  await page.keyboard.insertText('Dictated phrase')
+  assert.equal(await draft.inputValue(), 'Keep this draft. Dictated phrase')
+  await page.keyboard.press('Backspace')
+  assert.equal(await draft.inputValue(), 'Keep this draft. Dictated phras')
+  await page.keyboard.press('Control+,')
+  await page.evaluate(() => window.incoming({ dictate: true }))
+  await page.waitForFunction(() => window.dictationCalls.filter((x) => x.op === 'dictate').length === 2)
+  assert.ok(
+    await page.evaluate(() =>
+      window.dictationCalls.filter((x) => x.op === 'dictate').every((x) => x.focused === 'draft'),
+    ),
+  )
+  assert.ok(await page.evaluate(() => !window.sent.some((x) => x.method === 'turn/start')))
+  await draft.fill('')
+  console.log('Passed hotkey change, conflict, disable, focus and editable dictation without sending')
   await page.locator('#draft').pressSequentially('Test prompt', { delay: 2 })
   assert.equal(await page.locator('#draft').inputValue(), 'Test prompt')
   await page.locator('#draft').press('Enter')

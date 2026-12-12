@@ -2,6 +2,7 @@
 
 - Windows desktop client for Codex with ChatGPT sign-in
 - Animated ASCII avatar that reacts to agent activity and speech
+- Online Windows voice typing with a customizable global shortcut and editable drafts
 - Selective text-to-speech with Windows voices and optional Piper support
 - Separate dialogue history and live logs for commands, tools, and file changes
 - Codex projects, recent chats, conversation management, and attachments
@@ -9,4 +10,5 @@
 - Windows tray support for background tasks and notifications
 - Native Codex permissions, approvals, and sandboxing
 - Dark mode with resizable landscape and portrait layouts
+
 

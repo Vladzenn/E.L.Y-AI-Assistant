@@ -33,6 +33,7 @@ export const defaults = {
   onnx: '',
   categories: { Progress: true, Final: true, Questions: true, Warnings: true },
   sendEnter: true,
+  dictationKey: 'Ctrl+Alt+Space',
 }
 export type Settings = typeof defaults
 export const pref: Settings = { ...defaults, ...JSON.parse(localStorage.getItem('preferences') || '{}') }
@@ -74,6 +75,10 @@ export const state = {
   voices: rows(),
   speaking: false,
   paused: false,
+  binding: false,
+  activeKey: '',
+  bindingError: '',
+  startingVoice: false,
   current: null as Row | null,
 }
 let version = 0,
@@ -446,6 +451,10 @@ export function status() {
   return state.phase
 }
 export function events(x: Row) {
+  if (x.dictate) {
+    window.dispatchEvent(new Event('voiceTyping'))
+    return
+  }
   const { method, params: p } = x
   if (x.visibility !== undefined) {
     const restored = !state.visible && x.visibility

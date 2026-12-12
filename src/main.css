@@ -1132,3 +1132,51 @@ aside > .navScroll {
     padding: 6px;
   }
 }
+.composer .microphone {
+  margin-left: auto;
+  flex: none;
+  color: var(--accent);
+}
+.composer .send {
+  margin-left: 0;
+}
+.dictationTitle,
+.keyControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dictationTitle {
+  font-weight: 600;
+  color: var(--accent);
+}
+.dictation p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 8px 0 12px;
+}
+.dictation .line {
+  min-height: 34px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 4px 0;
+}
+.dictation p.warn {
+  color: #f2a69b;
+}
+.keyControls {
+  flex-wrap: wrap;
+}
+.keyControls select:first-child {
+  flex: 1;
+}
+.keyControls button {
+  padding: 8px 13px;
+}
+.keyControls button svg {
+  width: 14px;
+}
+.composer .keyConflict {
+  color: #e6be85;
+}

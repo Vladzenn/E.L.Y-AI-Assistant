@@ -16,7 +16,7 @@ static class Program
         ApplicationConfiguration.Initialize();
         var test = args.Contains("--exit-on-close");
 #if DEBUG
-        test |= Environment.GetEnvironmentVariable("ELY_VERIFY") == "1";
+        test |= Environment.GetEnvironmentVariable("ELY_VERIFY") == "1" || Environment.GetEnvironmentVariable("ELY_VOICE_TEST") == "1";
 #endif
         var name = @"Local\ELY.Desktop." + Environment.UserName + (test ? ".test." + Environment.ProcessId : "");
         using var activate = new EventWaitHandle(false, EventResetMode.AutoReset, name, out bool first);
@@ -33,7 +33,7 @@ static class Program
 }
 
 record Placement(Rectangle Bounds, bool Maximized, bool Full);
-sealed class Desktop : Form
+sealed partial class Desktop : Form
 {
     readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(12, 15, 20) };
     readonly string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ELY");
@@ -45,6 +45,8 @@ sealed class Desktop : Form
     Rectangle normal;
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    readonly Dictation dictation;
+    readonly bool testInstance;
     readonly NotifyIcon tray = new();
     readonly ContextMenuStrip menu = new();
     bool exiting, wasMax;
@@ -67,6 +69,13 @@ sealed class Desktop : Form
     }
     public Desktop(bool exitOnClose)
     {
+        testInstance = exitOnClose;
+        dictation = new Dictation(() =>
+        {
+            if (exiting || IsDisposed || !Enabled || web.CoreWebView2 == null) return;
+            RestoreWindow();
+            Emit(new { dictate = true });
+        });
         Text = "E.L.Y";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         menu.Items.Add("Open E.L.Y", null, (_, _) => RestoreWindow());
@@ -95,6 +104,7 @@ sealed class Desktop : Form
         StartPosition = FormStartPosition.CenterScreen;
 
 #if DEBUG
+        if (Environment.GetEnvironmentVariable("ELY_VOICE_TEST") == "1") home = Path.Combine(Environment.CurrentDirectory, "voice-test-profile");
         if (Environment.GetEnvironmentVariable("ELY_VERIFY") == "1") home = Path.Combine(Environment.CurrentDirectory, "profile");
 #endif
         Directory.CreateDirectory(home);
@@ -105,6 +115,7 @@ sealed class Desktop : Form
         {
             try { File.WriteAllText(PlacementPath, JsonSerializer.Serialize(new Placement(full ? normal : Resting, full ? maximized : IsMax, full))); } catch { }
             tray.Visible = false;
+            dictation.Dispose();
             tray.Dispose();
             menu.Dispose();
             Voice.Cancel(); Shutdown();
@@ -165,6 +176,8 @@ sealed class Desktop : Form
             core.DocumentTitleChanged += (_, _) => Text = core.DocumentTitle;
 
 #if DEBUG
+            if (Environment.GetEnvironmentVariable("ELY_VOICE_TEST") == "1")
+                core.NavigationCompleted += async (_, _) => await VerifyDictation();
             if (Environment.GetEnvironmentVariable("ELY_VERIFY") == "1")
             {
                 core.NavigationCompleted += async (_, _) =>
@@ -267,6 +280,17 @@ sealed class Desktop : Form
                     break;
 #endif
                 case "connect": Connect(); break;
+                case "dictationKey":
+                    if (!testInstance) dictation.Bind(msg.GetProperty("data").GetString() ?? "");
+                    break;
+                case "dictate":
+                    await dictation.Start(Handle, async () =>
+                    {
+                        if (!Visible || !Enabled || !web.ContainsFocus || web.CoreWebView2 == null) return false;
+                        return await web.CoreWebView2.ExecuteScriptAsync(
+                            "document.hasFocus() && document.activeElement?.id === 'draft' && !document.activeElement.disabled && !document.querySelector('.modal,.approval')") == "true";
+                    });
+                    break;
                 case "fullscreen": Toggle(); break;
                 case "notify":
                     if (tray.Visible && (!Visible || WindowState == FormWindowState.Minimized))
@@ -294,5 +318,4 @@ sealed class Desktop : Form
         }
     }
 }
-
 

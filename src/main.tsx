@@ -1,3 +1,4 @@
+import { bindDictation, voiceTyping } from './dictation'
 import { usageWindows, type Project } from './projects'
 import { Avatar } from './avatar'
 import { Settings } from './settings'
@@ -377,6 +378,15 @@ function App() {
     (pref.layout === 'Auto' && innerWidth <= innerHeight)
   const overlay = innerWidth < 1120 || portrait
   const [drawer, setDrawer] = useState(false)
+  useEffect(() => {
+    const dictate = () => {
+      setDrawer(false)
+      void voiceTyping()
+    }
+    window.addEventListener('voiceTyping', dictate)
+    void bindDictation(pref.dictationKey)
+    return () => window.removeEventListener('voiceTyping', dictate)
+  }, [])
   useEffect(() => {
     setDrawer(false)
   }, [overlay])

@@ -1,3 +1,4 @@
+import { DictationSettings } from './dictation'
 import { useState } from 'react'
 import { X, Play, Square, FolderOpen, Trash2, RefreshCw } from 'lucide-react'
 import { pref, save, state as s, refresh, run, folder, fresh, locked, readLimits } from './store'
@@ -75,6 +76,8 @@ export function Check({
 function Voice() {
   return (
     <>
+      <DictationSettings />
+      <h3>Text to speech</h3>
       <Select
         name="Engine"
         value={pref.engine}

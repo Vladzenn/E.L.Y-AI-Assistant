@@ -11,6 +11,14 @@ A Windows x64 companion for Codex. The portable executable embeds React and Type
 
 E.L.Y uses the account's model catalog and selects its default on first launch. This avoids a configured model that the current plan may reject. Regular Codex usage limits apply. Fast service tiers can have different usage costs. The avatar, speech, and filtering do not call a model.
 
+## Voice typing
+
+Press **Ctrl + Alt + Space** from any app while E.L.Y is running, including in the notification area. The shortcut brings the composer forward and opens Windows voice typing. You can also click the microphone next to Send. Release the shortcut, wait for Windows to show Listening, and speak. Stop using the Windows microphone control or say “Stop listening.” Review the draft, then send it when ready. E.L.Y pauses current speech playback when you start dictation.
+
+Under **Settings → Voice**, choose modifiers and a key, then select Apply. Disable releases the global shortcut while leaving the composer microphone available. If a combination is taken, the previous working shortcut stays registered. The E.L.Y microphone and shortcut are unavailable while a Codex approval is pending.
+
+[Windows voice typing](https://support.microsoft.com/en-us/windows/use-voice-typing-to-talk-instead-of-type-on-your-pc-fec94565-c4bd-329d-e59a-af033fa5689f) needs an internet connection, a supported input language, microphone access and online speech recognition enabled in Windows. Windows may ask for setup on first use. Microsoft processes microphone audio online. E.L.Y does not capture or store the audio or need an API key or local speech recognition model. If the overlay does not appear, focus the message field and try Win + H directly.
+
 ## Controls
 
 - Ctrl B toggles projects and threads. The sidebar lists saved Codex projects and global Recents. It uses explicit project membership first, then folder matching for unassigned chats. Select a project to start a chat or select a conversation to resume it. The usage footer shows remaining capacity. Click it to see reset times. The warning icon opens configuration notices under Settings → Codex. Hover over a sidebar conversation to rename or archive it. Ctrl O opens a folder and Ctrl N starts a new conversation.
@@ -33,10 +41,11 @@ npm ci
 npm run package
 npm test
 node tests/layout.mjs
+.\tests\dictation.ps1
 .\tests\portable.ps1
 ```
 
-The portable test launches and closes a test instance and checks its native connected title. Layout tests run against simulated protocol messages in headless Edge. The five target sizes are 1920×1080, 2560×1440, 3440×1440, 1080×1920 and 1440×2560. Additional small windows and a 1,000-entry activity stream are covered.
+The dictation test checks native shortcut registration, conflict handling, and composer focus in an isolated debug window. It stops before requesting microphone input. The portable test launches and closes a test instance and checks its native connected title. Layout tests run against simulated protocol messages in headless Edge. The five target sizes are 1920×1080, 2560×1440, 3440×1440, 1080×1920 and 1440×2560. Additional small windows and a 1,000-entry activity stream are covered.
 
 Two optional integration tests use live subscription turns. `node probe.mjs` checks a temporary read-only stream. `.\tests\verify.ps1` builds an isolated debug profile, synthesizes installed voices, tests playback at zero volume, closes to the tray during a live task, requests a harmless approval, declines any resulting request and archives its own test thread after resuming it. Run `npm run package` after debug testing to regenerate production assets.
 
@@ -48,4 +57,3 @@ Two optional integration tests use live subscription turns. `node probe.mjs` che
 - Standard command, file and permission approvals and structured questions are supported. MCP form responses use JSON. URL-mode MCP prompts can be declined. Unsupported client-specific tools and authentication callbacks return errors.
 - Local filtering is heuristic. Unmarked prose containing technical syntax may be misclassified. Auto-speech waits for complete assistant items. No neural voices are bundled. Windows voices were verified on the development machine. Piper was unavailable for live testing.
 - Tests covered local interaction, real streaming, a declined command approval, voice synthesis and thread persistence. Fullscreen across multiple physical monitors, every MCP integration, paid speed tiers, active interruption, large-scale compaction and unattended multi-day stability were not independently verified.
-

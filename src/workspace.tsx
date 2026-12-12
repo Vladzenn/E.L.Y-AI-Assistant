@@ -1,3 +1,4 @@
+import { Microphone } from './dictation'
 import { useEffect, useRef, useState } from 'react'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import Markdown from 'react-markdown'
@@ -446,6 +447,7 @@ function Composer() {
             )}
           </>
         )}
+        <Microphone />
         {s.busy ? (
           <button
             className="primary send"
