@@ -8,7 +8,7 @@ sealed class Dictation : NativeWindow, IDisposable
     const uint NoRepeat = 0x4000;
     readonly Action trigger;
     int registration;
-    uint key;
+    uint key, mods;
     string shortcut = "";
     bool starting;
 
@@ -78,6 +78,7 @@ sealed class Dictation : NativeWindow, IDisposable
         DisposeBinding();
         registration = next;
         key = vk;
+        mods = modifiers;
         shortcut = value;
     }
 
@@ -91,6 +92,7 @@ sealed class Dictation : NativeWindow, IDisposable
         base.WndProc(ref message);
     }
 
+    public bool ShortcutHeld() => key != 0 && Held((int)key) && ((mods & 1) == 0 || Held(0x12)) && ((mods & 2) == 0 || Held(0x11)) && ((mods & 4) == 0 || Held(0x10));
     static bool Held(int vk) => GetAsyncKeyState(vk) < 0;
     static Input Press(Keys k, bool up = false) => new()
     {
@@ -142,4 +144,5 @@ sealed class Dictation : NativeWindow, IDisposable
         DestroyHandle();
     }
 }
+
 

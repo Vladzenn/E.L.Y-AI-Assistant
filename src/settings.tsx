@@ -134,7 +134,7 @@ function Voice() {
           className="outline"
           disabled={pref.mute}
           onClick={() =>
-            replay({ text: 'Hello. I’m ready to help with your project.', kind: 'Preview' })
+            replay({ text: 'Hello, I’m E.L.Y. I’m ready to help with your project.', kind: 'Preview' })
           }
         >
           <Play />

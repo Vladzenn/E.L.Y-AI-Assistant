@@ -1,4 +1,4 @@
-import { bindDictation, voiceTyping } from './dictation'
+import { bindDictation, voiceTyping, pushToTalk, cancelVoice } from './dictation'
 import { usageWindows, type Project } from './projects'
 import { Avatar } from './avatar'
 import { Settings } from './settings'
@@ -379,13 +379,18 @@ function App() {
   const overlay = innerWidth < 1120 || portrait
   const [drawer, setDrawer] = useState(false)
   useEffect(() => {
-    const dictate = () => {
+    const dictate = (event: Event) => {
       setDrawer(false)
-      void voiceTyping()
+      if (pref.pushToTalk && !(event as CustomEvent).detail) void pushToTalk('key')
+      else void voiceTyping()
     }
     window.addEventListener('voiceTyping', dictate)
     void bindDictation(pref.dictationKey)
-    return () => window.removeEventListener('voiceTyping', dictate)
+    window.addEventListener('cancelVoice', cancelVoice)
+    return () => {
+      window.removeEventListener('voiceTyping', dictate)
+      window.removeEventListener('cancelVoice', cancelVoice)
+    }
   }, [])
   useEffect(() => {
     setDrawer(false)
@@ -406,6 +411,7 @@ function App() {
         run(host('fullscreen'))
       }
       if (e.key === 'Escape') {
+        cancelVoice()
         s.settings = false
         if (overlay) setDrawer(false)
         refresh()

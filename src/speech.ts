@@ -38,7 +38,13 @@ export function speechStart() {
   })
   window.addEventListener('dialogue', (e) => {
     const entry = (e as CustomEvent).detail
-    if (!pref.auto || pref.mute || !pref.categories[entry.kind as keyof typeof pref.categories]) return
+    if (
+      s.talkStage ||
+      !pref.auto ||
+      pref.mute ||
+      !pref.categories[entry.kind as keyof typeof pref.categories]
+    )
+      return
     const text = normalize(entry.text)
     if (!/[\p{L}\p{N}]/u.test(text) || last === text) return
     last = text

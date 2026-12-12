@@ -1,3 +1,4 @@
+import { instructions } from './identity'
 import { projects, belongs, ordered, type Project } from './projects'
 import { publicItem, category, activity, approvalResult, delta, requestText } from './events'
 import { useSyncExternalStore } from 'react'
@@ -33,6 +34,7 @@ export const defaults = {
   onnx: '',
   categories: { Progress: true, Final: true, Questions: true, Warnings: true },
   sendEnter: true,
+  pushToTalk: true,
   dictationKey: 'Ctrl+Alt+Space',
 }
 export type Settings = typeof defaults
@@ -79,6 +81,7 @@ export const state = {
   activeKey: '',
   bindingError: '',
   startingVoice: false,
+  talkStage: '' as '' | 'Starting microphone' | 'Listening' | 'Transcribing' | 'Cancelling',
   current: null as Row | null,
 }
 let version = 0,
@@ -131,7 +134,7 @@ export function fail(e: any) {
   refresh()
 }
 export const run = (p: Promise<any>) => p.catch(fail)
-export const locked = () => state.loading || state.busy || state.requests.length > 0
+export const locked = () => !!state.talkStage || state.loading || state.busy || state.requests.length > 0
 export async function connect() {
   if (state.connecting) return
   state.connecting = true
@@ -280,8 +283,10 @@ export async function folder() {
   const path = await host('folder')
   if (path) fresh(path)
 }
-function options() {
+async function options(cwd?: string) {
+  const { config } = await rpc('config/read', { cwd: cwd || undefined, includeLayers: false })
   return {
+    developerInstructions: instructions(config.developer_instructions),
     model: pref.model,
     sandbox: pref.sandbox || undefined,
     approvalPolicy: pref.approval || undefined,
@@ -308,10 +313,17 @@ export async function resume(id: string) {
   state.loading = true
   refresh()
   try {
+    const known =
+      state.threads.find((t) => t.id === id) ??
+      Array.from(state.groups.values())
+        .flatMap((g) => g.items)
+        .find((t) => t.id === id)
+    const cwd =
+      known?.cwd ?? (await rpc('thread/read', { threadId: id, includeTurns: false })).thread.cwd
     const r = await rpc('thread/resume', {
       threadId: id,
       initialTurnsPage: { limit: 12, itemsView: 'full', sortDirection: 'desc' },
-      ...options(),
+      ...(await options(cwd)),
     })
     reset(id)
     opened(r)
@@ -330,8 +342,11 @@ export async function resume(id: string) {
     refresh()
   }
 }
-export async function send() {
-  if (locked() || !state.online || (!state.draft.trim() && !state.files.length)) return
+export async function send(spoken?: string) {
+  const text = (spoken ?? state.draft).trim()
+  const files = spoken === undefined ? state.files : []
+  if (locked() || !state.online || (!text && !files.length)) return
+  if (spoken !== undefined && !pref.cwd) return
   if (!pref.cwd) {
     const path = await host('folder')
     if (!path) return
@@ -345,10 +360,15 @@ export async function send() {
   state.error = ''
   state.phase = 'Thinking'
   refresh()
-  const text = state.draft.trim()
   try {
     if (!state.thread) {
-      opened(await rpc('thread/start', { cwd: pref.cwd, projectId: currentProject()?.id, ...options() }))
+      opened(
+        await rpc('thread/start', {
+          cwd: pref.cwd,
+          projectId: currentProject()?.id,
+          ...(await options(pref.cwd)),
+        }),
+      )
       state.title = text.slice(0, 85) || 'Attachments'
     }
     state.busy = true
@@ -357,11 +377,13 @@ export async function send() {
       model: pref.model,
       effort: pref.effort || undefined,
       serviceTierForTurn: pref.speed || 'default',
-      input: inputs(text, state.files, selected()?.inputModalities?.includes('image')),
+      input: inputs(text, files, selected()?.inputModalities?.includes('image')),
     })
     if (state.busy) state.turn = r.turn.id
-    state.draft = ''
-    state.files = []
+    if (spoken === undefined) {
+      state.draft = ''
+      state.files = []
+    }
   } catch (e) {
     state.busy = false
     state.phase = 'Error'
@@ -447,12 +469,24 @@ export function respond(x: Row, approve: boolean, values: Row = {}) {
 export function status() {
   if (!state.online) return 'Disconnected'
   if (state.requests.length) return 'Awaiting approval'
+  if (state.talkStage) return state.talkStage
   if (state.speaking && !state.paused) return 'Speaking'
   return state.phase
 }
 export function events(x: Row) {
+  if (x.voiceStage) {
+    if (
+      state.talkStage &&
+      state.talkStage !== 'Cancelling' &&
+      (x.voiceStage === 'Listening' || x.voiceStage === 'Transcribing')
+    ) {
+      state.talkStage = x.voiceStage
+      refresh()
+    }
+    return
+  }
   if (x.dictate) {
-    window.dispatchEvent(new Event('voiceTyping'))
+    window.dispatchEvent(new CustomEvent('voiceTyping', { detail: x.editOnly }))
     return
   }
   const { method, params: p } = x
@@ -464,6 +498,7 @@ export function events(x: Row) {
     return
   }
   if (x.offline) {
+    if (state.talkStage) window.dispatchEvent(new Event('cancelVoice'))
     window.dispatchEvent(new Event('silence'))
     Object.assign(state, {
       online: false,
@@ -498,6 +533,7 @@ export function events(x: Row) {
       post({ id: x.id, error: { code: -32601, message: 'Request unsupported by E.L.Y' } })
       return
     }
+    if (state.talkStage) window.dispatchEvent(new Event('cancelVoice'))
     state.requests.push(x)
     if (!state.visible) run(host('notify', 'Codex needs your input.'))
     record(

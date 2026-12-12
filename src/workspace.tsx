@@ -1,4 +1,4 @@
-import { Microphone } from './dictation'
+import { Microphone, VoiceStatus } from './dictation'
 import { useEffect, useRef, useState } from 'react'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import Markdown from 'react-markdown'
@@ -369,6 +369,7 @@ function Composer() {
   }
   return (
     <section className="composer">
+      <VoiceStatus />
       {s.files.length > 0 && (
         <div className="files">
           {s.files.map((f) => (
@@ -393,7 +394,7 @@ function Composer() {
         placeholder="Ask E.L.Y anything…"
         aria-label="Message"
         value={s.draft}
-        disabled={s.loading}
+        disabled={s.loading || !!s.talkStage}
         onChange={(e) => {
           s.draft = e.target.value
           now()
@@ -411,7 +412,7 @@ function Composer() {
         }}
       />
       <footer>
-        <button onClick={attach} title="Attach images or reference local files">
+        <button disabled={!!s.talkStage} onClick={attach} title="Attach images or reference local files">
           <Paperclip />
         </button>
         {m && (

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { Mic, Check } from 'lucide-react'
 import { host } from './client'
-import { pref, save, state as s, refresh, fail, now } from './store'
+import { pref, save, state as s, refresh, fail, now, locked, send, run } from './store'
 import { pause } from './speech'
 
 const modifiers = ['Ctrl+Alt', 'Ctrl+Shift', 'Alt+Shift', 'Ctrl+Alt+Shift']
@@ -55,7 +55,130 @@ export async function voiceTyping() {
   }
 }
 
+let cancelled = false
+export function cancelVoice() {
+  if (!s.talkStage || cancelled) return
+  cancelled = true
+  s.talkStage = 'Cancelling'
+  refresh()
+  run(host('cancelTalk'))
+}
+
+export async function pushToTalk(source: 'key' | 'button') {
+  if (s.talkStage || s.startingVoice) return
+  if (!s.online || locked() || !pref.cwd) {
+    fail(
+      !s.online
+        ? 'Reconnect to Codex before speaking.'
+        : !pref.cwd
+          ? 'Open a project or chat before using push-to-talk.'
+          : 'Wait for the current task or approval to finish before speaking.',
+    )
+    return
+  }
+  const target = s.thread,
+    folder = pref.cwd
+  cancelled = false
+  s.settings = false
+  s.error = ''
+  s.talkStage = 'Starting microphone'
+  if (s.speaking && !s.paused) pause()
+  now()
+  let command = ''
+  try {
+    command = ((await host('talk', source)) || '').trim()
+  } catch (error) {
+    if (!cancelled) fail(error)
+  } finally {
+    s.talkStage = ''
+    refresh()
+  }
+  if (cancelled || !command) return
+  if (!s.online || s.thread !== target || pref.cwd !== folder || locked() || !s.visible) {
+    fail('The active chat changed. Voice command discarded.')
+    return
+  }
+  await send(command)
+}
+
+export function VoiceStatus() {
+  if (!s.talkStage) return null
+  return (
+    <div className="voiceStatus" role="status">
+      <Mic />
+      <strong>{s.talkStage}</strong>
+      {s.talkStage === 'Listening' && <span>Release to send</span>}
+      <button type="button" onClick={cancelVoice}>
+        Cancel · Esc
+      </button>
+    </div>
+  )
+}
+
 export function Microphone() {
+  const pointer = useRef<number | null>(null)
+  function release() {
+    if (pointer.current === null) return
+    pointer.current = null
+    if (s.talkStage) run(host('releaseTalk'))
+  }
+  if (pref.pushToTalk) {
+    const title = s.activeKey
+      ? 'Hold to speak · ' + pretty(s.activeKey)
+      : s.bindingError || 'Hold to speak'
+    return (
+      <button
+        type="button"
+        className={
+          'microphone holdMic ' +
+          (s.talkStage ? 'holding' : '') +
+          (s.bindingError && !s.activeKey ? ' keyConflict' : '')
+        }
+        title={title}
+        aria-label="Hold to speak and release to send"
+        disabled={s.loading || s.busy || !!s.requests.length}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || !e.isPrimary || s.talkStage || pointer.current !== null) return
+          e.preventDefault()
+          e.currentTarget.setPointerCapture(e.pointerId)
+          pointer.current = e.pointerId
+          void pushToTalk('button')
+        }}
+        onPointerUp={(e) => {
+          if (e.pointerId === pointer.current) release()
+        }}
+        onLostPointerCapture={(e) => {
+          if (e.pointerId === pointer.current) {
+            pointer.current = null
+            cancelVoice()
+          }
+        }}
+        onContextMenu={(e) => e.preventDefault()}
+        onKeyDown={(e) => {
+          if (e.code === 'Space' && !e.repeat && !s.talkStage) {
+            e.preventDefault()
+            pointer.current = -1
+            void pushToTalk('button')
+          }
+        }}
+        onKeyUp={(e) => {
+          if (e.code === 'Space' && pointer.current === -1) {
+            e.preventDefault()
+            release()
+          }
+        }}
+        onBlur={() => {
+          if (pointer.current === -1) {
+            pointer.current = null
+            cancelVoice()
+          }
+        }}
+      >
+        <Mic />
+      </button>
+    )
+  }
+
   const label = s.activeKey
     ? 'Windows voice typing · ' + pretty(s.activeKey)
     : s.bindingError || 'Windows voice typing'
@@ -83,9 +206,23 @@ export function DictationSettings() {
         <Mic />
         Online voice typing
       </div>
+      <label>
+        Input mode
+        <select
+          aria-label="Voice input mode"
+          disabled={!!s.talkStage}
+          value={pref.pushToTalk ? 'hold' : 'edit'}
+          onChange={(e) => save({ pushToTalk: e.target.value === 'hold' })}
+        >
+          <option value="hold">Hold to talk · Send on release</option>
+          <option value="edit">Dictate · Edit before sending</option>
+        </select>
+      </label>
       <p>
-        Windows sends speech to Microsoft for transcription. Review and edit the text in your message
-        before sending.
+        Windows sends speech to Microsoft for transcription.{' '}
+        {pref.pushToTalk
+          ? 'Hold the shortcut or microphone, wait for Listening, then speak. Release to send only your voice command. Esc cancels.'
+          : 'Review and edit the text in your message before sending.'}
       </p>
       <div className="keyControls">
         <select aria-label="Shortcut modifiers" value={mods} onChange={(e) => setMods(e.target.value)}>

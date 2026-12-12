@@ -1180,3 +1180,34 @@ aside > .navScroll {
 .composer .keyConflict {
   color: #e6be85;
 }
+.holdMic {
+  touch-action: none;
+  user-select: none;
+}
+.holdMic.holding,
+.voiceStatus {
+  background: var(--tint);
+  color: var(--accent);
+}
+.voiceStatus {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.voiceStatus span {
+  color: var(--muted);
+}
+.voiceStatus button {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 12px;
+}
+@container (max-width:425px) {
+  .voiceStatus span {
+    display: none;
+  }
+}

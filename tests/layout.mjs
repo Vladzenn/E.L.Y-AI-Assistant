@@ -21,6 +21,7 @@ try {
     const incoming = (window.incoming = (data) => receive({ data }))
     const rpc = (m) =>
       ({
+        'config/read': { config: { developer_instructions: 'Keep project guidance.' } },
         'account/read': { account: { type: 'chatgpt', planType: 'plus' } },
         'model/list': {
           data: [
@@ -79,6 +80,16 @@ try {
     Object.defineProperty(window.chrome, 'webview', {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
+          if (op === 'talk') {
+            window.completeSpeech = (result, error) => {
+              incoming({ voiceStage: 'Transcribing' })
+              setTimeout(() => incoming({ id: host, result, error }), 80)
+            }
+            setTimeout(() => incoming({ voiceStage: 'Listening' }), 20)
+            return
+          }
+          if (op === 'cancelTalk') window.completeSpeech('cancelled result')
+          if (op === 'releaseTalk') window.completeSpeech('Build the project.')
           if (op === 'dictationKey' || op === 'dictate') {
             window.dictationCalls.push({ op, data, focused: document.activeElement.id })
             if (data === 'Ctrl+Alt+X') {
@@ -175,6 +186,66 @@ try {
   await page.getByText('What’s next?').waitFor()
   console.log('Passed project matching, resume, configuration notices and account usage')
   await page.screenshot({ path: '.test/navigation.png' })
+  const hold = page.getByRole('button', { name: 'Hold to speak and release to send' })
+  const press = async () => {
+    await page.evaluate(() => window.incoming({ dictate: true }))
+    await phase('Listening')
+  }
+  const turns = () => page.evaluate(() => window.sent.filter((x) => x.method === 'turn/start'))
+  await page.locator('#draft').fill('Keep this private draft')
+  await press()
+  await page.keyboard.press('Escape')
+  await phase('Idle')
+  await press()
+  await page.evaluate(() => window.completeSpeech('  '))
+  await phase('Idle')
+  await press()
+  await page.evaluate(() => window.completeSpeech('', { message: 'Speech unavailable' }))
+  await phase('Idle')
+  assert.equal((await turns()).length, 0)
+  await press()
+  await page.evaluate(() => window.incoming({ dictate: true }))
+  assert.equal((await turns()).length, 0)
+  await page.evaluate(() => window.completeSpeech('Run tests.'))
+  await phase('Thinking')
+  assert.deepEqual(
+    (await turns()).map((t) => t.params.input),
+    [[{ type: 'text', text: 'Run tests.' }]],
+  )
+  assert.equal(await page.locator('#draft').inputValue(), 'Keep this private draft')
+  const finished = async () => {
+    await page.evaluate(() =>
+      window.incoming({
+        method: 'turn/completed',
+        params: { threadId: 'test', turn: { status: 'completed', id: 'turn' } },
+      }),
+    )
+    await phase('Completed')
+  }
+  await finished()
+  await hold.hover()
+  await page.mouse.down()
+  await phase('Listening')
+  await page.screenshot({ path: '.test/listening.png' })
+  assert.equal((await turns()).length, 1)
+  await page.mouse.up()
+  await phase('Thinking')
+  assert.equal((await turns()).length, 2)
+  assert.equal((await turns())[1].params.input[0].text, 'Build the project.')
+  await finished()
+  const instructions = await page.evaluate(() =>
+    window.sent
+      .filter((x) => ['thread/start', 'thread/resume'].includes(x.method))
+      .map((t) => t.params.developerInstructions),
+  )
+  assert.equal(instructions.length, 2)
+  assert.ok(instructions.every((i) => i.includes('E.L.Y') && i.includes('Keep project guidance.')))
+  console.log('Passed push-to-talk, cancellation, errors, silence, draft isolation and identity')
+  await page.evaluate(() => {
+    window.sent = []
+  })
+  await page.getByTitle('New chat in Workspace').click()
+  await phase('Idle')
   await page.keyboard.press('Control+,')
   const mic = page.getByRole('button', { name: 'Start voice typing' })
   const hotkey = page.getByLabel('Shortcut key')
@@ -193,6 +264,7 @@ try {
     'Ctrl+Shift+F9',
   )
   await page.screenshot({ path: '.test/voice-settings.png' })
+  await page.getByLabel('Voice input mode').selectOption('edit')
   await page.getByText('Appearance', { exact: true }).click()
   await page.getByLabel('Layout', { exact: true }).selectOption('Portrait')
   await page.waitForSelector('.portrait')

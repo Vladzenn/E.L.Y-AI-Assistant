@@ -1,6 +1,6 @@
 # E.L.Y
 
-A Windows x64 companion for Codex. The portable executable embeds React and TypeScript in a .NET 10 WinForms host using Microsoft Edge WebView2. The desktop host launches the official Codex app-server over private standard input and output. No separate API key, voice service, web server, or changes to the installed Codex application are required.
+A Windows x64 companion for Codex. The portable executable embeds React and TypeScript in a .NET 10 WinForms host using Microsoft Edge WebView2. The desktop host launches the official Codex app-server over private standard input and output. No separate API key, web server, or changes to the installed Codex application are required.
 
 ## Run
 
@@ -11,13 +11,17 @@ A Windows x64 companion for Codex. The portable executable embeds React and Type
 
 E.L.Y uses the account's model catalog and selects its default on first launch. This avoids a configured model that the current plan may reject. Regular Codex usage limits apply. Fast service tiers can have different usage costs. The avatar, speech, and filtering do not call a model.
 
-## Voice typing
+## Push-to-talk
 
-Press **Ctrl + Alt + Space** from any app while E.L.Y is running, including in the notification area. The shortcut brings the composer forward and opens Windows voice typing. You can also click the microphone next to Send. Release the shortcut, wait for Windows to show Listening, and speak. Stop using the Windows microphone control or say “Stop listening.” Review the draft, then send it when ready. E.L.Y pauses current speech playback when you start dictation.
+Select a project or open a chat. Hold **Ctrl + Alt + Space** from any app, wait for **Listening**, and speak. Release the shortcut to finish transcription and automatically send the recognized command to the active chat. You can also hold the microphone beside Send. Press Esc or click Cancel to discard a command. A command can run tools under the existing Codex permissions, so check the selected project before speaking.
 
-Under **Settings → Voice**, choose modifiers and a key, then select Apply. Disable releases the global shortcut while leaving the composer microphone available. If a combination is taken, the previous working shortcut stays registered. The E.L.Y microphone and shortcut are unavailable while a Codex approval is pending.
+E.L.Y leaves typed drafts and attachments in place. Empty, cancelled, rejected and timed-out commands are discarded. Push-to-talk is disabled while a request or task is pending. The two-minute limit cancels long recordings.
 
-[Windows voice typing](https://support.microsoft.com/en-us/windows/use-voice-typing-to-talk-instead-of-type-on-your-pc-fec94565-c4bd-329d-e59a-af033fa5689f) needs an internet connection, a supported input language, microphone access and online speech recognition enabled in Windows. Windows may ask for setup on first use. Microsoft processes microphone audio online. E.L.Y does not capture or store the audio or need an API key or local speech recognition model. If the overlay does not appear, focus the message field and try Win + H directly.
+Under **Settings → Voice**, edit the shortcut or select **Dictate · Edit before sending** for the Windows voice typing overlay. In edit mode, press and release the shortcut, then speak, stop in the Windows overlay and review the draft before sending. Disable releases the shortcut and leaves the microphone button available.
+
+[Windows speech recognition](https://learn.microsoft.com/en-us/windows/uwp/ui-input/enable-continuous-dictation) requires microphone access, a supported speech language and online speech recognition enabled in Windows. Microsoft processes speech online. E.L.Y saves no audio recordings. A sent transcript becomes part of Codex history. You can use [Windows voice typing](https://support.microsoft.com/en-us/windows/use-voice-typing-to-talk-instead-of-type-on-your-pc-fec94565-c4bd-329d-e59a-af033fa5689f) directly with Win + H in a focused message field.
+
+E.L.Y adds her conversational name to the existing developer instructions for new and resumed threads. Voice selection controls local speech playback. Preview lets you hear the selected voice.
 
 ## Controls
 
@@ -34,7 +38,7 @@ Window placement and WebView2 local storage live under `%LOCALAPPDATA%\ELY`. Cod
 
 ## Build and test
 
-Use Windows x64, PowerShell 7, Node.js 24 with npm, .NET SDK 10, Edge and WebView2. Run from the source directory.
+Use Windows 10 version 2004 or later (x64), PowerShell 7, Node.js 24 with npm, .NET SDK 10, Edge and WebView2. Run from the source directory.
 
 ```powershell
 npm ci
@@ -45,7 +49,7 @@ node tests/layout.mjs
 .\tests\portable.ps1
 ```
 
-The dictation test checks native shortcut registration, conflict handling, and composer focus in an isolated debug window. It stops before requesting microphone input. The portable test launches and closes a test instance and checks its native connected title. Layout tests run against simulated protocol messages in headless Edge. The five target sizes are 1920×1080, 2560×1440, 3440×1440, 1080×1920 and 1440×2560. Additional small windows and a 1,000-entry activity stream are covered.
+The dictation test checks native shortcut registration, conflict handling, and composer focus in an isolated debug window. It also checks dictation grammar compilation without opening the microphone. Release-to-send is tested with simulated transcripts. Live audio quality depends on your microphone and the Windows service. The portable test launches and closes a test instance and checks its native connected title. Layout tests run against simulated protocol messages in headless Edge. The five target sizes are 1920×1080, 2560×1440, 3440×1440, 1080×1920 and 1440×2560. Additional small windows and a 1,000-entry activity stream are covered.
 
 Two optional integration tests use live subscription turns. `node probe.mjs` checks a temporary read-only stream. `.\tests\verify.ps1` builds an isolated debug profile, synthesizes installed voices, tests playback at zero volume, closes to the tray during a live task, requests a harmless approval, declines any resulting request and archives its own test thread after resuming it. Run `npm run package` after debug testing to regenerate production assets.
 

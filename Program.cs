@@ -46,6 +46,7 @@ sealed partial class Desktop : Form
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
     readonly Dictation dictation;
+    PushToTalk? capture;
     readonly bool testInstance;
     readonly NotifyIcon tray = new();
     readonly ContextMenuStrip menu = new();
@@ -65,6 +66,7 @@ sealed partial class Desktop : Form
     void WindowVisibility()
     {
         if (WindowState != FormWindowState.Minimized) wasMax = IsMax;
+        if (!Visible || WindowState == FormWindowState.Minimized) capture?.Cancel();
         if (web.CoreWebView2 != null) Emit(new { visibility = Visible && WindowState != FormWindowState.Minimized });
     }
     public Desktop(bool exitOnClose)
@@ -74,7 +76,7 @@ sealed partial class Desktop : Form
         {
             if (exiting || IsDisposed || !Enabled || web.CoreWebView2 == null) return;
             RestoreWindow();
-            Emit(new { dictate = true });
+            Emit(new { dictate = true, editOnly = testInstance });
         });
         Text = "E.L.Y";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -115,6 +117,8 @@ sealed partial class Desktop : Form
         {
             try { File.WriteAllText(PlacementPath, JsonSerializer.Serialize(new Placement(full ? normal : Resting, full ? maximized : IsMax, full))); } catch { }
             tray.Visible = false;
+            capture?.Cancel();
+            capture?.Dispose();
             dictation.Dispose();
             tray.Dispose();
             menu.Dispose();
@@ -283,6 +287,21 @@ sealed partial class Desktop : Form
                 case "dictationKey":
                     if (!testInstance) dictation.Bind(msg.GetProperty("data").GetString() ?? "");
                     break;
+                case "talk":
+                    if (testInstance) throw new InvalidOperationException("Audio capture disabled in tests.");
+                    if (capture != null || !Visible || !Enabled || WindowState == FormWindowState.Minimized)
+                        throw new InvalidOperationException("E.L.Y is not ready to listen.");
+                    var source = msg.GetProperty("data").GetString();
+                    if (source != "key" && source != "button") throw new ArgumentException("Unknown voice input source.");
+                    capture = new PushToTalk();
+                    try
+                    {
+                        value = await capture.Capture(source == "key" ? dictation.ShortcutHeld : null, stage => Emit(new { voiceStage = stage }));
+                    }
+                    finally { capture.Dispose(); capture = null; }
+                    break;
+                case "releaseTalk": capture?.Release(); break;
+                case "cancelTalk": capture?.Cancel(); break;
                 case "dictate":
                     await dictation.Start(Handle, async () =>
                     {
@@ -318,4 +337,6 @@ sealed partial class Desktop : Form
         }
     }
 }
+
+
 

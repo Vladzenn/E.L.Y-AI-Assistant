@@ -1,6 +1,6 @@
 export function sketch(c: CanvasRenderingContext2D, phase: string, t: number, level: number) {
   const sad = phase === 'Error' || phase === 'Disconnected'
-  const ask = phase === 'Awaiting approval'
+  const ask = phase === 'Awaiting approval' || phase === 'Listening'
   const happy = phase === 'Completed'
   const blink = t > 0 && (t % 4.91 < 0.15 || t % 12.83 < 0.1)
   const gaze =

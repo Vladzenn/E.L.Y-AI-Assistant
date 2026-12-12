@@ -32,6 +32,11 @@ sealed partial class Desktop
             dictation.Bind("");
             other.Bind("Ctrl+Alt+Shift+F8");
             outcome.Add("shortcut released");
+            using var control = new PushToTalk();
+            if (await control.Capture(() => false, _ => throw new Exception("Unexpected microphone start")) != "") throw new Exception("Unexpected transcript");
+            outcome.Add("released shortcut ignored before capture");
+            try { await control.Prepare(); outcome.Add("Windows dictation grammar available"); }
+            catch (Exception error) { outcome.Add($"Grammar check 0x{error.HResult:X8} {error.Message}"); }
         }
         catch (Exception ex) { outcome.Add("failed " + ex.Message); }
         finally
@@ -42,3 +47,5 @@ sealed partial class Desktop
     }
 }
 #endif
+
+
