@@ -1,0 +1,224 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace Ely;
+
+static class Program
+{
+    [STAThread]
+    static void Main()
+    {
+        ApplicationConfiguration.Initialize();
+        Application.Run(new Desktop());
+    }
+}
+
+record Placement(Rectangle Bounds, bool Maximized, bool Full);
+sealed class Desktop : Form
+{
+    readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(12, 15, 20) };
+    readonly string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ELY");
+    string PlacementPath => Path.Combine(home, "window.json");
+    Process? server;
+    StreamWriter? input;
+    readonly SemaphoreSlim writes = new(1);
+    bool full, maximized;
+    Rectangle normal;
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    public Desktop()
+    {
+        Text = "E.L.Y";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        BackColor = web.DefaultBackgroundColor;
+        MinimumSize = new Size(420, 520);
+        Size = new(1360, 860);
+        StartPosition = FormStartPosition.CenterScreen;
+
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("ELY_VERIFY") == "1") home = Path.Combine(Environment.CurrentDirectory, "profile");
+#endif
+        Directory.CreateDirectory(home);
+        Controls.Add(web);
+        Shown += Start;
+        FormClosed += (_, _) =>
+        {
+            try { File.WriteAllText(PlacementPath, JsonSerializer.Serialize(new Placement(full ? normal : Resting, full ? maximized : IsMax, full))); } catch { }
+            Voice.Cancel(); Shutdown();
+        };
+        Resize += (_, _) => { if (web.CoreWebView2 != null) Emit(new { visibility = WindowState != FormWindowState.Minimized }); };
+    }
+    bool IsMax => WindowState == FormWindowState.Maximized;
+    Rectangle Resting => WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+    void Toggle()
+    {
+        if (!full) { maximized = IsMax; normal = Resting; }
+        var screen = Screen.FromControl(this);
+        WindowState = FormWindowState.Normal;
+        full = !full;
+        FormBorderStyle = full ? FormBorderStyle.None : FormBorderStyle.Sizable;
+        Bounds = full ? screen.Bounds : normal;
+        if (!full && maximized) WindowState = FormWindowState.Maximized;
+    }
+    async void Start(object? sender, EventArgs e)
+    {
+        int dark = 1;
+        DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+        try
+        {
+            if (File.Exists(PlacementPath) && JsonSerializer.Deserialize<Placement>(File.ReadAllText(PlacementPath)) is { } saved &&
+               Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(new Rectangle(saved.Bounds.Location, new Size(130, 35)))))
+            {
+                Bounds = saved.Bounds;
+                if (saved.Maximized) WindowState = FormWindowState.Maximized;
+                if (saved.Full) Toggle();
+            }
+        }
+        catch { }
+        try
+        {
+            var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(home, "WebView"));
+            await web.EnsureCoreWebView2Async(environment);
+            var core = web.CoreWebView2;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, args) =>
+            {
+                var uri = new Uri(args.Request.Uri);
+                var name = uri.AbsolutePath.TrimStart('/');
+                var stream = uri.Host == "ely.local" ? Assembly.GetExecutingAssembly().GetManifestResourceStream(name) : null;
+                var mime = name.EndsWith(".js") ? "text/javascript" : name.EndsWith(".css") ? "text/css" : "text/html";
+                args.Response = environment.CreateWebResourceResponse(stream, stream == null ? 404 : 200, stream == null ? "Missing" : "OK", "Content-Type: " + mime + "; charset=utf-8\r\nCache-Control: no-store");
+            };
+            core.NavigationStarting += (_, a) => a.Cancel = a.Uri != "https://ely.local/index.html";
+            core.NewWindowRequested += (_, a) => a.Handled = true;
+            core.PermissionRequested += (_, a) => a.State = CoreWebView2PermissionState.Deny;
+            core.WebMessageReceived += Receive;
+            core.DocumentTitleChanged += (_, _) => Text = core.DocumentTitle;
+
+#if DEBUG
+            if (Environment.GetEnvironmentVariable("ELY_VERIFY") == "1")
+            {
+                core.NavigationCompleted += async (_, _) =>
+                {
+                    string result = "null";
+                    for (int i = 0; i < 460 && result == "null"; i++)
+                    {
+                        await Task.Delay(250);
+                        result = await core.ExecuteScriptAsync("window.report");
+                    }
+                    File.WriteAllText("report.json", result);
+                    Close();
+                };
+                await core.AddScriptToExecuteOnDocumentCreatedAsync("window.testPath=" + JsonSerializer.Serialize(Environment.CurrentDirectory));
+            }
+#endif
+            core.Navigate("https://ely.local/index.html");
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "E.L.Y · WebView2"); Close(); }
+    }
+    void Emit(object obj)
+    {
+        if (!IsDisposed && !Disposing) web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(obj));
+    }
+    static string Resolve()
+    {
+        if (Environment.GetEnvironmentVariable("ELY_CODEX") is string path && File.Exists(path)) return path;
+        var npm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"npm\node_modules\@openai\codex\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc");
+        return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(Path.IsPathFullyQualified)
+            .Concat([Path.Combine(npm, "bin"), npm]).Select(dir => Path.Combine(dir, "codex.exe")).FirstOrDefault(File.Exists)
+            ?? throw new FileNotFoundException("Install Codex CLI or point ELY_CODEX at codex.exe.");
+    }
+    void Shutdown()
+    {
+        var old = server;
+        server = null;
+        input = null;
+        try { if (old is { HasExited: false }) old.Kill(true); } catch { }
+        old?.Dispose();
+    }
+    async Task Read(Process child)
+    {
+        try
+        {
+            while (await child.StandardOutput.ReadLineAsync() is string line && child == server)
+                web.CoreWebView2.PostWebMessageAsJson(line);
+        }
+        catch (Exception) { }
+        if (server == child) { Shutdown(); Emit(new { offline = "Codex disconnected. Reconnect to resume your thread." }); }
+    }
+    void Connect()
+    {
+        Shutdown();
+        var info = new ProcessStartInfo(Resolve(), "app-server --listen stdio://")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+        };
+        server = Process.Start(info) ?? throw new Exception("Could not launch Codex.");
+        server.BeginErrorReadLine();
+        input = server.StandardInput;
+        _ = Read(server);
+    }
+    async void Receive(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        if (args.Source != "https://ely.local/index.html") return;
+        string? request = null;
+        try
+        {
+            var msg = JsonSerializer.Deserialize<JsonElement>(args.WebMessageAsJson);
+            if (msg.TryGetProperty("rpc", out var packet))
+            {
+                var writer = input ?? throw new Exception("Codex is offline.");
+                await writes.WaitAsync();
+                try { await writer.WriteLineAsync(packet.GetRawText()); await writer.FlushAsync(); }
+                finally { writes.Release(); }
+                return;
+            }
+            request = msg.GetProperty("host").GetString();
+            object? value = null;
+            switch (msg.GetProperty("op").GetString())
+            {
+                case "connect": Connect(); break;
+                case "fullscreen": Toggle(); break;
+                case "copy": Clipboard.SetText(msg.GetProperty("data").GetString()!); break;
+                case "folder":
+                    using (var dialog = new FolderBrowserDialog { UseDescriptionForTitle = true, Description = "Choose a project folder" })
+                        if (dialog.ShowDialog(this) == DialogResult.OK) value = dialog.SelectedPath;
+                    break;
+                case "files":
+                    using (var files = new OpenFileDialog { Multiselect = true, Title = "Attach images or reference local files" })
+                        if (files.ShowDialog(this) == DialogResult.OK) value = files.FileNames;
+                    break;
+                case "voices": value = await Task.Run(Voice.List); break;
+                case "speak": value = await Task.Run(() => Voice.Render(msg.GetProperty("data"))); break;
+                case "cancelSpeech": Voice.Cancel(); break;
+            }
+            Emit(new { id = request, result = value });
+        }
+        catch (Exception ex)
+        {
+            if (request != null) Emit(new { id = request, error = new { message = ex.Message } });
+            else Emit(new { offline = ex.Message });
+        }
+    }
+}
+
+
+
+

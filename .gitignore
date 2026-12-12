@@ -1,0 +1,12 @@
+node_modules/
+.schema/
+bin/
+obj/
+dist/
+portable/
+.test/
+*.user
+
+ELY-source.zip
+Landscape.png
+Portrait.png

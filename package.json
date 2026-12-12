@@ -1,0 +1,26 @@
+{
+  "name": "ely-desktop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc && node build.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "package": "npm run build && dotnet publish -c Release -o portable --self-contained true"
+  },
+  "dependencies": {
+    "lucide-react": "^0.554.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
+    "react-virtuoso": "^4.14.1",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "esbuild": "^0.27.0",
+    "playwright-core": "^1.56.1",
+    "prettier": "^3.10.2",
+    "typescript": "^5.9.3"
+  }
+}

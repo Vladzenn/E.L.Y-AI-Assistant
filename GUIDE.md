@@ -1,0 +1,50 @@
+# E.L.Y
+
+A Windows x64 companion for Codex. The portable executable embeds React and TypeScript in a .NET 10 WinForms host using Microsoft Edge WebView2. The desktop host launches the official Codex app-server over private standard input and output. No separate API key, voice service, web server, or changes to the installed Codex application are required.
+
+## Run
+
+1. Install the Microsoft Edge WebView2 Runtime and the official Codex CLI. This build was tested with codex-cli 0.166.0 and ChatGPT Plus.
+2. Use `codex login status`. If necessary, run `codex login` and sign in with ChatGPT. E.L.Y accepts the ChatGPT account type only. The CLI must be able to find its usual Codex home.
+3. Run `portable\E.L.Y.exe`. The .NET runtime is bundled. If Codex cannot be found on PATH or in the standard npm Windows installation, set the user environment variable `ELY_CODEX` to the absolute path of the official `codex.exe`, then restart.
+4. Choose a project folder or resume a native thread. Pick a model, reasoning effort and speed from the composer. Use the paperclip to attach local images or reference local files.
+
+E.L.Y uses the account's model catalog and selects its default on first launch. This avoids a configured model that the current plan may reject. Regular Codex usage limits apply. Fast service tiers can have different usage costs. The avatar, speech, and filtering do not call a model.
+
+## Controls
+
+- Ctrl B toggles projects and threads. Hover over a sidebar conversation to rename or archive it. Ctrl O opens a folder and Ctrl N starts a new conversation.
+- Ctrl L focuses the composer. Enter sends, Shift Enter inserts a line break, and Ctrl Enter always sends. Change Enter behavior under Projects & keys.
+- Ctrl comma opens settings. F11 toggles fullscreen. Drag the separator to resize panels. The layout switches at a square aspect ratio. Very narrow windows use a stacked layout for usable controls.
+- Dialogue arrows browse completed messages. Replay, pause, skip and stop affect playback only. The square in the composer interrupts Codex.
+- Voice settings list locally available Windows SAPI voices. Select Piper to supply a trusted local piper.exe, an ONNX voice and its adjacent .onnx.json configuration. Use a Piper CLI compatible with --model, --output_file and --length_scale. Windows pitch depends on voice support.
+- The Codex tab shows returned usage windows and reset times and offers manual compaction. Sandbox and approval overrides apply when starting or reopening a thread. By default Codex controls both, including project trust, instructions, skills and MCP configuration.
+
+## Local data
+
+Window placement and WebView2 local storage live under `%LOCALAPPDATA%\ELY`. Codex owns the conversation store, authentication and context. E.L.Y never reads the authentication file. The app opts out of raw reasoning deltas. Public summaries stay in the technical log. Windows speech is synthesized in memory. Piper creates a temporary WAV file that is removed after synthesis. Closing the application shuts down its app-server process. Finish or interrupt active work before closing.
+
+## Build and test
+
+Use Windows x64, PowerShell 7, Node.js 24 with npm, .NET SDK 10, Edge and WebView2. Run from the source directory.
+
+```powershell
+npm ci
+npm run package
+npm test
+node tests/layout.mjs
+.\tests\portable.ps1
+```
+
+The portable test launches and closes a test instance and checks its native connected title. Layout tests run against simulated protocol messages in headless Edge. The five target sizes are 1920×1080, 2560×1440, 3440×1440, 1080×1920 and 1440×2560. Additional small windows and a 1,000-entry activity stream are covered.
+
+Two optional integration tests use live subscription turns. `node probe.mjs` checks a temporary read-only stream. `.\tests\verify.ps1` builds an isolated debug profile, synthesizes installed voices, tests playback at zero volume, requests a harmless approval, declines any resulting request and archives its own test thread after resuming it. Run `npm run package` after debug testing to regenerate production assets.
+
+## Limits
+
+- Unsigned Windows x64 build. WebView2 and Codex are external prerequisites. Protocol behavior can change between Codex versions.
+- One foreground turn at a time. Session restoration includes items persisted and returned by Codex. Transient approval prompts and some streamed output may be unavailable after reopening. Large histories use a virtual list. Single very large entries still take memory.
+- Images use localImage on supporting models. Other files are passed by local path for Codex tools to read under existing permissions. E.L.Y does not upload arbitrary binary files. External Markdown links can be copied. Remote images are suppressed.
+- Standard command, file and permission approvals and structured questions are supported. MCP form responses use JSON. URL-mode MCP prompts can be declined. Unsupported client-specific tools and authentication callbacks return errors.
+- Local filtering is heuristic. Unmarked prose containing technical syntax may be misclassified. Auto-speech waits for complete assistant items. No neural voices are bundled. Windows voices were verified on the development machine. Piper was unavailable for live testing.
+- Tests covered local interaction, real streaming, a declined command approval, voice synthesis and thread persistence. Fullscreen across multiple physical monitors, every MCP integration, paid speed tiers, active interruption, large-scale compaction and unattended multi-day stability were not independently verified.
