@@ -1,6 +1,10 @@
+import { VoiceToggle } from './voiceToggle'
+import { parts } from './filter'
+import { Chat } from './chat'
+import { displayed, personal, prepare, useVisibleDialogue } from './speech'
 import { bindDictation, voiceTyping, pushToTalk, cancelVoice } from './dictation'
 import { usageWindows, type Project } from './projects'
-import { Avatar } from './avatar'
+import { Avatar, emotion } from './avatar'
 import { Settings } from './settings'
 import { setDialogue, speechStart, stop, skip, pause, replay } from './speech'
 import { createRoot } from 'react-dom/client'
@@ -18,8 +22,6 @@ import {
   Pencil,
   Archive,
   PanelLeft,
-  Volume2,
-  VolumeX,
   Settings2,
   Maximize,
   Plus,
@@ -335,15 +337,16 @@ function Sidebar({ close, portrait }: { portrait: boolean; close: () => void }) 
 }
 function LogLine({ entry, n }: { entry: Row; n: number }) {
   const [raw, show] = useState(false)
-  const text = raw ? entry.text : entry.spoken || entry.text
+  const text = displayed(entry, raw)
+  const ref = useVisibleDialogue(entry)
   return (
-    <article>
+    <article ref={ref}>
       <header>
         <strong>
           {String(n).padStart(2, '0')} / {entry.kind}
         </strong>
         <div className="spacer" />
-        {entry.spoken && (
+        {personal(entry) && (
           <button
             title={raw ? 'Show personality' : 'Show original'}
             aria-pressed={raw}
@@ -354,14 +357,14 @@ function LogLine({ entry, n }: { entry: Row; n: number }) {
         )}
         <button
           title="Replay line"
-          disabled={pref.mute}
-          onClick={() => replay({ ...entry, text }, true)}
+          disabled={pref.mute || (!raw && entry.pending)}
+          onClick={() => replay(entry, raw)}
         >
           <Play />
         </button>
         <CopyButton text={text} />
       </header>
-      {raw || !entry.spoken ? <Rich text={text} /> : <div>{text}</div>}
+      <Rich text={text} />
     </article>
   )
 }
@@ -420,9 +423,37 @@ function Companion() {
   const [original, showOriginal] = useState('')
   const [index, set] = useState(-1)
   const all = s.history
-  const entry = all[index] || s.current || all.at(-1)
+  const entry = all[index] || s.current?.source || all.at(-1)
   const raw = !!entry && (original === entry.key || !pref.translateDialogue)
-  const shown = raw ? entry?.text : entry?.spoken || entry?.text
+  useEffect(() => {
+    if (entry) void prepare(entry)
+  }, [
+    entry,
+    pref.personality,
+    pref.translateDialogue,
+    pref.intensity,
+    pref.customStyle,
+    pref.name,
+    pref.nickname,
+  ])
+  const shown = entry ? displayed(entry, raw) : ''
+  const [page, flip] = useState(0)
+  const pages =
+    pref.workPages &&
+    shown.length > 520 &&
+    !shown.includes('~~~') &&
+    !shown.includes(String.fromCharCode(96))
+      ? parts(shown, 460)
+      : [shown]
+  const p = Math.min(page, pages.length - 1)
+  useEffect(() => {
+    flip(0)
+  }, [entry?.key, raw])
+  useEffect(() => {
+    if (!pref.autoPage || p >= pages.length - 1 || entry?.pending || s.chatMode) return
+    const clock = setTimeout(() => flip(p + 1), Math.max(4500, pages[p].length * 52))
+    return () => clearTimeout(clock)
+  }, [entry?.key, p, shown, pref.autoPage, s.chatMode])
   const pos = all.findIndex((x) => x.key === entry?.key)
   const phase = status()
   useEffect(() => {
@@ -443,7 +474,7 @@ function Companion() {
         <WandSparkles />
       </button>
       <div className="stage">
-        <Avatar phase={phase} />
+        {!s.chatMode && <Avatar mood={emotion(shown)} phase={phase} />}
         <div className="phase">
           <i />
           {phase}
@@ -452,9 +483,25 @@ function Companion() {
       {log && <DialogueLog close={() => openLog(false)} />}
       <div className="dialogue">
         <div className="line">
-          <label>
+          <label
+            title={
+              entry?.notice === 'Style assist'
+                ? 'Local character rules helped style this line'
+                : entry?.notice || 'Local dialogue'
+            }
+          >
             <AudioLines />
-            Dialogue
+            {raw && pref.translateDialogue
+              ? 'Original'
+              : personal(entry)
+                ? entry.notice
+                  ? ['Partial', 'Style assist'].includes(entry.notice)
+                    ? entry.notice
+                    : 'Original'
+                  : entry.pending
+                    ? 'Rewriting'
+                    : 'Local AI'
+                : 'Dialogue'}
           </label>
           <button
             aria-label="Personality translation"
@@ -486,20 +533,24 @@ function Companion() {
           </button>
         </div>
         <div key={entry?.key} className={'quote ' + (!entry ? 'muted' : '')}>
-          {shown ? (
-            !raw && entry.spoken ? (
-              <span>{shown}</span>
-            ) : (
-              <Rich text={shown} />
-            )
-          ) : (
-            'Spoken updates will appear here.'
-          )}
+          {shown ? <Rich text={pages[p]} /> : 'Spoken updates will appear here.'}
         </div>
+        {pages.length > 1 && (
+          <div className="leaf">
+            <button disabled={!p} onClick={() => flip(p - 1)}>
+              <ChevronLeft />
+            </button>{' '}
+            Page {p + 1} of {pages.length}
+            <button disabled={p >= pages.length - 1} onClick={() => flip(p + 1)}>
+              <ChevronRight />
+            </button>
+          </div>
+        )}
         <footer>
+          <VoiceToggle />
           <button
             title="Replay"
-            disabled={!entry || pref.mute}
+            disabled={!entry || pref.mute || (!raw && !!entry.pending)}
             onClick={() => entry && replay(entry, raw)}
           >
             <RotateCcw />
@@ -514,7 +565,20 @@ function Companion() {
             <Square />
           </button>
           <div className="spacer" />
-          {entry?.spoken && pref.translateDialogue && (
+          {entry && personal(entry) && (
+            <button
+              title={entry.notice || 'Regenerate locally'}
+              disabled={entry.pending}
+              onClick={() => {
+                entry.retry = true
+                entry.job = undefined
+                void prepare(entry)
+              }}
+            >
+              <RefreshCw />
+            </button>
+          )}
+          {entry && personal(entry) && (
             <button
               title={raw ? 'Show personality' : 'Show original'}
               aria-pressed={raw}
@@ -544,6 +608,7 @@ function App() {
   const [drawer, setDrawer] = useState(false)
   useEffect(() => {
     const dictate = (event: Event) => {
+      if (s.chatMode) return
       setDrawer(false)
       if (pref.pushToTalk && !(event as CustomEvent).detail) void pushToTalk('key')
       else void voiceTyping()
@@ -560,6 +625,11 @@ function App() {
     setDrawer(false)
   }, [overlay])
   function toggle() {
+    if (s.chatMode) {
+      s.chatDrawer = !s.chatDrawer
+      refresh()
+      return
+    }
     if (overlay) {
       setDrawer((v) => !v)
       return
@@ -581,6 +651,7 @@ function App() {
         refresh()
       }
       if (!e.ctrlKey || (s.settings && e.key !== ',')) return
+      if (s.chatMode && ![',', 'b'].includes(e.key.toLowerCase())) return
       switch (e.key.toLowerCase()) {
         case 'b':
           toggle()
@@ -634,16 +705,74 @@ function App() {
         </button>
         <Mark />
         <b>E.L.Y</b>
-        <span className={'connection ' + (!s.online ? 'off' : '')}>
-          <i />
-          {s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Offline'}
-        </span>
-        {!s.online && !s.connecting && (
+        {!s.chatMode && (
+          <span className={'connection ' + (!s.online ? 'off' : '')}>
+            <i />
+            {s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Offline'}
+          </span>
+        )}
+        {!s.chatMode && !s.online && !s.connecting && (
           <button onClick={() => run(connect())}>
             <RefreshCw />
             Reconnect
           </button>
         )}
+        <div className="spacer" />
+        <div className="modes">
+          {['Work', 'Chat'].map((m, i) => (
+            <button
+              key={m}
+              aria-pressed={s.chatMode === !!i}
+              className={s.chatMode === !!i ? 'chosen' : ''}
+              onClick={() => {
+                if (s.chatMode === !!i) return
+                cancelVoice()
+                stop()
+                if (pref.unlinked) {
+                  const fields = [
+                    'hair',
+                    'bangs',
+                    'ahoge',
+                    'locks',
+                    'glasses',
+                    'pin',
+                    'charm',
+                    'trim',
+                    'outfit',
+                    'earrings',
+                  ] as const
+                  localStorage.setItem(
+                    'ely.look.' + s.chatMode,
+                    JSON.stringify(Object.fromEntries(fields.map((k) => [k, pref[k]]))),
+                  )
+                  const target = localStorage.getItem('ely.look.' + !!i)
+                  if (target) save(JSON.parse(target))
+                }
+                s.chatMode = !!i
+                setDrawer(false)
+                refresh()
+                if (s.chatMode && !s.localBusy)
+                  void host('dialogueStatus', true).then((v) => {
+                    s.dialogueStatus = v
+                    refresh()
+                  })
+                else if (!s.chatMode && !pref.translateDialogue && !s.localBusy)
+                  void host('dialogueStatus', false)
+              }}
+            >
+              {m}
+              {!i &&
+                s.chatMode &&
+                (s.requests.length
+                  ? ' • Approval'
+                  : s.busy
+                    ? ' • Busy'
+                    : s.phase === 'Completed'
+                      ? ' ✓'
+                      : '')}
+            </button>
+          ))}
+        </div>
         <div className="spacer" />
         {s.notices.length > 0 && (
           <button
@@ -659,16 +788,6 @@ function App() {
             {s.notices.length}
           </button>
         )}
-        <button
-          title="Mute voice"
-          className={!pref.mute ? 'active' : ''}
-          onClick={() => {
-            save({ mute: !pref.mute })
-            if (pref.mute) window.dispatchEvent(new Event('silence'))
-          }}
-        >
-          {pref.mute ? <VolumeX /> : <Volume2 />}
-        </button>
         <button title="Fullscreen · F11" onClick={() => run(host('fullscreen'))}>
           <Maximize />
         </button>
@@ -684,7 +803,10 @@ function App() {
         </button>
       </header>
       {s.settings && <Settings />}
-      <div className="body">
+      <div style={{ display: s.chatMode ? 'contents' : 'none' }}>
+        <Chat />
+      </div>
+      <div className="body" style={s.chatMode ? { display: 'none' } : undefined}>
         {(overlay ? drawer : pref.side) && (
           <>
             {overlay && <div className="shade" onClick={toggle} />}

@@ -1,9 +1,11 @@
 import type { Row } from './client'
 export function publicItem(item: Row): Row {
-  if (item.type === 'reasoning') return { type: item.type, id: item.id, summary: item.summary || [] }
+  if (item.type === 'reasoning')
+    return { type: item.type, id: item.id, summary: item.summary || [] }
   return item
 }
 export function category(item: Row) {
+  if (item.audit || /^\s*Automatic approval review\b/i.test(item.text || '')) return null
   if (item.type === 'warning') return 'Warnings'
   if (item.type === 'question') return 'Questions'
   if (item.type !== 'agentMessage') return null
@@ -72,6 +74,7 @@ export function requestText(m: string, p: Row) {
   if (m === 'mcpServer/elicitation/request') return p.message || 'An MCP server needs your input.'
   if (m.includes('fileChange') || m === 'applyPatchApproval')
     return p.reason || 'May I apply these file changes?'
-  if (m.includes('permissions')) return p.reason || 'May I use the requested permissions for this turn?'
+  if (m.includes('permissions'))
+    return p.reason || 'May I use the requested permissions for this turn?'
   return p.reason || 'May I run this command?'
 }

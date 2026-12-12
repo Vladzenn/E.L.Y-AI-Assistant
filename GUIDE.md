@@ -2,6 +2,16 @@
 
 A Windows x64 companion for Codex. The portable executable embeds React and TypeScript in a .NET 10 WinForms host using Microsoft Edge WebView2. The desktop host launches the official Codex app-server over private standard input and output. No separate API key, web server, or changes to the installed Codex application are required.
 
+## 2.0 companion preview
+
+Use the Work and Chat buttons at the top. Switching preserves the Work draft and running task. Work shows a pending approval indicator in Chat. Only Work sends Codex turns. A resumed task is a new Codex turn. Local chat and personality adaptation share a private llama-server process. Typed Chat needs no remote inference once the local model is installed.
+
+- Open the sidebar in Chat for conversations, temporary chat, summaries, profile and memories. Select Anon to change the display name. Temporary chat still uses profile and character settings but skips saved memories and conversation storage. Leaving a temporary chat discards its transcript.
+- The book switches between dialogue and scrolling history. The heart on a message marks it as a favorite. Branch before editing to retain later turns. JSON exports are plain text. Chat history, memories, cards, recent Work rewrites and settings live in this Windows user's WebView profile. Export important data regularly. The browser storage quota limits history.
+- The wand opens Appearance. Moonlight, Library and Academy apply looks from the concept sheet. Saved cards include voice selections and personality settings. Select Custom in either mode and edit the description in Appearance. The playground lets you compare a draft with its local rewrite. An eye reveals the original. Check important commitments against the original because local validation is heuristic.
+- The dialogue speaker mutes both modes. Settings → Voice controls automatic Work playback and Chat read-aloud independently. Chat Call and the microphone use Windows online speech recognition. Microsoft processes speech. Call sends recognized phrases to local Chat until stopped. A microphone tap requests permission for this session before the first hold.
+- Choose GGUF in Appearance switches the local model for this session. Eco uses two CPU threads, Balanced three, Quality six. CPU disables GPU layers. The configured default returns on restart. Idle unload defaults to ten minutes. If using a compatible vision model and server, add an absolute matching projector path under mmproj in dialogue.json. Only the current turn receives the image. The default text model cannot interpret images.
+
 ## Run
 
 1. Install the Microsoft Edge WebView2 Runtime and the official Codex CLI with `npm install -g @openai/codex@latest`. This build was tested with codex-cli 0.177.3 and ChatGPT Plus.
@@ -11,11 +21,17 @@ A Windows x64 companion for Codex. The portable executable embeds React and Type
 
 E.L.Y uses the account's model catalog and selects its default on first launch. This avoids a configured model that the current plan may reject. Regular Codex usage limits apply. Fast service tiers can have different usage costs. The avatar, speech, and filtering do not call a model.
 
+## Resume after usage resets
+
+Settings / Codex / Resume after usage resets is on by default. When a turn fails because of an exhausted Codex window, the countdown waits for all exhausted windows to reset. The app checks available capacity and verifies that the failed turn is still the latest one before sending a continuation in that same chat. It leaves your draft and attachments alone. Normal usage and approval settings apply to the continuation.
+
+Click Cancel resume, send a new message, or switch chats to cancel. Keep the app connected and open or in the tray. Quitting or disconnecting clears the timer. A missing reset time or unverified turn cannot trigger a new request.
+
 ## Character studio and dialogue
 
 The wand opens the character studio. The [wardrobe reference sheet](design/wardrobe.png) shows the necklines and layers used for the everyday outfits. Monochrome follows the avatar accent. Vector and ASCII modes share the same drawing and speech animation.
 
-The sparkle switch starts or stops a dedicated local process. While enabled, it starts when the app opens and exits on Quit. Closing to the tray keeps it running. The book opens a searchable log of loaded dialogue. The eye reveals the original for rewritten lines. The main chat retains the original message. The local model can make mistakes. Check the original before acting on important details. The app skips approval prompts and warnings and checks for changes in numbers and some outcomes. If translation fails, the app uses the original. Rewrites are session-local.
+The sparkle switch starts or stops a dedicated local process. While enabled, it starts when the app opens and exits on Quit. Closing to the tray keeps it running. The book opens a searchable log of loaded dialogue. The eye reveals the original for rewritten lines. The Work transcript always displays the original. Only the Dialogue panel, its history and speech use the personalized version. Local AI indicates a model rewrite. Style assist means local character rules helped when the model lost details or sounded neutral. Partial means some passages stayed unchanged. The eye shows the original. Approval audit notices stay in Work. Always check the original for important details. Recent successful rewrites are cached locally.
 
 For optional local translation, install a trusted llama.cpp build and the Qwen2.5 1.5B Instruct Q4_K_M GGUF. Create a private file named dialogue.json under %LOCALAPPDATA%/ELY with absolute paths. The libraries field is optional for a self-contained server.
 
@@ -25,9 +41,13 @@ For optional local translation, install a trusted llama.cpp build and the Qwen2.
       "libraries": "C:/Models/cuda"
     }
 
-The server uses a random loopback port and a per-process key. Only filtered assistant dialogue goes to this model. The app makes no additional Codex calls for the rewrite. Voice engines are separate.
+The server uses a random loopback port and a per-process key. Work supplies assistant passages and recent dialogue excerpts. Chat supplies local messages and selected profile information. The app makes no additional Codex calls for the rewrite. Voice engines are separate.
 
 While a task runs, send a follow-up to steer it. Auto-allow routes upcoming steps to Codex automatic review. Existing approvals stay with their original reviewer and sandbox restrictions still apply. Paste screenshots or copy files from Explorer into the composer.
+
+## Face and voice options
+
+Choose Face shape in Appearance. Classic is the default for older cards. All outfits use the same portrait framing. Under Voice → Kokoro the first six voices are anime-inspired blends of English and Japanese speaker styles with English pronunciation. Your previous voice remains selected. Long silences in Kokoro are shortened and the next chunk is prepared during playback.
 
 ## Local voice
 
@@ -42,7 +62,7 @@ uv pip install --python portable/kokoro/env/Scripts/python.exe kokoro-onnx==0.4.
 
 Download [kokoro-v1.0.int8.onnx and voices-v1.0.bin](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) into `portable/kokoro`. The worker uses local files only. Windows online dictation is a separate service.
 
-Local remarks can play after 12 seconds of work with no spoken updates and have a three-minute cooldown. Only those preset clips are cached in memory. Focus suppresses remarks and progress speech. Preset remarks do not call a model.
+Focus suppresses progress speech. Playback uses completed replies without timed filler.
 
 ## Push-to-talk
 

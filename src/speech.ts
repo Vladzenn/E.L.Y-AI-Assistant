@@ -1,17 +1,16 @@
+import { characterLine, actingCue } from './tone'
+import { useRef, useEffect } from 'react'
+import { renderDialogue } from './dialogue'
 import { persona } from './identity'
-import { host, type Row } from './client'
+import { host, lastLocal, type Row } from './client'
 import { pref, state as s, save, fail, refresh, now, run } from './store'
-import { normalize, parts, checkedLine } from './filter'
+import { normalize, parts } from './filter'
 let queue: Row[] = [],
   token = 0,
   last = '',
   audio: HTMLAudioElement | undefined,
   done: (() => void) | undefined
 let analyser: AnalyserNode | undefined, ctx: AudioContext | undefined
-let lastRemark = 0,
-  remark = -1,
-  remarkTimer = 0
-const clips = new Map<string, string>()
 const bins = new Uint8Array(128)
 export function amplitude() {
   if (!analyser || !s.speaking || s.paused) return 0
@@ -39,46 +38,198 @@ export function setDialogue(enabled: boolean) {
       }
     })
 }
-async function dialogue(entry: Row, clean: string) {
-  const key = pref.personality
-  const { style, example } = persona(key)
-  const ticket = generation
-  if (
-    !pref.translateDialogue ||
-    !style ||
-    !['Progress', 'Final'].includes(entry.kind) ||
-    !clean ||
-    s.dialogueStatus === 'Disabled'
+export function personal(entry?: Row) {
+  return (
+    !!entry &&
+    pref.translateDialogue &&
+    pref.intensity > 0 &&
+    !!persona(pref.personality).style &&
+    ['Progress', 'Final'].includes(entry.kind)
   )
-    return clean
-  const lines: string[] = []
-  try {
-    // Preserve questions verbatim, including requests for user decisions.
-    for (const part of parts(clean, 520)) {
-      const source = part.trim()
-      if (source.includes('?') || source.length > 1600) {
-        lines.push(source)
-        continue
+}
+export function useVisibleDialogue(entry?: Row) {
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!entry || !personal(entry) || !ref.current) return
+    const observer = new IntersectionObserver(([view]) => {
+      if (view.isIntersecting) {
+        void prepare(entry)
+        observer.disconnect()
       }
-      if (generation !== ticket || !s.history.some((x) => x.key === entry.key)) return clean
-      const rewritten = await host('rewrite', { style, example, text: source })
-      lines.push(checkedLine(source, rewritten))
-    }
-    const spoken = lines.join(' ')
-    if (ticket !== generation || key !== pref.personality) return clean
-    if (spoken !== clean) {
-      entry.spoken = spoken
-      const original = s.history.find((x) => x.key === entry.key)
-      if (original) original.spoken = spoken
-      refresh()
-    }
-    return spoken
-  } catch {
-    return clean
+    })
+    observer.observe(ref.current)
+    return () => observer.disconnect()
+  }, [entry, pref.translateDialogue, pref.personality, pref.intensity, pref.customStyle, pref.name])
+  return ref
+}
+export function displayed(entry: Row, raw = false) {
+  if (raw || !personal(entry)) return entry.text
+  if (entry.voiceKey !== pref.personality) return 'Personalizing…'
+  return entry.spoken || (entry.pending ? 'Personalizing…' : entry.text)
+}
+export function prepare(entry: Row): Promise<string> {
+  if (!personal(entry)) return Promise.resolve(entry.text)
+  const key = pref.personality
+  const ticket = generation
+  const signature = JSON.stringify([
+    4,
+    key,
+    pref.intensity,
+    key === 'Custom' ? pref.customStyle : '',
+    pref.nickname || pref.name,
+  ])
+  if (entry.signature !== signature) {
+    entry.job = undefined
+    entry.signature = signature
   }
+  if (
+    entry.voiceKey === key &&
+    entry.job &&
+    (entry.ticket === ticket || (!entry.pending && !!entry.spoken))
+  )
+    return entry.job
+  const { example } = persona(key)
+  const style = key === 'Custom' ? pref.customStyle : persona(key).style
+  const cache = 'ely.line.' + JSON.stringify([s.thread, entry.key])
+  const saved = JSON.parse(localStorage.getItem(cache) || 'null')
+  if (!entry.retry && saved?.text === entry.text && saved.signature === signature) {
+    Object.assign(entry, {
+      voiceKey: key,
+      ticket,
+      spoken: saved.spoken,
+      job: Promise.resolve(saved.spoken),
+      pending: false,
+      notice: saved.notice,
+    })
+    return entry.job
+  }
+  entry.variation = (entry.variation ?? s.history.indexOf(entry)) + (entry.retry ? 1 : 0)
+  entry.retry = false
+  const context =
+    'Your role is ' +
+    persona(key).title +
+    '. Listener: ' +
+    (pref.nickname || pref.name) +
+    '. Character intensity ' +
+    pref.intensity +
+    '/100. Use the character’s mannerisms naturally. Do not repeat the sample content.'
+  const request = Symbol()
+  Object.assign(entry, { request, voiceKey: key, ticket, pending: true, spoken: '', notice: '' })
+  const valid = () =>
+    entry.request === request &&
+    ticket === generation &&
+    key === pref.personality &&
+    entry.voiceKey === key &&
+    s.history.includes(entry)
+  let section = 0
+  const job = renderDialogue(
+    entry.text,
+    async (source, correction) => {
+      if (!valid()) throw Error('Stale dialogue')
+      const result = await host('rewrite', {
+        style,
+        example,
+        text: source,
+        context:
+          context +
+          ' ' +
+          (section === 0
+            ? actingCue(key, entry.variation, pref.nickname || pref.name || 'Anon')
+            : 'Continue in character without another greeting.') +
+          ' ' +
+          (correction || ''),
+      })
+      if (!result) throw Error('No local response')
+      s.dialogueStatus = 'Ready'
+      return result
+    },
+    (partial) => {
+      section++
+      if (valid()) {
+        entry.spoken = partial
+        refresh()
+      }
+    },
+    (source, candidate, first) =>
+      first
+        ? characterLine(
+            source,
+            candidate,
+            key,
+            pref.nickname || pref.name || 'Anon',
+            entry.variation,
+            pref.intensity,
+          )
+        : candidate,
+  )
+    .then((result) => {
+      if (!valid()) return entry.text
+      entry.spoken = result.text
+      if (!result.edits)
+        entry.notice = result.rejected ? 'Original · no reliable rewrite' : 'Original'
+      if (result.edits) {
+        if (result.rejected) entry.notice = 'Partial'
+        if (result.styled) entry.notice = 'Style assist'
+        try {
+          // Keep room for profiles and chat history in WebView storage.
+          const index: string[] = JSON.parse(localStorage.getItem('ely.cacheIndex') || '[]').filter(
+            (k: string) => k !== cache,
+          )
+          index.push(cache)
+          while (index.length > 150) {
+            const key = index.shift()
+            if (key?.startsWith('ely.line.')) localStorage.removeItem(key)
+          }
+          localStorage.setItem('ely.cacheIndex', JSON.stringify(index))
+          if (entry.text.length < 6500)
+            localStorage.setItem(
+              cache,
+              JSON.stringify({
+                signature,
+                spoken: result.text,
+                text: entry.text,
+                notice: entry.notice,
+              }),
+            )
+        } catch {
+          entry.notice = 'Storage full'
+        }
+      }
+      return result.text
+    })
+    .catch(() => {
+      if (valid()) {
+        entry.spoken = ''
+        entry.notice = 'Original · local rewrite unavailable'
+      }
+      return entry.text
+    })
+    .finally(() => {
+      if (entry.request === request) {
+        if (!valid()) Object.assign(entry, { spoken: '', job: undefined, voiceKey: '' })
+        entry.pending = false
+        refresh()
+      }
+    })
+  entry.job = job
+  refresh()
+  return job
 }
 export function speechStart() {
   setDialogue(pref.translateDialogue)
+  setInterval(() => {
+    if (
+      pref.idleMinutes &&
+      s.dialogueStatus === 'Ready' &&
+      !s.localBusy &&
+      !s.history.some((x) => x.pending) &&
+      Date.now() - lastLocal > pref.idleMinutes * 60000
+    ) {
+      s.dialogueStatus = 'Sleeping'
+      refresh()
+      run(host('dialogueStatus', false))
+    }
+  }, 30000)
   if (!localStorage.getItem('ely.kokoro.v1')) {
     run(
       host('hasKokoro').then((ready) => {
@@ -103,43 +254,19 @@ export function speechStart() {
     }),
   )
   window.addEventListener('silence', () => {
-    clearTimeout(remarkTimer)
     stop()
     last = ''
   })
   window.addEventListener('newTurn', () => {
-    clearTimeout(remarkTimer)
-    remarkTimer = window.setTimeout(() => {
-      if (
-        !pref.translateDialogue ||
-        !pref.reactions ||
-        pref.focus ||
-        pref.mute ||
-        !pref.auto ||
-        !s.visible ||
-        !s.busy ||
-        s.requests.length ||
-        s.current ||
-        last ||
-        s.talkStage ||
-        Date.now() - lastRemark < 180000
-      )
-        return
-      lastRemark = Date.now()
-      const remarks = persona(pref.personality).lines
-      remark = (remark + 1 + Math.floor(Math.random() * (remarks.length - 1))) % remarks.length
-      const text = remarks[remark]
-      queue.push({ kind: 'Progress', text, clean: text, local: true })
-      void next()
-    }, 12000)
     last = ''
     queue = queue.filter((x) => x.kind !== 'Progress')
   })
   window.addEventListener('dialogue', (e) => {
     const entry = (e as CustomEvent).detail
     const text = normalize(entry.text)
-    const translated = dialogue(entry, text)
+    const translated = prepare(entry)
     if (
+      s.chatMode ||
       s.talkStage ||
       !pref.auto ||
       (pref.focus && entry.kind === 'Progress') ||
@@ -150,21 +277,21 @@ export function speechStart() {
     if (!/[\p{L}\p{N}]/u.test(text) || last === text) return
     last = text
     queue = queue.filter((x) => x.kind !== 'Progress')
-    queue.push({ ...entry, clean: text, translated })
+    queue.push({ ...entry, source: entry, clean: text, translated })
     if (!s.current) void next()
     else if (s.current.kind === 'Progress' && entry.kind !== 'Progress') skip()
   })
 }
 export function replay(entry: Row, exact = false) {
-  const clean = normalize(entry.text)
-  if (!clean || pref.mute) return
+  if (pref.mute || (entry.pending && !exact)) return
+  const clean = normalize(displayed(entry, exact))
+  if (!clean) return
   stop()
-  if (!exact) entry.spoken = undefined
-  queue.push({ ...entry, clean, translated: exact ? undefined : dialogue(entry, clean) })
+  queue.push({ ...entry, source: entry, clean })
   void next()
 }
 export function stop() {
-  const generating = s.current && !audio
+  const generating = s.current
   token++
   queue = []
   if (audio) {
@@ -208,24 +335,23 @@ async function next() {
   if (!s.current) return
   try {
     const { voice, engine, rate, pitch, piper, onnx, kokoro } = pref
-    const local = s.current.local
     const current = s.current
-    const line = current.translated ? await current.translated : current.clean
+    const line = current.translated ? normalize(await current.translated) : current.clean
     if (id !== token) return
-    if (line !== current.clean) {
-      current.spoken = line
-      refresh()
-    }
-    for (const text of parts(line, engine === 'Kokoro' ? 140 : 480)) {
-      const options = { voice, engine, rate, pitch, piper, onnx, kokoro, text }
-      const key = local ? JSON.stringify(options) : ''
-      const wav = clips.get(key) || (await host('speak', options))
+    const chunks = parts(line, engine === 'Kokoro' ? 155 : 480)
+    // Synthesize at most one chunk ahead, while the current one plays.
+    const synth = (text: string) =>
+      host('speak', { voice, engine, rate, pitch, piper, onnx, kokoro, text }).then(
+        (wav) => ({ wav, error: null }),
+        (error) => ({ wav: null, error }),
+      )
+    let pending = chunks.length ? synth(chunks[0]) : null
+    for (let i = 0; pending; i++) {
+      const { wav, error } = await pending
       if (id !== token) return
+      if (error) throw error
+      pending = i + 1 < chunks.length ? synth(chunks[i + 1]) : null
       if (!wav) throw Error('No local speech audio returned.')
-      if (local) {
-        if (clips.size >= 9) clips.clear()
-        clips.set(key, wav)
-      }
       const a = (audio = new Audio('data:audio/wav;base64,' + wav))
       a.volume = pref.volume / 100
       if (!ctx) ctx = new AudioContext()

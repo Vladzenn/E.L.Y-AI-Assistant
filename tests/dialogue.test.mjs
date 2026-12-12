@@ -1,0 +1,101 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { renderDialogue } from '../src/dialogue.ts'
+import { quotaError, resetTime } from '../src/usage.ts'
+test('Structured dialogue preserves full explanations, code, links and user questions', async () => {
+  const source = [
+    '## Style',
+    'I found the uneven collar in the screenshot.',
+    '',
+    '- **Hair** Use a shared shape under the bangs.',
+    '- **Collar** Keep the neck inside the shirt.',
+    'Should I apply this?',
+    '~~~',
+    'const x=42',
+    '~~~',
+    '[Docs](https://example.org)',
+  ].join('\n')
+  const out = await renderDialogue(
+    source,
+    async (line) => 'Case update. ' + line,
+    () => {},
+  )
+  assert.equal(out.edits, 3)
+  assert.equal(out.text.replaceAll('Case update. ', ''), source)
+})
+test('Reject an unrelated catchphrase, retry, and preserve facts', async () => {
+  let attempts = 0
+  const line = 'I ran 12 tests and 2 failed.'
+  const out = await renderDialogue(
+    line,
+    async () => (++attempts === 1 ? 'I have standards.' : 'Hmph. ' + line),
+    () => {},
+  )
+  assert.equal(out.text, 'Hmph. ' + line)
+})
+test('Wait for every exhausted usage window, excluding unrelated failures', () => {
+  assert.equal(
+    resetTime({
+      primary: { usedPercent: 100, resetsAt: 5 },
+      secondary: { usedPercent: 100, resetsAt: 9 },
+    }),
+    9000,
+  )
+  assert.equal(resetTime({ primary: { usedPercent: 100 } }), null)
+  assert.equal(resetTime(null), null)
+  assert.equal(resetTime({ secondary: { usedPercent: 54 } }), 0)
+  assert.equal(quotaError({ codexErrorInfo: 'usageLimitExceeded' }), true)
+  assert.equal(quotaError({ codexErrorInfo: 'contextWindowExceeded' }), false)
+  assert.equal(quotaError({ message: 'Network error' }), false)
+})
+
+test('A question cannot disable the rest of a passage or authorize a new action', async () => {
+  const out = await renderDialogue(
+    'I found the uneven neckline. Should I fix it?',
+    async (text) => 'Look, ' + text,
+    () => {},
+  )
+  assert.equal(out.text, 'Look, I found the uneven neckline. Should I fix it?')
+  const original = 'The build passed. I have not published the update.'
+  const edited = await renderDialogue(
+    original,
+    async (text) => text + ' Let me do that tomorrow.',
+    () => {},
+  )
+  assert.equal(edited.text, original)
+})
+
+import { checkedLine } from '../src/filter.ts'
+test('Keep commitments but allow rhetorical flourishes', () => {
+  const source = "I'll check the personality prompts and leave the code as it is."
+  assert.equal(
+    checkedLine(source, "I'll check the personality prompts. The code is fine, I suppose."),
+    source,
+  )
+  const tone = "Hmph. I'll check the personality prompts and leave the code untouched."
+  assert.equal(checkedLine(source, tone), tone)
+  const fact = 'The layout is too narrow on smaller screens.'
+  assert.equal(checkedLine(fact, 'My deduction? ' + fact), 'My deduction? ' + fact)
+  const ex = 'I found the bug. I will try a fix.'
+  const result =
+    "Hmph. Found that pesky bug already! I'll try a fix, so don't go worrying about it."
+  assert.equal(checkedLine(ex, result), result)
+})
+
+import { characterLine } from '../src/tone.ts'
+import { category } from '../src/events.ts'
+test('Keep review events in Work and distinguish bland local paraphrases from character lines', () => {
+  assert.equal(
+    category({ type: 'warning', text: 'Automatic approval review approved (risk: medium)' }),
+    null,
+  )
+  assert.equal(category({ type: 'warning', text: 'Storage full' }), 'Warnings')
+  const source =
+    "Your screenshot shows two separate problems. I'll keep the right side verbatim and shorten the pauses in Kokoro playback."
+  const unsafe = "Hmph, I'll keep those updates and test the left panel. That's just the start."
+  assert.equal(checkedLine(source, unsafe), source)
+  const result = characterLine(source, source, 'Direct', 'Anon', 1, 65)
+  assert.match(result, /Anon/)
+  assert.match(result, /keep the right side verbatim/)
+  assert.equal(characterLine(source, source, 'Neutral', 'Anon', 1, 65), source)
+})

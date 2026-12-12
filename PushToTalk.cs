@@ -9,6 +9,7 @@ sealed class PushToTalk : IDisposable
     readonly TaskCompletionSource<SpeechRecognitionResultStatus> completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly List<string> phrases = [];
     SpeechRecognizer? recognizer;
+    bool endOnPhrase;
     bool cancelled;
     bool rejected;
     string? failure;
@@ -45,11 +46,13 @@ sealed class PushToTalk : IDisposable
                 rejected = true;
             else if (!string.IsNullOrWhiteSpace(result.Text))
                 phrases.Add(result.Text.Trim());
+            if (endOnPhrase) Release();
         }
     }
 
-    public async Task<string> Capture(Func<bool>? held, Action<string> stage)
+    public async Task<string> Capture(Func<bool>? held, Action<string> stage, bool singlePhrase = false)
     {
+        endOnPhrase = singlePhrase;
         using var poll = new System.Windows.Forms.Timer { Interval = 20 };
         var began = Environment.TickCount64;
         poll.Tick += (_, _) =>

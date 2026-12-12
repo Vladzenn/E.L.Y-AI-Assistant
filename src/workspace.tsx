@@ -42,6 +42,7 @@ import {
   send,
   canSend,
   toggleReview,
+  cancelResume,
   locked,
   interrupt,
   respond,
@@ -581,6 +582,25 @@ function Composer() {
     </section>
   )
 }
+function ResetNotice({ at }: { at: number }) {
+  const [now, tick] = useState(Date.now)
+  useEffect(() => {
+    const id = setInterval(() => tick(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+  const seconds = Math.max(0, Math.ceil((at - now) / 1000))
+  const duration = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':')
+  return (
+    <div className="running resetNotice" role="status">
+      <span title={new Date(at).toLocaleString()}>
+        {seconds ? 'Usage limit · Resume in ' + duration : 'Checking usage reset…'}
+      </span>
+      <button onClick={cancelResume}>Cancel resume</button>
+    </div>
+  )
+}
 export function Workspace() {
   const list = useRef<VirtuosoHandle>(null)
   const [bottom, set] = useState(true)
@@ -638,7 +658,8 @@ export function Workspace() {
             {s.phase}…
           </div>
         )}
-        {s.error && (
+        {s.pendingResume && <ResetNotice at={s.pendingResume.at} />}
+        {s.error && !s.pendingResume && (
           <div className="error">
             <span>
               {s.error}

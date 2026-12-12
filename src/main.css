@@ -1452,3 +1452,331 @@ aside > .navScroll {
 .dialogue .line small {
   white-space: nowrap;
 }
+
+.resetNotice {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.resetNotice button {
+  color: inherit;
+  border: 1px solid var(--line);
+}
+
+.modes,
+.localTools,
+.story > div:first-child,
+.storyTools,
+.localInput,
+.localNav > div,
+.starts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.modes,
+.localInput,
+.story,
+.localTools select,
+.localNav,
+.localLog {
+  border: 1px solid #88cfff32;
+  background: #0c121ee8;
+  border-radius: 15px;
+}
+.modes {
+  padding: 3px;
+  border-radius: 11px;
+  gap: 0;
+}
+.modes button {
+  padding: 5px 14px;
+  font-size: 13px;
+}
+.modes .chosen,
+.localChat .chosen,
+.localInput button:last-child {
+  color: var(--accent);
+  background: var(--tint);
+}
+.localChat {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background:
+    radial-gradient(ellipse at 50% 65%, var(--sky, #193853), transparent 67%),
+    linear-gradient(145deg, #090e19, #11182a);
+}
+.Sakura {
+  --sky: #62334d;
+}
+.Dawn {
+  --sky: #844936;
+}
+.Midnight {
+  --sky: #141321;
+}
+.localChat main {
+  width: min(900px, 100%);
+  min-width: 0;
+  margin: auto;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  position: relative;
+}
+.localStage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  cursor: pointer;
+}
+.localStage:before {
+  content: '';
+  position: absolute;
+  inset: 8% 0 30%;
+  background:
+    radial-gradient(1px 1px at 25% 20%, #bce9ff88, transparent),
+    radial-gradient(1px 1px at 73% 54%, #cef8, transparent);
+  background-size:
+    113px 89px,
+    157px 131px;
+  pointer-events: none;
+}
+.localTools select {
+  padding: 7px 12px;
+  max-width: 40%;
+}
+.localNav {
+  padding: 16px;
+  width: 285px;
+  overflow: auto;
+  border-radius: 0;
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.localNav > div {
+  justify-content: space-between;
+  margin-bottom: 9px;
+}
+.localNav label,
+.localNav input:not([type='checkbox']),
+.localNav select,
+.localNav textarea {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+}
+.localNav button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.localNav textarea,
+.localInput textarea,
+.options textarea {
+  resize: vertical;
+  padding: 10px;
+  background: #0a111e;
+  color: #edf6ff;
+  border: 1px solid #263343;
+  border-radius: 9px;
+  width: 100%;
+}
+.localNav section,
+.localLog article {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.localLog {
+  flex: 1;
+  overflow: auto;
+  padding: 0 22px;
+}
+.story {
+  padding: 10px 20px 18px;
+  box-shadow: 0 8px 36px #0002;
+  max-height: 38%;
+  display: flex;
+  flex-direction: column;
+}
+.story b,
+.localLog b,
+.localNav strong {
+  color: var(--accent);
+  letter-spacing: 1px;
+}
+.story small {
+  color: var(--muted);
+  margin-left: 6px;
+}
+.storyText,
+.localLog p {
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font);
+}
+.storyText {
+  min-height: 38px;
+  overflow: auto;
+  margin-top: 7px;
+}
+.starts {
+  justify-content: center;
+  overflow: auto;
+  flex: none;
+}
+.starts button {
+  border: 1px solid #ffffff20;
+  font-size: 12px;
+  border-radius: 22px;
+  padding: 5px 12px;
+}
+.localInput {
+  padding: 6px 12px;
+}
+.localInput textarea {
+  background: none;
+  border: 0;
+  resize: none;
+  height: 46px;
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 880px) {
+  .localNav {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 4;
+    background: #0d141f;
+  }
+  .top .connection,
+  .top .brand {
+    display: none;
+  }
+  .storyTools button,
+  .localTools button {
+    padding: 5px;
+  }
+  .localChat main {
+    padding: 8px;
+  }
+  .story {
+    padding: 8px;
+  }
+  .localTools {
+    gap: 0;
+  }
+  .starts button:last-child {
+    display: none;
+  }
+  .modes button {
+    padding: 5px 8px;
+  }
+}
+@media (max-width: 550px) {
+  .top b,
+  .top .noticeButton,
+  .top [title^='Fullscreen'] {
+    display: none;
+  }
+  .story > div:first-child {
+    flex-wrap: wrap;
+  }
+  .localTools select {
+    font-size: 12px;
+  }
+}
+
+.options summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding: 12px 0;
+}
+.options textarea {
+  margin-top: 10px;
+}
+.options details {
+  overflow-wrap: anywhere;
+}
+.dressingRoom {
+  border-color: #354857;
+}
+.dressingRoom header strong {
+  color: var(--accent);
+}
+.localChat main {
+  flex: 0 1 920px;
+}
+.localChat aside {
+  display: block;
+}
+.localInput textarea {
+  min-height: 40px;
+}
+.localInput {
+  align-items: center;
+}
+.localChat aside input {
+  min-width: 0;
+}
+.localNav label {
+  white-space: normal;
+}
+.localNav div button {
+  max-width: 88%;
+}
+.leaf {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+.leaf button {
+  padding: 2px 8px;
+}
+.dialogue:has(.leaf) {
+  min-height: 185px;
+}
+.localChat .localLog {
+  overscroll-behavior: contain;
+}
+.localNav > div {
+  max-width: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stars .localStage:before {
+    animation: starflow 22s linear infinite;
+  }
+  @keyframes starflow {
+    to {
+      background-position:
+        113px 89px,
+        -157px 131px;
+    }
+  }
+}
+
+.dialogue footer .voiceToggle,
+.story .voiceToggle {
+  flex: none;
+}
+.voiceToggle.active {
+  color: var(--accent);
+}
+.dialogue footer {
+  gap: 2px;
+}
+.dialogue footer button {
+  padding: 5px;
+}
+.localLog > .voiceToggle {
+  position: sticky;
+  top: 6px;
+  background: var(--surface);
+  float: right;
+}

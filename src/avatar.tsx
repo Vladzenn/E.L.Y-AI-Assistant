@@ -3,7 +3,16 @@ import { sketch } from './portrait'
 import { amplitude } from './speech'
 import { pref, state } from './store'
 const noise = (x: number, y: number) => ((((x * 73856093) ^ (y * 19349663)) >>> 0) % 100) / 100
-export function Avatar({ phase }: { phase: string }) {
+export function emotion(text: string) {
+  if (/\b(thank|blush|flustered|embarrassed)\w*/i.test(text)) return 'Blush'
+  if (/\b(oh no|sorry|failed|error|sad|worried)\b/i.test(text)) return 'Concern'
+  if (/\b(hmph|obviously|of course|hehe)\b/i.test(text)) return 'Smug'
+  if (/\b(yawn|sleepy|tired)\b/i.test(text)) return 'Sleepy'
+  if (text.includes('!')) return 'Joy'
+  if (text.includes('?')) return 'Curious'
+  return 'Auto'
+}
+export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const tilt = useRef(0)
   const {
@@ -13,6 +22,13 @@ export function Avatar({ phase }: { phase: string }) {
     accent,
     avatar,
     hair,
+    ahoge,
+    bangs,
+    locks,
+    fps,
+    faceShape,
+    iris,
+    expression,
     glasses,
     outfit,
     pin,
@@ -25,8 +41,7 @@ export function Avatar({ phase }: { phase: string }) {
     const canvas = ref.current!,
       g = canvas.getContext('2d')!
     const vector = renderer === 'Vector'
-    const tall = !['Blazer', 'Sailor', 'Celestial', 'Hoodie', 'Turtleneck'].includes(outfit)
-    const height = tall ? 585 : 500
+    const height = 603 + (ahoge === 'None' ? 0 : 39)
     const map = document.createElement('canvas')
     const c = map.getContext('2d', { willReadFrequently: true })!
     const cols = 160,
@@ -34,7 +49,7 @@ export function Avatar({ phase }: { phase: string }) {
     map.width = cols
     map.height = rows
     c.scale(cols / height, rows / height)
-    c.translate((height - 500) / 2, 0)
+    c.translate((height - 500) / 2, ahoge === 'None' ? 0 : 39)
     const ink =
       phase === 'Error'
         ? '#f2aa99'
@@ -93,10 +108,18 @@ export function Avatar({ phase }: { phase: string }) {
     const started = performance.now()
     const from = tilt.current
     const target =
-      phase === 'Thinking' ? -0.09 : ['Awaiting approval', 'Listening'].includes(phase) ? 0.075 : 0
+      mood === 'Curious'
+        ? 0.075
+        : mood === 'Blush'
+          ? -0.055
+          : phase === 'Thinking'
+            ? -0.09
+            : ['Awaiting approval', 'Listening'].includes(phase)
+              ? 0.075
+              : 0
     let volume = 0
     const idle = ['Idle', 'Disconnected', 'Completed'].includes(phase)
-    const delay = vector ? (idle ? 100 : 1000 / 24) : idle ? 250 : 125
+    const delay = vector ? (idle ? Math.max(66, 1000 / fps) : 1000 / fps) : idle ? 250 : 125
     function frame() {
       const now = performance.now()
       const t = motion ? now * 0.001 * (0.35 + motion / 110) : 0
@@ -111,23 +134,37 @@ export function Avatar({ phase }: { phase: string }) {
       const left = (w - size) / 2,
         top = (h - size) / 2
       g.clearRect(0, 0, w, h)
-      const look = { hair, glasses, outfit, pin, charm, trim, earrings }
+      const look = {
+        faceShape,
+        iris,
+        expression: expression === 'Auto' ? mood : expression,
+        hair,
+        ahoge,
+        bangs,
+        locks,
+        glasses,
+        outfit,
+        pin,
+        charm,
+        trim,
+        earrings,
+      }
       if (vector) {
         g.save()
         g.translate(left, top)
         g.scale(size / height, size / height)
-        g.translate((height - 500) / 2, 0)
+        g.translate((height - 500) / 2, ahoge === 'None' ? 0 : 39)
         sketch(g, phase, t, volume, elapsed, look, tilt.current, colors)
         g.globalCompositeOperation = 'destination-out'
-        const fade = g.createLinearGradient(0, height - 53, 0, height - 1)
+        const fade = g.createLinearGradient(0, 546, 0, 600)
         fade.addColorStop(0, 'transparent')
         fade.addColorStop(1, '#fff')
         g.fillStyle = fade
-        g.fillRect(-50, height - 88, 600, 140)
+        g.fillRect(-50, 542, 600, 150)
         g.restore()
         return
       }
-      c.clearRect(-50, 0, 600, 610)
+      c.clearRect(-100, -55, 700, 710)
       sketch(c, phase, t, volume, elapsed, look, tilt.current)
       const pixels = c.getImageData(0, 0, cols, rows).data
       const dx = size / cols,
@@ -184,11 +221,11 @@ export function Avatar({ phase }: { phase: string }) {
       if (time - last >= delay - 1) {
         last = time - ((time - last) % delay)
         if (time - last > delay - 1) last = time
-        frame()
+        if (canvas.clientWidth) frame()
       }
       id = requestAnimationFrame(tick)
     }
-    if (motion) id = requestAnimationFrame(tick)
+    if (motion && fps) id = requestAnimationFrame(tick)
     return () => {
       cancelAnimationFrame(id)
       observer.disconnect()
@@ -207,6 +244,14 @@ export function Avatar({ phase }: { phase: string }) {
     charm,
     trim,
     earrings,
+    mood,
+    faceShape,
+    iris,
+    expression,
+    ahoge,
+    bangs,
+    locks,
+    fps,
     state.visible,
   ])
   return (

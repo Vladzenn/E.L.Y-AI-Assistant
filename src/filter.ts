@@ -46,13 +46,19 @@ export function parts(text: string, limit = 480) {
   return out
 }
 
-// Reject edits that lose measurements, flip explicit outcomes or add questions.
+// Reject edits that lose measurements, flip explicit outcomes or request new actions.
 export function checkedLine(source: string, line: string) {
   if (
     !line ||
     line.length > source.length * 1.6 + 55 ||
     line.length < source.length * 0.62 ||
-    /[<>\n\`]|https?:|\?/.test(line)
+    /[<>\n\`]|https?:/.test(line) ||
+    /\?/.test(
+      line.replace(
+        /(?:my deduction|right|huh|see|how inconvenient|guess what|who knew|isn.t it)\?/gi,
+        '',
+      ),
+    )
   )
     return source
   if (
@@ -60,6 +66,33 @@ export function checkedLine(source: string, line: string) {
     !/\b(?:will|shall|going to)\b|['\u2019]ll/i.test(source)
   )
     return source
+  if (
+    /(?:^|[.!] )(?:(?:please|just) )?(?:leave|keep|try|run|fix|delete|make|check|test|deploy) /i.test(
+      line,
+    ) &&
+    !/(?:^|[.!] )(?:(?:please|just) )?(?:leave|keep|try|run|fix|delete|make|check|test|deploy) /i.test(
+      source,
+    )
+  )
+    return source
+  if (/let me /i.test(line) && !/(?:let me |I will|I['’]ll)/i.test(source)) return source
+  if (
+    /\b(?:bug|bugs|layout|buttons?)\b/i.test(line) &&
+    !/\b(?:bug|bugs|layout|buttons?)\b/i.test(source)
+  )
+    return source
+  if (/\b(?:I['’]ll|I will) make sure\b/i.test(line) && !/make sure/i.test(source)) return source
+  const unchanged = /\b(?:unchanged|untouched|as (?:it is|is)|alone|no (?:edits|changes))\b/i
+  if (unchanged.test(source) && !unchanged.test(line)) return source
+  const actions =
+    /\b(?:deploy|publish|delete|push|submit|install|approve|fix|run|retry|edit)\w*\b/gi
+  for (const match of line.matchAll(actions)) {
+    const stem = match[0].toLowerCase().slice(0, 4)
+    if (!source.toLowerCase().includes(stem)) return source
+    const negative = (text: string) =>
+      new RegExp("(?:not|never|no|cannot|n['’]t) [^.?!]{0,28}" + stem, 'i').test(text)
+    if (negative(source) !== negative(line)) return source
+  }
   for (const verb of [
     'fixed',
     'published',
@@ -72,6 +105,27 @@ export function checkedLine(source: string, line: string) {
   ]) {
     if (line.toLowerCase().includes(verb) && !source.toLowerCase().includes(verb)) return source
   }
+  for (const pattern of [
+    /\b(?:tomorrow|tonight|later today|next week|yesterday)\b/i,
+    /\b(?:I promise|I plan to|I'll go ahead|I am going to|I'm (?:just )?going to)\b/i,
+    /\b(?:as a voice actor|source passage|rewrite the|roleplay)\b/i,
+  ]) {
+    if (pattern.test(line) && !pattern.test(source)) return source
+  }
+  // A rewrite must carry content from the source, not just a similarly long quip.
+  const words = source.toLowerCase().match(/[a-z]{5,}/g) ?? []
+  if (
+    words.length >= 3 &&
+    words.filter((w) => line.toLowerCase().includes(w.slice(0, 5))).length <
+      Math.ceil(words.length * 0.4)
+  )
+    return source
+  // Reject missing sections and runaway additions even if the total length matches.
+  if (words.length >= 6) {
+    const kept = words.filter((w) => line.toLowerCase().includes(w.slice(0, 5))).length
+    if (kept < Math.ceil(words.length * 0.77)) return source
+    if (line.length > source.length * 1.38 + 24) return source
+  }
   const counts = (s: string) => JSON.stringify(s.match(/\d+(?:[.,]\d+)*%?/g)?.sort() ?? [])
   if (counts(source) !== counts(line)) return source
   for (const pattern of [
@@ -79,7 +133,13 @@ export function checkedLine(source: string, line: string) {
     /\b(?:pass\w*|succeed\w*|successful\w*)\b/i,
     /\b(?:not|never|no|cannot|unable|without)\b|n['\u2019]t\b/i,
   ]) {
-    if (pattern.test(source) !== pattern.test(line)) return source
+    if (
+      pattern.test(source) !==
+      pattern.test(
+        line.replace(/don['’]t (?:go worrying|worry|get too excited|get the wrong idea)/gi, ''),
+      )
+    )
+      return source
   }
   return line
 }

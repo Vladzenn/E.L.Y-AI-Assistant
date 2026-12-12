@@ -13,6 +13,10 @@ export const cuts = [
   'Double buns',
 ]
 export const clothes = [
+  ['Ribbon blazer'],
+  ['Ribbed pullover'],
+  ['Cloud hoodie'],
+  ['Varsity'],
   ['Crew neck'],
   ['V-neck'],
   ['Oxford shirt'],
@@ -97,6 +101,143 @@ export function dress(
     oval(250, 561, 6, 6, 232)
   }
   switch (outfit) {
+    case 'Hoodie':
+    case 'Cloud hoodie': {
+      const cat = outfit === 'Hoodie'
+      shell(50)
+      path('M174 381 Q250 465 326 381 L250 508Z', 156, 208, 3)
+      path('M181 400 Q250 467 319 400', null, 75, 3)
+      mirror(() => {
+        if (cat) {
+          path('M88 373 L132 308 Q168 336 164 394Z', 58, 208, 4)
+          path('M113 366 L132 328 L150 374Z', shadow, trim, 2)
+        }
+        path(
+          'M0 512 Q43 406 62 363 C139 335 202 357 199 407 Q226 432 198 479 Q126 448 0 526Z',
+          63,
+          211,
+          4,
+        )
+        path('M64 366 Q132 345 187 379 Q133 375 66 431 L37 452Z', 29, 125, 2)
+        path(
+          'M199 406 Q125 399 52 456 M181 485 Q156 544 153 600 M176 503 L164 546 L141 525',
+          null,
+          135,
+          3,
+        )
+        path('M0 523 Q89 440 186 467 M5 520 V606', null, trim, 3)
+        oval(60, 480, 9, 9, trim)
+        oval(60, 480, 6, 6, 17)
+        path('M60 481 Q59 534 66 579', null, 225, 5)
+        path('M62 565 L65 580', null, 118, 6)
+        path('M87 607 Q99 582 126 572 L132 604', null, 144, 3)
+      })
+      path('M242 520 H258 V547 H242Z', 49, trim, 3)
+      if (cat) {
+        oval(363, 522, 11, 9, trim)
+        for (let i = -1; i <= 1; i++) oval(363 + i * 10, 505 + Math.abs(i) * 4, 4, 5, trim)
+      }
+      return 435
+    }
+    case 'Ribbed pullover':
+    case 'Turtleneck': {
+      const cyber = outfit === 'Turtleneck'
+      shell(cyber ? 71 : 54)
+      mirror(() => {
+        for (let i = 0; i < 9; i++) {
+          const x = 9 + i * 18
+          path('M' + x + ' ' + (445 - i * 3) + ' q-10 75 -1 171', null, cyber ? 101 : 86, 2)
+        }
+        path('M177 421 Q150 467 156 587 M185 430 Q161 477 165 541', null, 135, 2)
+      })
+      if (cyber) {
+        path('M182 350 Q250 374 318 350 L329 407 Q250 451 171 407Z', 47, 200, 3)
+        path('M180 365 Q250 391 320 365 M176 392 Q250 420 324 392', null, 125, 3)
+        mirror(() =>
+          path('M10 500 L68 454 L111 447 L148 402 M128 414 L115 431 L68 439', null, trim, 4),
+        )
+        path('M237 372 H263 L269 403 L250 416 L231 403Z M244 420 V596 H256 V420', 31, trim, 3)
+        return 392
+      }
+      path('M185 375 L250 406 L315 375 L319 436 L250 465 L181 436Z', 164, 211, 3)
+      mirror(() => {
+        path('M0 436 Q66 425 78 378 L111 394 Q100 461 0 472Z', 46, trim, 3)
+        for (let i = 0; i < 8; i++)
+          path(
+            'M' + (6 + i * 10) + ' ' + (438 - i * i) + ' l' + i * 2 + ' ' + (30 - i),
+            null,
+            118,
+            2,
+          )
+        path('M44 358 Q45 381 5 409 L53 433 L78 382Z', 184, 232, 3)
+        path('M16 416 L52 441 L66 421', null, 23, 3)
+      })
+      oval(250, 420, 5, 5, 58)
+      return 423
+    }
+    case 'Blazer':
+    case 'Ribbon blazer':
+    case 'Sailor': {
+      const sailor = outfit === 'Sailor',
+        tie = outfit === 'Blazer'
+      shell(sailor ? 163 : 47)
+      path('M182 379 L250 406 L318 379 L250 567Z', sailor ? 55 : 164, 205, 3)
+      mirror(() => {
+        path('M178 422 Q156 466 155 601 M172 493 L161 562', null, sailor ? 93 : 123, 3)
+        if (sailor) {
+          path('M0 476 Q74 414 57 363 L158 404 L105 451 L82 445 L0 498Z', 42, 216, 3)
+          path('M0 489 L82 435 L102 442 L146 400 M0 478 L80 426 L102 432 L137 397', null, trim, 3)
+        } else {
+          path(
+            'M0 573 Q50 471 56 363 L133 406 L105 424 L128 446 Q76 510 0 579Z',
+            tie ? 65 : 54,
+            trim,
+            3,
+          )
+          path('M59 380 L111 406 L93 417 M110 448 L36 535', null, 133, 2)
+          path('M45 355 Q37 382 0 400 L41 434 L66 383Z', 181, 236, 3)
+        }
+      })
+      if (tie) {
+        path('M231 402 H269 L260 429 L275 511 L250 568 L225 511 L240 429Z', 66, trim, 3)
+        path('M236 462 L265 447 M233 489 L269 471 M230 517 L273 497', null, trim, 4)
+      } else {
+        mirror(() => {
+          path('M6 430 Q16 496 69 528 L49 499 L76 504 Q39 477 24 427Z', shadow, trim, 3)
+          path('M3 427 C82 372 88 403 77 457 Q55 470 3 438Z', shadow, trim, 3)
+          path('M12 433 Q39 414 62 425 Q36 425 20 437 L61 448 Q35 451 12 433', trim)
+        })
+        path('M237 418 Q250 414 263 418 L265 443 Q250 451 235 443Z', 51, trim, 3)
+      }
+      if (!sailor) {
+        path('M336 511 L393 504 L394 517 L337 524Z', 56, trim, 3)
+        oval(250, 578, 8, 8, trim)
+      }
+      return tie ? 412 : 432
+    }
+    case 'Celestial':
+      shell(37)
+      path('M189 359 Q250 385 311 359 L326 405 L250 464 L174 405Z', 57, trim, 3)
+      mirror(() => {
+        path(
+          'M0 440 Q97 395 130 346 L113 397 Q195 410 227 496 L197 484 L215 514 Q119 496 0 452Z',
+          64,
+          201,
+          4,
+        )
+        path(
+          'M10 450 Q106 483 195 497 M103 416 L108 432 L123 438 L108 442 L103 460 L97 442 L82 438 L97 432Z',
+          null,
+          trim,
+          3,
+        )
+        path('M0 464 L66 574 L84 495 M12 461 Q88 527 149 523', null, 136, 3)
+        oval(150, 524, 5, 6, trim)
+      })
+      oval(250, 443, 29, 29, trim)
+      oval(250, 443, 25, 25, 20)
+      path('M260 426 A18 18 0 1 0 267 453 A17 17 0 0 1 260 426', trim)
+      return 493
     case 'Crew neck':
       crew(dark)
       return 449
@@ -182,9 +323,10 @@ export function dress(
         path('M' + (250 + i * 12) + ' ' + (365 - i * i * 0.65) + ' q4 22 0 56', null, 99, 3)
       path('M174 415 Q238 470 326 415 Q249 448 174 415', 98)
       return 439
+    case 'Varsity':
     case 'Track jacket':
     case 'Flight suit':
-      const sport = outfit === 'Track jacket'
+      const sport = outfit !== 'Flight suit'
       shell(sport ? dark : light)
       path(
         'M171 404 L174 345 L239 361 L250 403 L261 361 L326 345 L329 404 Q250 465 171 404Z',
@@ -195,7 +337,9 @@ export function dress(
       mirror(() => {
         path('M7 395 V599 M70 412 L170 470', null, sport ? 175 : 38, 4)
         path('M83 390 Q179 407 202 421 Q223 439 233 535', null, sport ? trim : 32, sport ? 7 : 17)
-        if (sport) path('M94 407 Q187 422 198 439 Q215 470 222 535', null, trim, 6)
+        if (outfit === 'Varsity')
+          path('M165 414 Q144 505 153 600 L237 600 Q228 429 165 414Z', 162, trim, 3)
+        else if (sport) path('M94 407 Q187 422 198 439 Q215 470 222 535', null, trim, 6)
         else path('M49 488 L142 476 L146 495 L49 503Z', 146, 49, 3)
       })
       path('M242 400 H258 V441 H242Z', trim, 62, 3)

@@ -49,6 +49,8 @@ sealed partial class Desktop : Form
     PushToTalk? capture;
     readonly bool testInstance;
     DialogueModel? dialogue;
+    string inferenceProfile = "Balanced";
+    string? localModelPath;
     readonly NotifyIcon tray = new();
     readonly ContextMenuStrip menu = new();
     bool exiting, wasMax;
@@ -313,11 +315,11 @@ sealed partial class Desktop : Form
                     if (capture != null || !Visible || !Enabled || WindowState == FormWindowState.Minimized)
                         throw new InvalidOperationException("E.L.Y is not ready to listen.");
                     var source = msg.GetProperty("data").GetString();
-                    if (source != "key" && source != "button") throw new ArgumentException("Unknown voice input source.");
+                    if (source != "key" && source != "button" && source != "phrase") throw new ArgumentException("Unknown voice input source.");
                     capture = new PushToTalk();
                     try
                     {
-                        value = await capture.Capture(source == "key" ? dictation.ShortcutHeld : null, stage => Emit(new { voiceStage = stage }));
+                        value = await capture.Capture(source == "key" ? dictation.ShortcutHeld : null, stage => Emit(new { voiceStage = stage }), source == "phrase");
                     }
                     finally { capture.Dispose(); capture = null; }
                     break;
@@ -349,6 +351,23 @@ sealed partial class Desktop : Form
                     using (var files = new OpenFileDialog { Multiselect = true, Title = "Attach images or reference local files" })
                         if (files.ShowDialog(this) == DialogResult.OK) value = files.FileNames;
                     break;
+                case "pickModel":
+                    using (var picker = new OpenFileDialog { Filter = "GGUF model|*.gguf", Title = "Choose local chat and dialogue model" })
+                        if (picker.ShowDialog(this) == DialogResult.OK) { localModelPath = picker.FileName; value = Path.GetFileName(localModelPath); dialogue?.Dispose(); dialogue=null; }
+                    break;
+                case "performance":
+                    inferenceProfile=msg.GetProperty("data").GetString()!;
+                    dialogue?.Dispose(); dialogue=null;
+                    break;
+                case "modelInfo":
+                    value=new { vision=dialogue?.Vision??false, name=dialogue?.ModelName, memory=dialogue?.MemoryMb??0 };
+                    break;
+                case "chatLocal":
+                    if (testInstance) throw new InvalidOperationException("Local chat disabled during verification");
+                    if (dialogue != null && await dialogue.Status() != "Ready") { dialogue.Dispose(); dialogue=null; }
+                    dialogue ??= new DialogueModel(home,inferenceProfile,localModelPath);
+                    value=await dialogue.Chat(msg.GetProperty("data"));
+                    break;
                 case "dialogueStatus":
                     if (testInstance || !msg.GetProperty("data").GetBoolean())
                     {
@@ -358,14 +377,16 @@ sealed partial class Desktop : Form
                     }
                     else
                     {
-                        dialogue ??= new DialogueModel(home);
+                        dialogue ??= new DialogueModel(home,inferenceProfile,localModelPath);
                         value = await dialogue.Status();
                     }
                     break;
                 case "rewrite":
                     var data = msg.GetProperty("data");
-                    if (dialogue != null)
-                        value = await dialogue.Rewrite(data.GetProperty("style").GetString()!, data.GetProperty("text").GetString()!, data.GetProperty("example").GetString()!);
+                    if (testInstance) break;
+                    if (dialogue != null && await dialogue.Status() != "Ready") { dialogue.Dispose(); dialogue=null; }
+                    dialogue ??= new DialogueModel(home,inferenceProfile,localModelPath);
+                    value = await dialogue.Rewrite(data.GetProperty("style").GetString()!, data.GetProperty("text").GetString()!, data.GetProperty("example").GetString()!, data.TryGetProperty("context",out var context)?context.GetString()!:"");
                     break;
                 case "hasKokoro":
                     var dir = Path.Combine(AppContext.BaseDirectory, "kokoro");

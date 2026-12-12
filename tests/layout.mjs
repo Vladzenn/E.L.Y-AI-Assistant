@@ -72,10 +72,15 @@ try {
             ],
           },
         },
+        'thread/turns/list': { data: [{ id: window.lastTurn || 'turn', status: 'failed' }] },
         'account/rateLimits/read': {
           rateLimitsByLimitId: {
             codex: {
-              primary: { windowDurationMins: 300, usedPercent: 20, resetsAt: 1900000000 },
+              primary: window.limit || {
+                windowDurationMins: 300,
+                usedPercent: 20,
+                resetsAt: 1900000000,
+              },
               secondary: { windowDurationMins: 10080, usedPercent: 6, resetsAt: 1900000100 },
             },
           },
@@ -97,6 +102,11 @@ try {
                   ? 'Case update. ' + data.text
                   : data.text
             setTimeout(() => incoming({ id: host, result: line }), 1)
+            return
+          }
+          if (op === 'chatLocal') {
+            window.localRequest = data
+            setTimeout(() => incoming({ id: host, result: 'Local reply!' }), 1)
             return
           }
           if (op === 'clipboardFiles') {
@@ -318,6 +328,11 @@ try {
   const hotkey = page.getByLabel('Shortcut key')
   const engine = page.getByLabel('Engine', { exact: true })
   await engine.selectOption('Kokoro')
+  await page.locator('option[value=ely_rin]').waitFor({state:'attached'})
+  assert.equal(await page.getByLabel('Voice', { exact: true }).locator('option').count(), 21)
+  await page.getByLabel('Voice', { exact: true }).selectOption('ely_rin')
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await page.waitForFunction(() => window.lastVoice?.kokoro === 'ely_rin')
   await page.getByLabel('Voice', { exact: true }).selectOption('bf_emma')
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
   await page.waitForFunction(() => window.lastVoice?.kokoro === 'bf_emma')
@@ -351,9 +366,23 @@ try {
   await page.getByText('Character studio').waitFor()
   assert.equal(await page.getByLabel('Trim', { exact: true }).inputValue(), 'Monochrome')
   assert.equal(await page.getByLabel('Hair', { exact: true }).locator('option').count(), 12)
-  assert.equal(await page.getByLabel('Clothing', { exact: true }).locator('option').count(), 19)
-  await page.getByText('The plot thickens. Slightly.').waitFor()
+  assert.equal(await page.getByLabel('Clothing', { exact: true }).locator('option').count(), 23)
+  await page.getByText('Case update. I found the bug. Time to try a fix.').waitFor()
   await page.screenshot({ path: '.test/studio.png' })
+  for (const [shape, outfit] of Object.entries({
+    Classic: 'Ribbon blazer',
+    Round: 'Ribbed pullover',
+    Heart: 'Cloud hoodie',
+    Angular: 'Blazer',
+    Petite: 'Sailor',
+    Oval: 'Celestial',
+  })) {
+    await page.getByLabel('Face shape', { exact: true }).selectOption(shape)
+    await page.getByLabel('Clothing', { exact: true }).selectOption(outfit)
+    await page.waitForTimeout(95)
+    await page.locator('.avatarPreview').screenshot({ path: '.test/face-' + shape + '.png' })
+  }
+  await page.getByLabel('Face shape', { exact: true }).selectOption('Classic')
   await page.getByLabel('Hair', { exact: true }).selectOption('Long waves')
   await page.getByLabel('Clothing').selectOption('Hoodie')
   await page.waitForTimeout(250)
@@ -568,10 +597,11 @@ try {
   })
   await page.getByTitle('Skip', { exact: true }).click()
   await page.waitForTimeout(80)
-  assert.deepEqual(await page.evaluate(() => window.played.slice(1)), [
-    'I’m Ellie.',
-    'Fresh update.',
-  ])
+  const spokenUpdates = await page.evaluate(() => window.played.slice(1))
+  assert.equal(spokenUpdates.length, 2)
+  assert.equal(spokenUpdates[0], 'I’m Ellie.')
+  assert.match(spokenUpdates[1], /Fresh update\.$/)
+  assert.doesNotMatch(spokenUpdates[1], /Outdated/)
   await page.getByTitle('Stop speech').click()
   await page.evaluate(() => {
     const event = (method, p) =>
@@ -601,12 +631,23 @@ try {
   await phase('Completed')
   assert.ok((await page.locator('.event').count()) < 150)
   assert.match(await page.locator('.quote').innerText(), /build passed/)
+  assert.doesNotMatch(await page.locator('.agent').last().innerText(), /Case update/)
+  assert.match(await page.locator('.agent').last().innerText(), /The build passed/)
+  await emit('guardianWarning', {
+    message: 'Automatic approval review approved (risk: medium, authorization: high)',
+    turnId: 'turn',
+  })
+  await page.waitForTimeout(150)
+  assert.match(await page.locator('.quote').innerText(), /Case update/)
+  assert.equal(await page.locator('.agent [title="Show original reply"]').count(), 0)
   await page.getByTitle('Show original', { exact: true }).click()
   assert.doesNotMatch(await page.locator('.quote').innerText(), /Case update/)
   await page.getByTitle('Show personality', { exact: true }).click()
   assert.match(await page.locator('.quote').innerText(), /Case update/)
   await page.getByTitle('Dialogue log').click()
   await page.getByLabel('Search dialogue').fill('Case update')
+  assert.match(await page.locator('.logLines article').first().innerText(), /Case update/)
+  assert.match(await page.evaluate(() => window.played.at(-1)), /Case update/)
   await page.locator('.logLines article').first().waitFor()
   await page.screenshot({ path: '.test/log.png' })
   await page.keyboard.press('Escape')
@@ -624,8 +665,101 @@ try {
   assert.equal((await turns()).at(-1).params.approvalsReviewer, 'user')
   await emit('turn/completed', { turn: { status: 'failed', id: 'turn' } })
   await phase('Error')
+  assert.equal(await page.locator('.resetNotice').count(), 0)
+  const exhausted = async () => {
+    await page.evaluate(() => {
+      window.limit = { usedPercent: 100, resetsAt: Date.now() / 1000 + 1, windowDurationMins: 300 }
+    })
+    await emit('turn/started', { turn: { id: 'turn' } })
+    await emit('turn/completed', {
+      turn: {
+        status: 'failed',
+        id: 'turn',
+        error: { codexErrorInfo: 'usageLimitExceeded', message: 'Usage limit reached' },
+      },
+    })
+    await page
+      .locator('.resetNotice')
+      .getByText(/Resume in/)
+      .waitFor()
+  }
+  const before = (await turns()).length
+  await exhausted()
+  await page.getByText('Cancel resume', { exact: true }).click()
+  await page.locator('.resetNotice').waitFor({ state: 'hidden' })
+  await draft.fill('Keep this private draft')
+  await exhausted()
+  await page.screenshot({ path: '.test/reset.png' })
+  await page.evaluate(() => (window.limit = null))
+  await page.waitForFunction(
+    (n) => window.sent.filter((x) => x.method === 'turn/start').length === n + 1,
+    before,
+    { timeout: 7000 },
+  )
+  const continued = (await turns()).at(-1).params
+  assert.equal(continued.threadId, 'test')
+  assert.match(continued.input[0].text, /Continue the task interrupted/)
+  assert.equal(await draft.inputValue(), 'Keep this private draft')
+  await emit('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await exhausted()
+  await page.evaluate(() => {
+    window.limit = null
+    window.lastTurn = 'new-work'
+  })
+  await page.locator('.resetNotice').waitFor({ state: 'hidden', timeout: 7000 })
+  assert.equal((await turns()).length, before + 1)
+  console.log('Passed cancellation, reset, draft isolation and changed-turn protection')
   await page.evaluate(() => window.incoming({ offline: 'Testing offline' }))
   await phase('Disconnected')
+  assert.equal(await page.locator('.top .voiceToggle').count(), 0)
+  await page.locator('.dialogue .voiceToggle').click()
+  await page.locator('.dialogue [title="Unmute voice"]').waitFor()
+  const calls = await turns()
+  await page.getByRole('button', { name: 'Chat', exact: true }).click()
+  await page.locator('.story [title="Unmute voice"]').click()
+  await page.locator('.story [title="Mute voice"]').waitFor()
+  await page.getByLabel('Local message').fill('How was your day?')
+  await page.getByTitle('Send locally').click()
+  await page.getByText('Local reply!', { exact: true }).waitFor()
+  await page.getByTitle('Character studio', { exact: true }).click()
+  await page.getByRole('button', { name: 'Moonlight', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(250)
+  await page.screenshot({ path: '.test/chat2.png' })
+  await page.setViewportSize({ width: 420, height: 650 })
+  await page.screenshot({ path: '.test/chat-narrow.png' })
+  assert.equal(
+    await page.locator('.localChat').evaluate((x) => x.scrollWidth <= x.clientWidth),
+    true,
+  )
+  await page.setViewportSize({ width: 1360, height: 840 })
+  await page.getByTitle('Memories', { exact: true }).click()
+  await page.getByPlaceholder('Add a memory').fill('I like anime')
+  await page.getByText('Save memory', { exact: true }).click()
+  await page.getByLabel('Local message').fill('My interests?')
+  await page.getByTitle('Send locally').click()
+  await page.getByText('Local reply!', { exact: true }).waitFor()
+  assert.equal(
+    await page.evaluate(() => JSON.stringify(window.localRequest).includes('I like anime')),
+    true,
+  )
+  await page.getByRole('button', { name: 'Chats', exact: true }).click()
+  await page.getByText('Temporary', { exact: true }).click()
+  await page.getByLabel('Local message').fill('Private chat')
+  await page.getByTitle('Send locally').click()
+  await page.getByText('Local reply!', { exact: true }).waitFor()
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem('ely.rooms').includes('Private chat')),
+    false,
+  )
+  assert.equal(
+    await page.evaluate(() => JSON.stringify(window.localRequest).includes('I like anime')),
+    false,
+  )
+  assert.equal((await turns()).length, calls.length)
+  await page.getByRole('button', { name: 'Work', exact: true }).click()
+  assert.equal(await draft.inputValue(), 'Keep this private draft')
+  console.log('Passed offline mode, local chat isolation and temporary memory')
   assert.deepEqual(errors, [])
   console.log(
     'Passed nine states, rapid typing, permissions, queue, virtualization and manual layout',

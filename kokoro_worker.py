@@ -13,12 +13,45 @@ options.inter_op_num_threads = 1
 options.add_session_config_entry("session.intra_op.allow_spinning", "0")
 session = rt.InferenceSession("kokoro-v1.0.int8.onnx", options, providers=["CPUExecutionProvider"])
 engine = Kokoro.from_session(session, "voices-v1.0.bin")
+# English phonemes with a Japanese voice component. Keep tempo separate
+# from the small sample-rate lift used to brighten the character's tone.
+presets = {"ely_hina":["af_sky","jf_nezumi",0.38,1.06,1.07],"ely_mio":["af_heart","jf_tebukuro",0.36,0.95,1.045],"ely_rin":["af_bella","jf_alpha",0.32,1.025,1.05],"ely_yuki":["af_kore","jf_gongitsune",0.34,0.96,1],"ely_sora":["af_nova","jf_nezumi",0.3,1.035,1.08],"ely_rei":["bf_isabella","jf_alpha",0.3,0.97,1.02]}
+
+def tighten(samples, rate):
+    # Measure peak in 10 ms windows. Only shorten sustained quiet, preserving
+    # the transitions into and out of consonants and a small sentence break.
+    block = rate // 100
+    n = samples.size // block
+    if not n:
+        return samples
+    peaks = np.abs(samples[:n * block].reshape(n, block)).max(axis=1)
+    silent = peaks < 0.004
+    edges = np.flatnonzero(np.diff(np.r_[False, silent, False]))
+    keep = np.ones(samples.size, dtype=bool)
+    for a, b in edges.reshape(-1, 2):
+        limit = 4 if a == 0 else 10 if b == n else 18
+        if b - a <= limit:
+            continue
+        left = 0 if a == 0 else limit if b == n else limit // 2
+        keep[(a + left)*block:(b - limit + left)*block] = False
+    return samples[keep]
+
+
 for line in sys.stdin:
     try:
         request = json.loads(line)
         voice = request["kokoro"]
-        samples, rate = engine.create(request["text"], voice=voice, speed=1.07 ** request["rate"],
+        style = voice
+        pace = pitch = 1.0
+        if voice in presets:
+            voice, second, mix, pace, pitch = presets[voice]
+            style = (1 - mix) * engine.get_voice_style(voice) + mix * engine.get_voice_style(second)
+        samples, rate = engine.create(request["text"], voice=style,
+                                      speed=(1.07 ** request["rate"]) * pace / pitch,
                                       lang="en-gb" if voice.startswith("b") else "en-us")
+        samples = tighten(samples, rate)
+        if pitch != 1:
+            samples = np.interp(np.arange(0, samples.size, pitch), np.arange(samples.size), samples)
         buffer = io.BytesIO()
         with wave.open(buffer, "wb") as audio:
             audio.setparams((1, 2, rate, 0, "NONE", "NONE"))

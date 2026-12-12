@@ -36,7 +36,11 @@ function call(payload: Row, native: boolean): Promise<any> {
     else post({ ...payload, id })
   })
 }
-export const host = (op: string, data?: any) => call({ op, data }, true)
+export let lastLocal = Date.now()
+export const host = (op: string, data?: any) => {
+  if (['chatLocal', 'rewrite', 'dialogueStatus'].includes(op)) lastLocal = Date.now()
+  return call({ op, data }, true)
+}
 export const rpc = (method: string, params: Row = {}) => call({ method, params }, false)
 export function listen(onEvent: (x: Row) => void) {
   web.addEventListener('message', ({ data }) => {

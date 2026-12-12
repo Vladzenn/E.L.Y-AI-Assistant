@@ -1,10 +1,24 @@
+import { characterLine, actingCue } from './tone'
+import { download, style } from './chat'
+import { checkedLine } from './filter'
 import { clothes, cuts } from './wardrobe'
 import { personalities, persona } from './identity'
 import { Avatar } from './avatar'
 import { DictationSettings } from './dictation'
 import { useState } from 'react'
 import { X, Play, Square, FolderOpen, Trash2, RefreshCw } from 'lucide-react'
-import { pref, save, state as s, refresh, run, folder, fresh, locked, readLimits } from './store'
+import {
+  cancelResume,
+  pref,
+  save,
+  state as s,
+  refresh,
+  run,
+  folder,
+  fresh,
+  locked,
+  readLimits,
+} from './store'
 import { host, rpc } from './client'
 import { stop, replay, volume } from './speech'
 export function Select({
@@ -99,9 +113,27 @@ function Voice() {
           name="Voice"
           value={pref.kokoro}
           options={[
+            ['ely_hina', 'Hina · Genki'],
+            ['ely_mio', 'Mio · Soft-spoken'],
+            ['ely_rin', 'Rin · Tsundere'],
+            ['ely_yuki', 'Yuki · Kuudere'],
+            ['ely_sora', 'Sora · Idol'],
+            ['ely_rei', 'Rei · Ojou-sama'],
             ['af_heart', 'Heart · US'],
             ['af_bella', 'Bella · US'],
+            ['af_alloy', 'Alloy · US'],
+            ['af_aoede', 'Aoede · US'],
+            ['af_jessica', 'Jessica · US'],
+            ['af_kore', 'Kore · US'],
+            ['af_nicole', 'Nicole · US'],
+            ['af_nova', 'Nova · US'],
+            ['af_river', 'River · US'],
+            ['af_sarah', 'Sarah · US'],
+            ['af_sky', 'Sky · US'],
+            ['bf_alice', 'Alice · UK'],
             ['bf_emma', 'Emma · UK'],
+            ['bf_isabella', 'Isabella · UK'],
+            ['bf_lily', 'Lily · UK'],
           ]}
           set={(kokoro) => {
             stop()
@@ -153,7 +185,10 @@ function Voice() {
           disabled={pref.mute}
           onClick={() =>
             replay({
-              text: 'Hello, I’m E.L.Y. I’m ready to help with your project.',
+              text:
+                pref.engine === 'Kokoro' && pref.kokoro.startsWith('ely_')
+                  ? 'Hey, there you are! I was just about to start without you. Ready for our next adventure?'
+                  : 'Hello, I’m E.L.Y. I’m ready to help with your project.',
               kind: 'Preview',
             })
           }
@@ -182,15 +217,19 @@ function Voice() {
           save({ auto })
         }}
       />
+      <Check
+        name="Read local Chat replies aloud"
+        value={pref.chatRead}
+        set={(chatRead) => {
+          stop()
+          save({ chatRead })
+        }}
+      />
       <h3>Personality</h3>
       <Personality />
+
       <Check
-        name="Local remarks during long tasks"
-        value={pref.reactions}
-        set={(reactions) => save({ reactions })}
-      />
-      <Check
-        name="Focus · skip remarks and progress"
+        name="Focus · skip progress speech"
         value={pref.focus}
         set={(focus) => {
           stop()
@@ -219,18 +258,357 @@ function Personality() {
         options={Object.entries(personalities).map(([key, p]) => [key, p.title])}
         set={(personality) => save({ personality })}
       />
-      <div className="sampleLine">{persona(pref.personality).lines[0]}</div>
+      <div className="sampleLine">{persona(pref.personality).example || 'Original dialogue'}</div>
       <small>
-        Local dialogue - {s.dialogueStatus}. New lines and replays use this voice. Neutral keeps the
+        Local dialogue - {s.dialogueStatus}. Replay uses the displayed text. Neutral keeps the
         original.
       </small>
+    </>
+  )
+}
+const outfitKeys = [
+  'faceShape',
+  'iris',
+  'expression',
+  'hair',
+  'glasses',
+  'pin',
+  'trim',
+  'charm',
+  'earrings',
+  'bangs',
+  'locks',
+  'ahoge',
+  'outfit',
+  'accent',
+  'chatPersona',
+  'personality',
+  'customStyle',
+  'intensity',
+  'chatIntensity',
+  'voice',
+  'engine',
+  'pitch',
+  'rate',
+  'kokoro',
+] as const
+const card = () => Object.fromEntries(outfitKeys.map((k) => [k, pref[k]]))
+function Cards() {
+  const [cards, set] = useState<Record<string, ReturnType<typeof card>>>(() =>
+    JSON.parse(localStorage.getItem('ely.cards') || '{}'),
+  )
+  const [title, name] = useState('')
+  const [undo, back] = useState([card()])
+  const [redo, next] = useState<ReturnType<typeof card>[]>([])
+  const change = (v: ReturnType<typeof card>) => {
+    back([...undo.slice(-18), card()])
+    next([])
+    save(v)
+  }
+  const remember = () => {
+    if (title.trim()) {
+      const v = { ...cards, [title]: card() }
+      set(v)
+      localStorage.setItem('ely.cards', JSON.stringify(v))
+      name('')
+    }
+  }
+  const random = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]
+  return (
+    <>
+      <div>
+        <button
+          onClick={() =>
+            change({
+              hair: 'Long straight',
+              bangs: 'Wispy',
+              locks: 'Long',
+              ahoge: 'Curl',
+              outfit: 'Cloud hoodie',
+              trim: 'Monochrome',
+              charm: 'None',
+              pin: 'Bunny',
+              glasses: 'Round',
+            })
+          }
+        >
+          Moonlight
+        </button>
+        <button
+          onClick={() =>
+            change({
+              hair: 'Bob',
+              bangs: 'Wispy',
+              locks: 'None',
+              ahoge: 'None',
+              outfit: 'Ribbed pullover',
+              pin: 'Bunny',
+            })
+          }
+        >
+          Library
+        </button>
+        <button
+          onClick={() =>
+            change({
+              hair: 'Ponytail',
+              bangs: 'Swept',
+              locks: 'Short',
+              ahoge: 'Double',
+              outfit: 'Ribbon blazer',
+            })
+          }
+        >
+          Academy
+        </button>
+        <button
+          onClick={() =>
+            change({
+              outfit: random(clothes)[0],
+              hair: random(cuts),
+              bangs: random(['Blunt', 'Swept', 'Wispy', 'Curtain']),
+            })
+          }
+        >
+          Shuffle
+        </button>
+        <button
+          disabled={!undo.length}
+          onClick={() => {
+            next([...redo, card()])
+            save(undo.at(-1)!)
+            back(undo.slice(0, -1))
+          }}
+        >
+          Undo
+        </button>
+        <button
+          disabled={!redo.length}
+          onClick={() => {
+            back([...undo, card()])
+            save(redo.at(-1)!)
+            next(redo.slice(0, -1))
+          }}
+        >
+          Redo
+        </button>
+      </div>
+      <details>
+        <summary>Character cards</summary>
+        <input
+          placeholder="Preset name"
+          value={title}
+          onChange={(e) => name(e.target.value)}
+          maxLength={36}
+        />
+        <button disabled={!title.trim()} onClick={remember}>
+          Save preset
+        </button>
+        <button onClick={() => download('E.L.Y', card())}>Export</button>
+        <input
+          type="file"
+          accept=".json"
+          onChange={async (e) => {
+            const f = e.target.files?.[0]
+            if (!f) return
+            try {
+              const data = { faceShape: 'Classic', ...JSON.parse(await f.text()) }
+              if (
+                !outfitKeys.every((k) => typeof data[k] === typeof pref[k]) ||
+                !/^#[0-9a-f]{6}$/i.test(data.accent)
+              )
+                throw Error()
+              change(Object.fromEntries(outfitKeys.map((k) => [k, data[k]])))
+            } catch {
+              alert('Invalid E.L.Y character card')
+            }
+          }}
+        />
+        {Object.entries(cards).map(([k, v]) => (
+          <div key={k}>
+            <button onClick={() => change(v)}>{k}</button>
+            <button
+              onClick={() => {
+                const data = { ...cards }
+                delete data[k]
+                set(data)
+                localStorage.setItem('ely.cards', JSON.stringify(data))
+              }}
+            >
+              Delete
+            </button>
+          </div>
+        ))}
+      </details>
+    </>
+  )
+}
+function Studio() {
+  const [source, type] = useState("I'll check the personality prompts and leave the code as it is.")
+  const [output, show] = useState(''),
+    [running, start] = useState(false)
+  const [info, details] = useState('')
+  const ready = async () => {
+    s.dialogueStatus = await host('dialogueStatus', true)
+    refresh()
+  }
+  async function test() {
+    start(true)
+    try {
+      await ready()
+      const begin = performance.now()
+      const p = persona(pref.personality)
+      const text = await host('rewrite', {
+        ...p,
+        style: style(pref.personality),
+        text: source,
+        context:
+          'Your role is ' +
+          p.title +
+          '. Listener: ' +
+          pref.name +
+          '. Character intensity ' +
+          pref.intensity +
+          '/100. ' +
+          actingCue(pref.personality, 1, pref.name),
+      })
+      const validated = checkedLine(source, text || '')
+      const styled = characterLine(
+        source,
+        validated,
+        pref.personality,
+        pref.nickname || pref.name,
+        1,
+        pref.intensity,
+      )
+      show(
+        text
+          ? styled +
+              ' · ' +
+              Math.round(performance.now() - begin) +
+              ' ms · ' +
+              (styled !== validated
+                ? 'Style assist'
+                : validated === source
+                  ? 'Original retained'
+                  : 'Accepted')
+          : s.dialogueStatus,
+      )
+    } catch (e) {
+      show(String(e))
+    } finally {
+      start(false)
+    }
+  }
+  return (
+    <>
+      <Check
+        name="Independent outfits per mode"
+        value={pref.unlinked}
+        set={(unlinked) => save({ unlinked })}
+      />
+      <Check
+        name="Paginate long Work dialogue"
+        value={pref.workPages}
+        set={(workPages) => save({ workPages })}
+      />
+      <Check
+        name="Auto advance dialogue pages"
+        value={pref.autoPage}
+        set={(autoPage) => save({ autoPage })}
+      />
+      <h3>Character voice</h3>
+      <Select
+        name="Chat character"
+        value={pref.chatPersona}
+        options={Object.entries(personalities).map(([k, v]) => [k, v.title])}
+        set={(chatPersona) => save({ chatPersona })}
+      />
+      <Range field="intensity" name="Work intensity" min={0} max={100} />
+      <Range field="chatIntensity" name="Chat intensity" min={0} max={100} />
+      <h3>Custom personality</h3>
+      <small>
+        Select Custom in either mode. Describe the backstory, humor, mannerisms and example lines.
+      </small>
+      <textarea
+        rows={4}
+        aria-label="Character description"
+        value={pref.customStyle}
+        maxLength={1100}
+        onChange={(e) => save({ customStyle: e.target.value })}
+      />
+      <details>
+        <summary>Personality playground</summary>
+        <p>{style(pref.personality)}</p>
+        <textarea value={source} maxLength={900} onChange={(e) => type(e.target.value)} />
+        <button disabled={running || !source || pref.personality === 'Neutral'} onClick={test}>
+          {running ? 'Testing…' : 'Try Work personality'}
+        </button>
+        <p>{output}</p>
+      </details>
+      <h3>Local inference · this session</h3>
+      <small>{s.localModel} · shared by Work and Chat</small>
+      <Select
+        name="Compute"
+        value={s.profile}
+        options={['Eco', 'Balanced', 'Quality', 'CPU'].map((x) => [x])}
+        set={async (v) => {
+          if (!s.localBusy) {
+            await host('performance', v)
+            s.profile = v
+            await ready()
+          }
+        }}
+      />
+      <button
+        disabled={s.localBusy}
+        onClick={async () => {
+          const chosen = await host('pickModel')
+          if (chosen) {
+            s.localModel = chosen
+            await ready()
+          }
+        }}
+      >
+        Choose GGUF
+      </button>
+      <Range field="idleMinutes" name="Unload after idle minutes · 0 keeps warm" min={0} max={60} />
+      <button disabled={s.localBusy} onClick={ready}>
+        Load
+      </button>
+      <button
+        onClick={async () => {
+          const meta = await host('modelInfo')
+          details(
+            meta?.name
+              ? meta.name +
+                  ' · ' +
+                  meta.memory +
+                  ' MB process RAM' +
+                  (meta.vision ? ' · Vision' : ' · Text')
+              : 'Unloaded',
+          )
+        }}
+      >
+        Check usage
+      </button>
+      <small>{info}</small>
+      <button
+        disabled={s.localBusy}
+        onClick={async () => {
+          s.dialogueStatus = await host('dialogueStatus', false)
+          refresh()
+        }}
+      >
+        Unload
+      </button>
     </>
   )
 }
 function Appearance() {
   return (
     <>
-      <Check name="Show avatar" value={pref.avatar} set={(avatar) => save({ avatar })} />
+      <Cards /> <Check name="Show avatar" value={pref.avatar} set={(avatar) => save({ avatar })} />
       {pref.avatar && (
         <div className="wardrobe">
           <div className="avatarPreview">
@@ -238,10 +616,48 @@ function Appearance() {
           </div>
           <div>
             <Select
+              name="Face shape"
+              value={pref.faceShape}
+              options={['Classic', 'Round', 'Heart', 'Oval', 'Angular', 'Petite'].map((x) => [x])}
+              set={(faceShape) => save({ faceShape })}
+            />
+            <Select
               name="Hair"
               value={pref.hair}
               options={cuts.map((x) => [x])}
               set={(hair) => save({ hair })}
+            />
+            <Select
+              name="Expression"
+              value={pref.expression}
+              options={['Auto', 'Joy', 'Smug', 'Concern', 'Curious', 'Sleepy', 'Blush'].map((x) => [
+                x,
+              ])}
+              set={(expression) => save({ expression })}
+            />
+            <Select
+              name="Iris"
+              value={pref.iris}
+              options={['Natural', 'Trim', 'Ink'].map((x) => [x])}
+              set={(iris) => save({ iris })}
+            />
+            <Select
+              name="Bangs"
+              value={pref.bangs}
+              options={['Natural', 'Swept', 'Blunt', 'Wispy', 'Curtain'].map((x) => [x])}
+              set={(bangs) => save({ bangs })}
+            />
+            <Select
+              name="Side locks"
+              value={pref.locks}
+              options={['Auto', 'Short', 'Long', 'Curl', 'None'].map((x) => [x])}
+              set={(locks) => save({ locks })}
+            />
+            <Select
+              name="Ahoge"
+              value={pref.ahoge}
+              options={['None', 'Curl', 'Double', 'Heart'].map((x) => [x])}
+              set={(ahoge) => save({ ahoge })}
             />
             <Select
               name="Glasses"
@@ -284,7 +700,14 @@ function Appearance() {
         </div>
       )}
       <Personality />
+      <Studio />
       <h3>Animation and display</h3>
+      <Select
+        name="Frame limit"
+        value={String(pref.fps)}
+        options={[['15'], ['30'], ['60']]}
+        set={(fps) => save({ fps: +fps })}
+      />
       <Select
         name="Renderer"
         value={pref.renderer}
@@ -374,6 +797,18 @@ function Codex() {
         </>
       )}
       <h3>Usage limits</h3>
+      <Check
+        name="Resume after usage resets"
+        value={pref.resumeAfterReset}
+        set={(resumeAfterReset) => {
+          save({ resumeAfterReset })
+          if (!resumeAfterReset) cancelResume()
+        }}
+      />
+      <small>
+        Keep this chat open or in the tray. Changing chats or sending a new request cancels the
+        countdown.
+      </small>
       {s.limits?.primary || s.limits?.secondary ? (
         [s.limits.primary, s.limits.secondary].filter(Boolean).map((w, i) => (
           <div key={i}>
@@ -473,7 +908,9 @@ export function Settings() {
         onClick={(e) => e.stopPropagation()}
       >
         <header>
-          <strong>{tab === 'Appearance' ? 'Character studio' : 'Settings'}</strong>
+          <strong>
+            {tab === 'Appearance' || tab === 'Voice' ? 'Character studio' : 'Settings'}
+          </strong>
           <button title="Close settings" onClick={close}>
             <X />
           </button>

@@ -1,3 +1,4 @@
+import { quotaError, resetTime } from './usage'
 import { instructions } from './identity'
 import { projects, belongs, ordered, type Project } from './projects'
 import { publicItem, category, activity, approvalResult, delta, requestText } from './events'
@@ -18,10 +19,36 @@ export const defaults = {
   collapsed: [] as string[],
   avatar: true,
   wardrobeVersion: 2,
-  hair: 'Pinned bun',
+  name: 'Anon',
+  bio: '',
+  chatPersona: 'Direct',
+  intensity: 65,
+  chatIntensity: 90,
+  ahoge: 'Curl',
+  bangs: 'Natural',
+  locks: 'Auto',
+  fps: 30,
+  scene: 'Moonlight',
+  speedText: 0,
+  chatRead: false,
+  suggest: true,
+  learn: false,
+  ambient: false,
+  unlinked: false,
+  idleMinutes: 10,
+  workPages: true,
+  proactive: false,
+  faceShape: 'Classic',
+  iris: 'Natural',
+  expression: 'Auto',
+  autoPage: false,
+  customStyle: 'An affectionate, curious anime companion with a dry sense of humor.',
+  nickname: '',
+  relation: 'Friend',
+  hair: 'Long straight',
   glasses: 'Round',
-  outfit: 'Cardigan',
-  pin: 'None',
+  outfit: 'Cloud hoodie',
+  pin: 'Bunny',
   trim: 'Monochrome',
   charm: 'None',
   earrings: 'Drops',
@@ -31,6 +58,7 @@ export const defaults = {
   nav: 272,
   zoom: 100,
   accent: '#83dafa',
+  resumeAfterReset: true,
   auto: true,
   mute: false,
   volume: 80,
@@ -42,7 +70,6 @@ export const defaults = {
   personality: 'Professor',
   translateDialogue: true,
   renderer: 'Vector',
-  reactions: true,
   focus: false,
   piper: '',
   onnx: '',
@@ -65,6 +92,11 @@ if (!localStorage.getItem('ely.navigation.v2')) {
 }
 const rows = () => [] as Row[]
 export const state = {
+  chatMode: false,
+  chatDrawer: false,
+  localBusy: false,
+  localModel: 'Configured GGUF',
+  profile: 'Balanced',
   online: false,
   connecting: false,
   visible: true,
@@ -90,6 +122,7 @@ export const state = {
   requests: rows(),
   history: rows(),
   limits: null as Row | null,
+  pendingResume: null as PendingResume | null,
   usage: null as Row | null,
   policy: '',
   autoReview: false,
@@ -243,6 +276,97 @@ export async function loadGroup(p: Project, more = false) {
     refresh()
   }
 }
+type PendingResume = {
+  thread: string
+  turn: string
+  at: number
+  attempts: number
+  windows: string[]
+}
+let timer: number | undefined
+let exhaustedTurn = ''
+export function cancelResume() {
+  clearTimeout(timer)
+  state.pendingResume = null
+  refresh()
+}
+async function checkReset(job: PendingResume) {
+  const current = () =>
+    state.pendingResume === job &&
+    state.thread === job.thread &&
+    state.online &&
+    pref.resumeAfterReset
+  if (!current()) return
+  function wait(at: number) {
+    job.at = at
+    refresh()
+    timer = window.setTimeout(
+      () => void checkReset(job),
+      Math.max(1000, Math.min(at - Date.now(), 2147483000)),
+    )
+  }
+  if (locked() || state.pasting) {
+    wait(Date.now() + 5000)
+    return
+  }
+  try {
+    await readLimits()
+    if (!current()) return
+    const limits = state.limits
+    const reset = resetTime(limits)
+    const blocked = ['primary', 'secondary'].filter((w) => limits?.[w]?.usedPercent >= 100)
+    for (const w of blocked) if (!job.windows.includes(w)) job.windows.push(w)
+    if (reset === null || job.windows.some((w) => limits?.[w]?.usedPercent == null))
+      throw Error('No confirmed usage window')
+    if (reset > Date.now()) {
+      job.attempts = 0
+      wait(reset + 1200)
+      return
+    }
+    if (!job.windows.length) throw Error('Waiting for quota snapshot')
+    if (reset) throw Error('Waiting for usage refresh')
+    const page = await rpc('thread/turns/list', {
+      threadId: job.thread,
+      limit: 1,
+      sortDirection: 'desc',
+    })
+    if (!current()) return
+    const latest = page.data[0]
+    if (latest?.id !== job.turn || latest.status !== 'failed') {
+      cancelResume()
+      return
+    }
+    if (!canSend()) {
+      wait(Date.now() + 5000)
+      return
+    }
+    cancelResume()
+    await send(
+      'Continue the task interrupted by the usage limit. Review the existing work and latest instructions, then finish what remains. Do not repeat completed actions.',
+    )
+  } catch {
+    if (!current()) return
+    if (++job.attempts <= 5) wait(Date.now() + 60000)
+    else {
+      cancelResume()
+      fail('Automatic resume stopped because the usage reset or last turn could not be verified.')
+    }
+  }
+}
+function scheduleResume(turn: string) {
+  cancelResume()
+  const job: PendingResume = {
+    thread: state.thread,
+    turn,
+    at: Date.now(),
+    attempts: 0,
+    windows: [],
+  }
+  for (const key of ['primary', 'secondary'])
+    if (state.limits?.[key]?.usedPercent >= 100) job.windows.push(key)
+  state.pendingResume = job
+  void checkReset(job)
+}
 export async function readLimits() {
   const data = await rpc('account/rateLimits/read')
   state.limits = data.rateLimitsByLimitId?.codex ?? data.rateLimits ?? null
@@ -293,6 +417,8 @@ export function fresh(cwd = pref.cwd, project?: Project) {
 }
 const indices = new Map<string, number>()
 export function reset(next = '') {
+  cancelResume()
+  exhaustedTurn = ''
   if (state.thread && state.thread !== next && state.online)
     rpc('thread/unsubscribe', { threadId: state.thread }).catch(() => {})
   indices.clear()
@@ -419,6 +545,7 @@ export async function send(spoken?: string) {
     return
   }
   if (spoken !== undefined && !pref.cwd) return
+  cancelResume()
   if (!pref.cwd) {
     const path = await host('folder')
     if (!path) return
@@ -604,6 +731,8 @@ export function events(x: Row) {
     return
   }
   if (x.offline) {
+    cancelResume()
+    exhaustedTurn = ''
     if (state.talkStage) window.dispatchEvent(new Event('cancelVoice'))
     window.dispatchEvent(new Event('silence'))
     Object.assign(state, {
@@ -692,17 +821,32 @@ export function events(x: Row) {
     case 'warning':
     case 'guardianWarning':
     case 'error': {
+      if (method === 'error' && !p.willRetry && quotaError(p.error)) exhaustedTurn = p.turnId
       const text = p.error?.message || p.message || p.summary
-      if (text) record({ id: 'warning:' + text, type: 'warning', text, details: p }, p.turnId, true)
+      if (text)
+        record(
+          {
+            id: 'warning:' + text,
+            type: 'warning',
+            audit: method === 'guardianWarning',
+            text,
+            details: p,
+          },
+          p.turnId,
+          true,
+        )
       break
     }
     case 'turn/started':
+      cancelResume()
+      exhaustedTurn = ''
       window.dispatchEvent(new Event('newTurn'))
       state.turn = p.turn.id
       state.busy = true
       state.phase = 'Thinking'
       break
     case 'turn/completed':
+      if (state.turn && state.turn !== p.turn.id) break
       if (!state.visible)
         run(host('notify', p.turn.status === 'failed' ? 'A task failed.' : 'A task finished.'))
       state.busy = false
@@ -719,7 +863,15 @@ export function events(x: Row) {
         )
       }
       run(list())
-      readLimits().catch(() => {})
+      if (
+        pref.resumeAfterReset &&
+        p.turn.status === 'failed' &&
+        p.turn.id &&
+        (quotaError(p.turn.error) || exhaustedTurn === p.turn.id)
+      )
+        scheduleResume(p.turn.id)
+      else readLimits().catch(() => {})
+      exhaustedTurn = ''
       break
     case 'item/started':
     case 'item/completed':
