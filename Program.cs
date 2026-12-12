@@ -11,10 +11,24 @@ namespace Ely;
 static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new Desktop());
+        var test = args.Contains("--exit-on-close");
+#if DEBUG
+        test |= Environment.GetEnvironmentVariable("ELY_VERIFY") == "1";
+#endif
+        var name = @"Local\ELY.Desktop." + Environment.UserName + (test ? ".test." + Environment.ProcessId : "");
+        using var activate = new EventWaitHandle(false, EventResetMode.AutoReset, name, out bool first);
+        if (!first) { activate.Set(); return; }
+        using var window = new Desktop(test);
+        _ = window.Handle;
+        var registration = ThreadPool.RegisterWaitForSingleObject(activate, (_, _) =>
+        {
+            try { window.BeginInvoke(new Action(window.RestoreWindow)); } catch (InvalidOperationException) { }
+        }, null, Timeout.Infinite, false);
+        try { Application.Run(window); }
+        finally { registration.Unregister(null); }
     }
 }
 
@@ -31,10 +45,50 @@ sealed class Desktop : Form
     Rectangle normal;
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-    public Desktop()
+    readonly NotifyIcon tray = new();
+    readonly ContextMenuStrip menu = new();
+    bool exiting, wasMax;
+    public void RestoreWindow()
+    {
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = wasMax ? FormWindowState.Maximized : FormWindowState.Normal;
+        Activate();
+        web.Focus();
+    }
+    void Quit()
+    {
+        exiting = true;
+        Close();
+    }
+    void WindowVisibility()
+    {
+        if (WindowState != FormWindowState.Minimized) wasMax = IsMax;
+        if (web.CoreWebView2 != null) Emit(new { visibility = Visible && WindowState != FormWindowState.Minimized });
+    }
+    public Desktop(bool exitOnClose)
     {
         Text = "E.L.Y";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        menu.Items.Add("Open E.L.Y", null, (_, _) => RestoreWindow());
+        menu.Items.Add("Quit E.L.Y", null, (_, _) => Quit());
+        tray.Icon = Icon ?? SystemIcons.Application;
+        tray.Text = "E.L.Y";
+        tray.ContextMenuStrip = menu;
+        tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) RestoreWindow(); };
+        tray.BalloonTipClicked += (_, _) => RestoreWindow();
+        tray.Visible = !exitOnClose;
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("ELY_VERIFY") == "1") tray.Visible = true;
+#endif
+        FormClosing += (_, e) =>
+        {
+            if (!exiting && e.CloseReason == CloseReason.UserClosing && tray.Visible)
+            {
+                e.Cancel = true;
+                Hide();
+            }
+        };
+        VisibleChanged += (_, _) => WindowVisibility();
         BackColor = web.DefaultBackgroundColor;
         MinimumSize = new Size(420, 520);
         Size = new(1360, 860);
@@ -46,12 +100,16 @@ sealed class Desktop : Form
         Directory.CreateDirectory(home);
         Controls.Add(web);
         Shown += Start;
+        if (!exitOnClose && Environment.GetCommandLineArgs().Contains("--background")) Shown += (_, _) => Hide();
         FormClosed += (_, _) =>
         {
             try { File.WriteAllText(PlacementPath, JsonSerializer.Serialize(new Placement(full ? normal : Resting, full ? maximized : IsMax, full))); } catch { }
+            tray.Visible = false;
+            tray.Dispose();
+            menu.Dispose();
             Voice.Cancel(); Shutdown();
         };
-        Resize += (_, _) => { if (web.CoreWebView2 != null) Emit(new { visibility = WindowState != FormWindowState.Minimized }); };
+        Resize += (_, _) => WindowVisibility();
     }
     bool IsMax => WindowState == FormWindowState.Maximized;
     Rectangle Resting => WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
@@ -103,6 +161,7 @@ sealed class Desktop : Form
             core.NewWindowRequested += (_, a) => a.Handled = true;
             core.PermissionRequested += (_, a) => a.State = CoreWebView2PermissionState.Deny;
             core.WebMessageReceived += Receive;
+            core.NavigationCompleted += (_, _) => WindowVisibility();
             core.DocumentTitleChanged += (_, _) => Text = core.DocumentTitle;
 
 #if DEBUG
@@ -117,14 +176,14 @@ sealed class Desktop : Form
                         result = await core.ExecuteScriptAsync("window.report");
                     }
                     File.WriteAllText("report.json", result);
-                    Close();
+                    menu.Items[1].PerformClick();
                 };
                 await core.AddScriptToExecuteOnDocumentCreatedAsync("window.testPath=" + JsonSerializer.Serialize(Environment.CurrentDirectory));
             }
 #endif
             core.Navigate("https://ely.local/index.html");
         }
-        catch (Exception ex) { MessageBox.Show(ex.Message, "E.L.Y · WebView2"); Close(); }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "E.L.Y · WebView2"); Quit(); }
     }
     void Emit(object obj)
     {
@@ -134,8 +193,8 @@ sealed class Desktop : Form
     {
         if (Environment.GetEnvironmentVariable("ELY_CODEX") is string path && File.Exists(path)) return path;
         var npm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"npm\node_modules\@openai\codex\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc");
-        return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(Path.IsPathFullyQualified)
-            .Concat([Path.Combine(npm, "bin"), npm]).Select(dir => Path.Combine(dir, "codex.exe")).FirstOrDefault(File.Exists)
+        return new[] { Path.Combine(npm, "bin"), npm }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(Path.IsPathFullyQualified))
+            .Select(dir => Path.Combine(dir, "codex.exe")).FirstOrDefault(File.Exists)
             ?? throw new FileNotFoundException("Install Codex CLI or point ELY_CODEX at codex.exe.");
     }
     void Shutdown()
@@ -194,8 +253,25 @@ sealed class Desktop : Form
             object? value = null;
             switch (msg.GetProperty("op").GetString())
             {
+
+#if DEBUG
+                case "verifyHide":
+                    if (Environment.GetEnvironmentVariable("ELY_VERIFY") != "1") break;
+                    Close();
+                    value = new { visible = Visible, running = server?.Id, tray = tray.Visible };
+                    break;
+                case "verifyRestore":
+                    if (Environment.GetEnvironmentVariable("ELY_VERIFY") != "1") break;
+                    menu.Items[0].PerformClick();
+                    value = new { visible = Visible, running = server?.Id, tray = tray.Visible };
+                    break;
+#endif
                 case "connect": Connect(); break;
                 case "fullscreen": Toggle(); break;
+                case "notify":
+                    if (tray.Visible && (!Visible || WindowState == FormWindowState.Minimized))
+                        tray.ShowBalloonTip(5000, "E.L.Y", msg.GetProperty("data").GetString()!, ToolTipIcon.Info);
+                    break;
                 case "copy": Clipboard.SetText(msg.GetProperty("data").GetString()!); break;
                 case "folder":
                     using (var dialog = new FolderBrowserDialog { UseDescriptionForTitle = true, Description = "Choose a project folder" })
@@ -218,7 +294,5 @@ sealed class Desktop : Form
         }
     }
 }
-
-
 
 

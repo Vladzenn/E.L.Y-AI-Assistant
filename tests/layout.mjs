@@ -32,8 +32,46 @@ try {
             },
           ],
         },
-        'thread/list': { data: [] },
-        'account/rateLimits/read': {},
+        'project/list': {
+          data: [
+            { id: 'p1', name: 'Workspace', roots: [{ path: 'R:\\Tests' }] },
+            { id: 'p2', name: 'Studio', roots: [{ path: 'R:\\Media' }] },
+          ],
+        },
+        'thread/list': {
+          data: [
+            { id: 'first', name: 'Review a component', cwd: 'R:\\Tests', updatedAt: 1000 },
+            {
+              id: 'second',
+              name: 'Render the timeline',
+              cwd: 'R:\\Elsewhere',
+              projectId: 'p2',
+              updatedAt: 800,
+            },
+            { id: 'loose', name: 'Standalone chat', cwd: 'R:\\Loose', updatedAt: 500 },
+          ],
+        },
+        'thread/resume': {
+          thread: {
+            id: 'first',
+            name: 'Review a component',
+            cwd: 'R:\\Tests',
+            turns: [
+              {
+                id: '1',
+                items: [{ type: 'agentMessage', text: 'Restored the conversation.', id: 'old1' }],
+              },
+            ],
+          },
+        },
+        'account/rateLimits/read': {
+          rateLimitsByLimitId: {
+            codex: {
+              primary: { windowDurationMins: 300, usedPercent: 20, resetsAt: 1900000000 },
+              secondary: { windowDurationMins: 10080, usedPercent: 6, resetsAt: 1900000100 },
+            },
+          },
+        },
         'thread/start': { thread: { id: 'test', cwd: 'R:\\Tests' } },
         'turn/start': { turn: { id: 'turn' } },
       })[m]
@@ -104,6 +142,31 @@ try {
       timeout: 4000,
     }))
   await phase('Idle')
+  if (!(await page.locator('aside').count())) await page.keyboard.press('Control+b')
+  await page.getByText('80% left', { exact: true }).waitFor()
+  await page.getByText('94% left', { exact: true }).waitFor()
+  await page.evaluate(() =>
+    window.incoming({ method: 'configWarning', params: { summary: 'Ignored setting in config.toml' } }),
+  )
+  await page.evaluate(() =>
+    window.incoming({ method: 'warning', params: { message: 'Ignored setting in config.toml' } }),
+  )
+  await page.getByTitle('Codex configuration notices').click()
+  await page.getByText('Ignored setting in config.toml').waitFor()
+  assert.equal(await page.evaluate(() => window.played.length), 0)
+  await page.keyboard.press('Escape')
+  await page.locator('.usageCard').click()
+  await page.getByText('Usage limits', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.children').getByText('Render the timeline').waitFor()
+  await page.getByTitle('Collapse Workspace').click()
+  await page.getByTitle('Expand Workspace').click()
+  await page.locator('.children').getByText('Review a component').click()
+  await page.getByText('Restored the conversation.', { exact: true }).first().waitFor()
+  await page.getByTitle('New chat in Workspace').click()
+  await page.getByText('What’s next?').waitFor()
+  console.log('Passed project matching, resume, configuration notices and account usage')
+  await page.screenshot({ path: '.test/navigation.png' })
   await page.keyboard.press('Control+,')
   await page.getByText('Appearance', { exact: true }).click()
   await page.getByLabel('Layout', { exact: true }).selectOption('Portrait')
@@ -115,6 +178,10 @@ try {
   await page.locator('#draft').press('Enter')
   await page.waitForSelector('.running', { timeout: 3000 })
   await phase('Thinking')
+  assert.equal(
+    await page.evaluate(() => window.sent.find((x) => x.method === 'thread/start').params.projectId),
+    'p1',
+  )
   const emit = async (method, p) =>
     page.evaluate(
       ([method, p]) => window.incoming({ method, params: { threadId: 'test', turnId: 'turn', ...p } }),

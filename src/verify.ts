@@ -41,7 +41,13 @@ export async function verify(path: string) {
     stop()
     s.draft =
       'Test E.L.Y permission handling. Request elevated permissions for a single harmless PowerShell command Write-Output ELY_STORED using require_escalated, with justification "May I test approval handling?". Do not modify anything. If denied, do not retry. Finish with exactly ELY_STORED.'
+
     await send()
+    if (!s.busy) throw Error('No active task before close')
+    const background = await host('verifyHide')
+    facts.push('background ' + JSON.stringify(background))
+    if (background.visible || !background.tray || !background.running)
+      throw Error('Close to tray failed')
     await until(() => {
       const r = s.requests[0]
       if (r) {
@@ -50,6 +56,18 @@ export async function verify(path: string) {
       }
       return !s.busy
     })
+
+    const restored = await host('verifyRestore')
+    if (!restored.visible || restored.running !== background.running) throw Error('Restore failed')
+    facts.push('restored with same Codex process')
+    facts.push(
+      'projects ' +
+        s.nativeProjects.length +
+        ' recent ' +
+        s.threads.length +
+        ' usage windows ' +
+        [s.limits?.primary, s.limits?.secondary].filter(Boolean).length,
+    )
     facts.push(s.items.map((i) => i.type).join(','))
     const id = s.thread
     facts.push('turn ' + s.phase + ' ' + s.policy)

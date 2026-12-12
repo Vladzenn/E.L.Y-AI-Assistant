@@ -965,3 +965,170 @@ input[type='checkbox'] {
     height: 86px;
   }
 }
+aside {
+  padding: 12px 9px 0;
+  overflow: visible;
+}
+.sideHead {
+  padding: 0 3px;
+}
+.sideHead .outline {
+  flex: 1;
+  justify-content: flex-start;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+aside > .navScroll {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  margin: 4px -4px 0;
+  padding: 0 4px 14px;
+}
+.navScroll > .line {
+  margin: 14px 1px 3px;
+}
+.navScroll > .line:first-child {
+  margin-top: 5px;
+}
+.navTitle {
+  font-size: 13px;
+  font-weight: 600;
+  flex: 1;
+  justify-content: flex-start;
+  gap: 6px;
+}
+.navTitle svg,
+.projectRow .expand svg {
+  width: 13px;
+  height: 13px;
+}
+.projectRow {
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+}
+.projectRow:hover {
+  background: #ffffff09;
+}
+.projectRow button {
+  padding: 7px 4px;
+  font-size: 13px;
+}
+.projectRow .projectName {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  color: #d8dfea;
+  padding: 7px 2px;
+}
+.projectRow .projectName svg {
+  width: 16px;
+}
+.projectRow.chosen .projectName {
+  color: var(--accent);
+}
+.projectRow .newIn {
+  opacity: 0;
+  margin-right: 2px;
+}
+.projectRow:hover .newIn,
+.projectRow:focus-within .newIn {
+  opacity: 1;
+}
+.projectRow .newIn svg {
+  width: 15px;
+}
+.children {
+  margin-left: 23px;
+  padding-left: 5px;
+  border-left: 1px solid var(--line);
+}
+.thread button:first-child {
+  padding: 7px 9px;
+  color: #b7c1ce;
+}
+.thread button:first-child span {
+  text-align: left;
+  max-width: 100%;
+}
+.emptyChats,
+.navScroll .more {
+  padding: 5px 9px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.usageCard {
+  flex-direction: column;
+  align-items: stretch;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  gap: 8px;
+  padding: 13px 7px 15px;
+  font-size: 12px;
+  text-align: left;
+}
+.usageCard div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.usageCard strong {
+  color: #c7d2df;
+  font-weight: 600;
+}
+.usageCard small {
+  text-transform: capitalize;
+}
+.usageCard progress {
+  height: 5px;
+  border: 0;
+  flex: 1;
+  min-width: 0;
+  width: 0;
+}
+.usageCard progress::-webkit-progress-bar {
+  background: #27333e;
+  border-radius: 6px;
+}
+.usageCard progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 6px;
+}
+.usageLine span:first-child {
+  width: 43px;
+}
+.usageLine span:last-child {
+  font: 11px var(--mono);
+  width: 60px;
+  text-align: right;
+}
+.noticeButton {
+  color: #e6be85;
+  font: 12px var(--mono);
+  gap: 5px;
+}
+.notices {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: #d2b891;
+}
+.notices p {
+  margin-bottom: 6px;
+}
+@media (pointer: coarse) {
+  .projectRow .newIn {
+    opacity: 1;
+  }
+}
+@media (max-width: 510px) {
+  .noticeButton {
+    font-size: 0;
+    gap: 0;
+  }
+  .top button {
+    padding: 6px;
+  }
+}

@@ -29,7 +29,7 @@ public static class ElyWindow {
     public static void Close(IntPtr h){PostMessage(h,16,IntPtr.Zero,IntPtr.Zero);}
 }
 "@
-$app=Start-Process -FilePath $binary -WindowStyle Hidden -PassThru
+$app=Start-Process -FilePath $binary -ArgumentList "--exit-on-close" -WindowStyle Hidden -PassThru
 if($app.Path -ne $binary){throw "Unexpected test executable"}
 try{
     $connected=$false
@@ -50,3 +50,4 @@ try{
 }finally{
     if(!$app.HasExited){[ElyWindow]::Close($window);$null=$app.WaitForExit(8000)}
 }
+

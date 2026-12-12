@@ -44,6 +44,8 @@ import {
   respond,
   fail,
   resume,
+  recentHere,
+  currentProject,
 } from './store'
 import { requestText } from './events'
 export const base = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() || path
@@ -281,6 +283,7 @@ function Approval({ x }: { x: Row }) {
   )
 }
 function Welcome() {
+  const recent = recentHere()
   return (
     <div className="welcome">
       <div className="promptMark">
@@ -289,7 +292,9 @@ function Welcome() {
       <h1>{pref.cwd ? 'What’s next?' : 'Start with a project'}</h1>
       <p>
         {pref.cwd
-          ? 'Ask E.L.Y to explore, build, or debug in ' + base(pref.cwd) + '.'
+          ? 'Ask E.L.Y to explore, build, or debug in ' +
+            (currentProject()?.name || base(pref.cwd)) +
+            '.'
           : 'Choose a local folder to work in with Codex.'}
       </p>
       <button className="outline" onClick={() => run(folder())}>
@@ -297,10 +302,10 @@ function Welcome() {
         {pref.cwd ? 'Switch project' : 'Open project'}
         <span>Ctrl O</span>
       </button>
-      {s.threads.length > 0 && (
+      {recent.length > 0 && (
         <div className="recent">
           <label>Recent conversations</label>
-          {s.threads.slice(0, 3).map((t) => (
+          {recent.slice(0, 3).map((t) => (
             <button disabled={locked()} key={t.id} onClick={() => run(resume(t.id))}>
               <MessageSquare />
               <span>{t.name || t.preview || 'Untitled'}</span>

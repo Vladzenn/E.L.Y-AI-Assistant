@@ -1,3 +1,4 @@
+import { projects, belongs, ordered, type Project } from './projects'
 import { publicItem, category, activity, approvalResult, delta, requestText } from './events'
 import { useSyncExternalStore } from 'react'
 import { initialize, rpc, host, listen, inputs, post, type Row } from './client'
@@ -10,12 +11,15 @@ export const defaults = {
   sandbox: '',
   approval: '',
   layout: 'Auto',
-  side: false,
+  side: innerWidth >= 1120 && innerWidth > innerHeight,
+
+  projectId: '',
+  collapsed: [] as string[],
   avatar: true,
   motion: 70,
   font: 15,
   split: 39,
-  nav: 245,
+  nav: 272,
   zoom: 100,
   accent: '#83dafa',
   auto: true,
@@ -32,6 +36,10 @@ export const defaults = {
 }
 export type Settings = typeof defaults
 export const pref: Settings = { ...defaults, ...JSON.parse(localStorage.getItem('preferences') || '{}') }
+if (!localStorage.getItem('ely.navigation.v2')) {
+  pref.side = innerWidth >= 1120 && innerWidth > innerHeight
+  localStorage.setItem('ely.navigation.v2', '1')
+}
 const rows = () => [] as Row[]
 export const state = {
   online: false,
@@ -40,6 +48,11 @@ export const state = {
   plan: '',
   models: rows(),
   threads: rows(),
+  nativeProjects: rows(),
+  groups: new Map<string, Row>(),
+  projectError: '',
+  notices: rows(),
+  settingsTab: 'Voice',
   cursor: null as any,
   thread: '',
   title: 'New conversation',
@@ -117,6 +130,8 @@ export const locked = () => state.loading || state.busy || state.requests.length
 export async function connect() {
   if (state.connecting) return
   state.connecting = true
+  state.notices = []
+  state.limits = null
   state.error = ''
   state.online = false
   refresh()
@@ -127,13 +142,9 @@ export async function connect() {
     state.online = true
     state.phase = 'Idle'
     choose(pref.model)
+    run(loadProjects())
     run(list())
-    rpc('account/rateLimits/read')
-      .then((x) => {
-        state.limits = x.rateLimits
-        refresh()
-      })
-      .catch(() => {})
+    readLimits().catch(() => {})
     if (state.thread) {
       const { draft, files } = state
       await resume(state.thread)
@@ -149,27 +160,93 @@ export async function connect() {
   }
 }
 let sequence = 0
-export async function list(more = false) {
-  const seq = ++sequence
-  const r = await rpc('thread/list', {
-    cwd: pref.cwd || undefined,
-    limit: 40,
-    sortKey: 'updated_at',
-    cursor: more ? state.cursor : undefined,
-    sourceKinds: ['cli', 'vscode', 'appServer', 'exec'],
-  })
-  if (seq !== sequence) return
-  state.threads = more ? [...state.threads, ...r.data] : r.data
-  state.cursor = r.nextCursor
+const query = {
+  sortKey: 'recency_at',
+  sourceKinds: ['cli', 'vscode', 'appServer', 'exec'],
+  currentAccountOnly: true,
+}
+export const allProjects = () => projects(state.nativeProjects, pref.projects)
+export const projectFor = (cwd: string, id?: string) =>
+  allProjects().find((p) => belongs({ cwd, projectId: id }, p))
+export const currentProject = () => projectFor(pref.cwd, pref.projectId) || projectFor(pref.cwd)
+export const recentHere = () => {
+  const p = currentProject()
+  return !pref.cwd ? state.threads : p ? groupRows(p) : state.threads.filter((t) => t.cwd === pref.cwd)
+}
+export function groupRows(p: Project) {
+  return ordered(
+    [...state.threads, ...(state.groups.get(p.key)?.items || [])].filter((t) => belongs(t, p)),
+  )
+}
+export async function loadGroup(p: Project, more = false) {
+  const active = state.groups
+  const old = active.get(p.key)
+  if (old?.pending || (!more && old?.ready)) return
+  const page = old || { items: [], folder: undefined, assigned: undefined }
+  page.pending = true
+  active.set(p.key, page)
+  refresh()
+  try {
+    const fetch = (filter: Row, cursor?: string | null) =>
+      cursor === null
+        ? { data: [], nextCursor: null }
+        : rpc('thread/list', { ...query, ...filter, cursor, limit: 20 })
+    const [folders, assigned] = await Promise.all([
+      fetch({ cwd: p.roots }, page.folder),
+      p.id ? fetch({ projectId: p.id }, page.assigned) : { data: [] },
+    ])
+    page.items = ordered([...page.items, ...folders.data, ...assigned.data].filter((t) => belongs(t, p)))
+    page.folder = folders.nextCursor ?? null
+    page.assigned = assigned.nextCursor ?? null
+    page.ready = true
+  } finally {
+    page.pending = false
+    refresh()
+  }
+}
+export async function readLimits() {
+  const data = await rpc('account/rateLimits/read')
+  state.limits = data.rateLimitsByLimitId?.codex ?? data.rateLimits ?? null
   refresh()
 }
-export function fresh(cwd = pref.cwd) {
-  if (locked()) return
-  reset()
-  if (cwd !== pref.cwd) {
-    save({ cwd, projects: cwd ? [cwd, ...pref.projects.filter((x) => x !== cwd)] : pref.projects })
-    run(list())
+export async function loadProjects() {
+  const found: Row[] = []
+  let cursor
+  try {
+    do {
+      const r = await rpc('project/list', { sortKey: 'recencyAt', limit: 100, cursor })
+      found.push(...r.data)
+      cursor = r.nextCursor
+    } while (cursor)
+    state.nativeProjects = found
+    state.projectError = ''
+  } catch (e) {
+    state.projectError = 'Codex projects unavailable. ' + String((e as Error).message)
   }
+  refresh()
+}
+export async function list(more = false) {
+  const seq = ++sequence
+  const r = await rpc('thread/list', { ...query, limit: 40, cursor: more ? state.cursor : undefined })
+  if (seq !== sequence) return
+  state.threads = ordered(more ? [...state.threads, ...r.data] : r.data)
+  state.cursor = r.nextCursor
+  if (!more) state.groups = new Map()
+  refresh()
+}
+export function sync() {
+  if (!state.online) return
+  run(loadProjects())
+  run(list())
+  run(readLimits())
+}
+export function fresh(cwd = pref.cwd, project?: Project) {
+  if (locked()) return
+  const p = project || (cwd === pref.cwd ? currentProject() : projectFor(cwd))
+  reset()
+  const local = cwd && !p?.id ? [cwd, ...pref.projects.filter((x) => x !== cwd)] : pref.projects
+  save({ cwd, projectId: p?.id || '', projects: local })
+  if (p) run(loadGroup(p))
 }
 const indices = new Map<string, number>()
 export function reset(next = '') {
@@ -212,9 +289,13 @@ function opened(r: Row) {
   state.policy = [r.sandbox?.type, typeof r.approvalPolicy === 'string' ? r.approvalPolicy : 'custom']
     .filter(Boolean)
     .join(' · ')
-  if (t.cwd && t.cwd !== pref.cwd) {
-    save({ cwd: t.cwd, projects: [t.cwd, ...pref.projects.filter((x) => x !== t.cwd)] })
-    run(list())
+  if (t.cwd) {
+    const p = projectFor(t.cwd, t.projectId)
+    save({
+      cwd: t.cwd,
+      projectId: p?.id || '',
+      projects: p?.id ? pref.projects : [t.cwd, ...pref.projects.filter((x) => x !== t.cwd)],
+    })
   }
 }
 export async function resume(id: string) {
@@ -222,11 +303,15 @@ export async function resume(id: string) {
   state.loading = true
   refresh()
   try {
-    const r = await rpc('thread/resume', { threadId: id, ...options() })
+    const r = await rpc('thread/resume', {
+      threadId: id,
+      initialTurnsPage: { limit: 12, itemsView: 'full', sortDirection: 'desc' },
+      ...options(),
+    })
     reset(id)
     opened(r)
-    state.older = r.turnsBackwardsCursor || ''
-    for (const t of r.thread.turns) {
+    state.older = r.initialTurnsPage ? r.initialTurnsPage.nextCursor || '' : r.turnsBackwardsCursor || ''
+    for (const t of r.initialTurnsPage ? r.initialTurnsPage.data.reverse() : r.thread.turns) {
       for (const item of t.items) record(item, t.id, true, true)
       if (t.status === 'inProgress') {
         state.turn = t.id
@@ -245,7 +330,11 @@ export async function send() {
   if (!pref.cwd) {
     const path = await host('folder')
     if (!path) return
-    save({ cwd: path, projects: [path, ...pref.projects.filter((x) => x !== path)] })
+    save({
+      cwd: path,
+      projectId: projectFor(path)?.id || '',
+      projects: [path, ...pref.projects.filter((x) => x !== path)],
+    })
   }
   state.loading = true
   state.error = ''
@@ -254,7 +343,7 @@ export async function send() {
   const text = state.draft.trim()
   try {
     if (!state.thread) {
-      opened(await rpc('thread/start', { cwd: pref.cwd, ...options() }))
+      opened(await rpc('thread/start', { cwd: pref.cwd, projectId: currentProject()?.id, ...options() }))
       state.title = text.slice(0, 85) || 'Attachments'
     }
     state.busy = true
@@ -359,7 +448,9 @@ export function status() {
 export function events(x: Row) {
   const { method, params: p } = x
   if (x.visibility !== undefined) {
+    const restored = !state.visible && x.visibility
     state.visible = x.visibility
+    if (restored && state.online && !locked()) sync()
     refresh()
     return
   }
@@ -376,6 +467,12 @@ export function events(x: Row) {
     return
   }
   if (!p) return
+  if (
+    method === 'warning' &&
+    typeof p.message === 'string' &&
+    state.notices.some((n) => n.summary && p.message.startsWith(n.summary.split('\n')[0]))
+  )
+    return
   if (method === 'item/reasoning/textDelta') return
   if (x.id != null) {
     if (
@@ -393,6 +490,7 @@ export function events(x: Row) {
       return
     }
     state.requests.push(x)
+    if (!state.visible) run(host('notify', 'Codex needs your input.'))
     record(
       { type: 'question', id: 'question:' + x.id, text: requestText(method, p), details: p },
       p.turnId,
@@ -412,7 +510,7 @@ export function events(x: Row) {
       state.requests = state.requests.filter((y) => y.id !== p.requestId)
       break
     case 'account/rateLimits/updated':
-      state.limits = p.rateLimits
+      if (!p.rateLimits?.limitId || p.rateLimits.limitId === 'codex') state.limits = p.rateLimits
       break
     case 'thread/tokenUsage/updated':
       state.usage = p.tokenUsage
@@ -433,9 +531,15 @@ export function events(x: Row) {
     case 'hook/completed':
       record({ type: 'hook', ...p.run }, p.turnId, method.endsWith('completed'))
       break
+    case 'configWarning':
+      if (!state.notices.some((n) => n.summary === p.summary && n.details === p.details))
+        state.notices.push(p)
+      break
+    case 'project/changed':
+      run(loadProjects())
+      break
     case 'warning':
     case 'guardianWarning':
-    case 'configWarning':
     case 'error': {
       const text = p.error?.message || p.message || p.summary
       if (text) record({ id: 'warning:' + text, type: 'warning', text, details: p }, p.turnId, true)
@@ -448,6 +552,8 @@ export function events(x: Row) {
       state.phase = 'Thinking'
       break
     case 'turn/completed':
+      if (!state.visible)
+        run(host('notify', p.turn.status === 'failed' ? 'A task failed.' : 'A task finished.'))
       state.busy = false
       state.turn = ''
       state.phase =
@@ -462,6 +568,7 @@ export function events(x: Row) {
         )
       }
       run(list())
+      readLimits().catch(() => {})
       break
     case 'item/started':
     case 'item/completed':

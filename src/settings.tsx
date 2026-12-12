@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { X, Play, Square, FolderOpen, Trash2, RefreshCw } from 'lucide-react'
-import { pref, save, state as s, refresh, run, folder, fresh, locked } from './store'
+import { pref, save, state as s, refresh, run, folder, fresh, locked, readLimits } from './store'
 import { host, rpc } from './client'
 import { stop, replay, volume } from './speech'
 export function Select({
@@ -201,6 +201,19 @@ function Codex() {
       <p className="muted">
         {pref.model} · {pref.effort} · {pref.speed || 'Standard'}
       </p>
+
+      {s.notices.length > 0 && (
+        <section className="notices">
+          <h3>Configuration notices</h3>
+          {s.notices.map((n, i) => (
+            <div key={i}>
+              <p>{n.summary}</p>
+              {n.details && <p>{n.details}</p>}
+              {n.path && <small>{n.path}</small>}
+            </div>
+          ))}
+        </section>
+      )}
       <h3>Permissions for new and resumed conversations</h3>
       <Select
         name="Sandbox"
@@ -255,17 +268,7 @@ function Codex() {
       ) : (
         <p className="muted">No limits reported by Codex.</p>
       )}
-      <button
-        disabled={!s.online}
-        onClick={() =>
-          run(
-            rpc('account/rateLimits/read').then((r) => {
-              s.limits = r.rateLimits
-              refresh()
-            }),
-          )
-        }
-      >
+      <button disabled={!s.online} onClick={() => run(readLimits())}>
         <RefreshCw />
         Refresh limits
       </button>
@@ -326,7 +329,7 @@ function Projects() {
   )
 }
 export function Settings() {
-  const [tab, set] = useState('Voice')
+  const [tab, set] = useState(s.settingsTab)
   const close = () => {
     s.settings = false
     refresh()

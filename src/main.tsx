@@ -1,9 +1,13 @@
+import { usageWindows, type Project } from './projects'
 import { Avatar } from './avatar'
 import { Settings } from './settings'
 import { speechStart, stop, skip, pause, replay } from './speech'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import {
+  Folder,
+  SquarePen,
+  TriangleAlert,
   Pencil,
   Archive,
   PanelLeft,
@@ -16,7 +20,6 @@ import {
   ChevronDown,
   RefreshCw,
   AudioLines,
-  MessageSquare,
   ChevronLeft,
   ChevronRight,
   RotateCcw,
@@ -42,6 +45,12 @@ import {
   status,
   locked,
   list,
+  allProjects,
+  groupRows,
+  loadGroup,
+  sync,
+  currentProject,
+  readLimits,
   manage,
 } from './store'
 import { base, Workspace, CopyButton } from './workspace'
@@ -91,7 +100,7 @@ function ThreadRow({ t, close }: { t: Row; close: () => void }) {
             close()
           }}
         >
-          <MessageSquare />
+          {t.id === s.thread && s.busy && <i />}
           <span>{title}</span>
         </button>
         <button title="Rename" disabled={locked()} onClick={() => edit('Rename')}>
@@ -128,56 +137,173 @@ function ThreadRow({ t, close }: { t: Row; close: () => void }) {
     </>
   )
 }
+function ProjectGroup({ project: p, close }: { project: Project; close: () => void }) {
+  const [count, setCount] = useState(3)
+  const open = !pref.collapsed.includes(p.key)
+  const active = p.key === currentProject()?.key
+  const children = groupRows(p)
+  const group = s.groups.get(p.key)
+  function toggle() {
+    save({ collapsed: open ? [...pref.collapsed, p.key] : pref.collapsed.filter((k) => k !== p.key) })
+    if (!open) run(loadGroup(p))
+  }
+  function select() {
+    if (!open) toggle()
+    fresh(p.roots[0], p)
+    close()
+  }
+  const hasMore = group?.ready
+    ? group.folder || group.assigned
+    : !!s.cursor && (!children.length || children.length >= count)
+  return (
+    <section className="projectGroup">
+      <div className={'projectRow ' + (active ? 'chosen' : '')}>
+        <button
+          className="expand"
+          title={(open ? 'Collapse ' : 'Expand ') + p.name}
+          aria-expanded={open}
+          onClick={toggle}
+        >
+          {open ? <ChevronDown /> : <ChevronRight />}
+        </button>
+        <button className="projectName" title={p.roots.join('\n')} disabled={locked()} onClick={select}>
+          {open ? <FolderOpen /> : <Folder />}
+          <span>{p.name}</span>
+        </button>
+        <button className="newIn" title={'New chat in ' + p.name} disabled={locked()} onClick={select}>
+          <SquarePen />
+        </button>
+      </div>
+      {open && (
+        <div className="children">
+          {children.slice(0, count).map((t) => (
+            <ThreadRow key={t.id} t={t} close={close} />
+          ))}
+          {(group?.pending || children.length > count || hasMore) && (
+            <button
+              disabled={group?.pending}
+              className="more"
+              onClick={() => {
+                if (children.length <= count) run(loadGroup(p, true))
+                setCount(count + 10)
+              }}
+            >
+              {group?.pending ? 'Loading…' : children.length ? 'Show more' : 'View chats'}
+            </button>
+          )}
+          {group?.ready && !children.length && !hasMore && (
+            <span className="emptyChats">No chats yet</span>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+function Usage() {
+  const windows = usageWindows(s.limits)
+  return (
+    <button
+      className="usageCard"
+      title="View Codex usage and reset times"
+      onClick={() => {
+        s.settingsTab = 'Codex'
+        s.settings = true
+        refresh()
+        if (s.online) run(readLimits())
+      }}
+    >
+      <div>
+        <strong>Usage</strong>
+        <small>{s.online ? 'ChatGPT ' + s.plan : 'Offline'}</small>
+      </div>
+      {s.online && windows.length > 0 ? (
+        windows.map((w) => (
+          <div className="usageLine" key={w.label} title={w.reset ? 'Resets ' + w.reset : undefined}>
+            <span>{w.label}</span>
+            <progress aria-label={w.label + ' remaining'} max={100} value={w.left} />
+            <span>{w.left}% left</span>
+          </div>
+        ))
+      ) : (
+        <small>Usage unavailable</small>
+      )}
+    </button>
+  )
+}
 function Sidebar({ close }: { close: () => void }) {
+  const projects = allProjects()
+  const [all, showAll] = useState(false)
+  const [expanded, expand] = useState(true)
+  const [recents, reveal] = useState(true)
+  const visible = all ? projects : projects.filter((p, i) => i < 6 || p.key === currentProject()?.key)
   return (
     <aside>
-      <div className="line">
-        <label>Workspace</label>
-        <button title="Close sidebar" onClick={() => save({ side: false })}>
-          <PanelLeftClose />
-        </button>
-      </div>
-      <button
-        className="outline"
-        disabled={locked()}
-        onClick={() => {
-          fresh()
-          close()
-        }}
-      >
-        <Plus /> New conversation
-      </button>
-      <div className="line">
-        <label>Projects</label>
-        <button title="Open project" disabled={locked()} onClick={() => run(folder())}>
-          <FolderOpen />
-        </button>
-      </div>
-      {pref.projects.map((p) => (
+      <div className="line sideHead">
         <button
-          key={p}
+          className="outline"
           disabled={locked()}
-          className={pref.cwd === p ? 'chosen' : ''}
-          title={p}
           onClick={() => {
-            fresh(p)
+            fresh()
             close()
           }}
         >
-          <FolderOpen />
-          <span>{base(p)}</span>
+          <Plus />
+          New chat
         </button>
-      ))}
-      <div className="line">
-        <label>Conversations</label>
-        <button title="Refresh" onClick={() => run(list())}>
+        <button title="Refresh projects, chats and usage" onClick={sync} disabled={!s.online}>
           <RefreshCw />
         </button>
+        <button
+          title="Close sidebar"
+          onClick={() => {
+            if (innerWidth < 1120 || document.querySelector('.portrait')) close()
+            else save({ side: false })
+          }}
+        >
+          <PanelLeftClose />
+        </button>
       </div>
-      {s.threads.map((t) => (
-        <ThreadRow key={t.id} t={t} close={close} />
-      ))}
-      {s.cursor && <button onClick={() => run(list(true))}>Load more</button>}
+      <div className="navScroll">
+        <div className="line">
+          <button className="navTitle" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            Projects{expanded ? <ChevronDown /> : <ChevronRight />}
+          </button>
+          <button title="Open local folder" disabled={locked()} onClick={() => run(folder())}>
+            <FolderOpen />
+          </button>
+        </div>
+        {expanded && (
+          <>
+            {s.projectError && <p className="muted">{s.projectError}</p>}
+            {visible.map((p) => (
+              <ProjectGroup key={p.key} project={p} close={close} />
+            ))}
+            {projects.length > 6 && (
+              <button className="more" onClick={() => showAll(!all)}>
+                {all ? 'Show fewer projects' : 'All projects (' + projects.length + ')'}
+              </button>
+            )}
+          </>
+        )}
+        <div className="line">
+          <button className="navTitle" aria-expanded={recents} onClick={() => reveal(!recents)}>
+            Recents{recents ? <ChevronDown /> : <ChevronRight />}
+          </button>
+        </div>
+        {recents && (
+          <>
+            {s.threads.map((t) => (
+              <ThreadRow key={t.id} t={t} close={close} />
+            ))}
+            {s.cursor && (
+              <button className="more" onClick={() => run(list(true))}>
+                Load more chats
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      <Usage />
       <div className="grip nav" onPointerDown={(e) => split(e, true)} />
     </aside>
   )
@@ -250,7 +376,16 @@ function App() {
     pref.layout === 'Portrait' ||
     (pref.layout === 'Auto' && innerWidth <= innerHeight)
   const overlay = innerWidth < 1120 || portrait
+  const [drawer, setDrawer] = useState(false)
+  useEffect(() => {
+    setDrawer(false)
+  }, [overlay])
   function toggle() {
+    if (overlay) {
+      setDrawer((v) => !v)
+      return
+    }
+    if (!pref.side) sync()
     save({ side: !pref.side })
   }
   useEffect(() => {
@@ -262,7 +397,7 @@ function App() {
       }
       if (e.key === 'Escape') {
         s.settings = false
-        if (overlay) save({ side: false })
+        if (overlay) setDrawer(false)
         refresh()
       }
       if (!e.ctrlKey || (s.settings && e.key !== ',')) return
@@ -277,6 +412,7 @@ function App() {
           fresh()
           break
         case ',':
+          s.settingsTab = 'Voice'
           s.settings = !s.settings
           refresh()
           break
@@ -329,6 +465,20 @@ function App() {
           </button>
         )}
         <div className="spacer" />
+        {s.notices.length > 0 && (
+          <button
+            title="Codex configuration notices"
+            className="noticeButton"
+            onClick={() => {
+              s.settingsTab = 'Codex'
+              s.settings = true
+              refresh()
+            }}
+          >
+            <TriangleAlert />
+            {s.notices.length}
+          </button>
+        )}
         <button
           title="Mute voice"
           className={!pref.mute ? 'active' : ''}
@@ -345,6 +495,7 @@ function App() {
         <button
           title="Settings · Ctrl ,"
           onClick={() => {
+            s.settingsTab = 'Voice'
             s.settings = true
             refresh()
           }}
@@ -354,12 +505,12 @@ function App() {
       </header>
       {s.settings && <Settings />}
       <div className="body">
-        {pref.side && (
+        {(overlay ? drawer : pref.side) && (
           <>
             {overlay && <div className="shade" onClick={toggle} />}
             <Sidebar
               close={() => {
-                if (overlay) toggle()
+                if (overlay) setDrawer(false)
               }}
             />
           </>
@@ -375,7 +526,7 @@ function App() {
                 onClick={() => run(folder())}
               >
                 <FolderOpen />
-                <span>{base(pref.cwd) || 'Project'}</span>
+                <span>{currentProject()?.name || base(pref.cwd) || 'Project'}</span>
                 <ChevronDown />
               </button>
               <span>/</span>
