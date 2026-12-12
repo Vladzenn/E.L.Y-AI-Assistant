@@ -497,6 +497,11 @@ option {
   overflow: auto;
   overflow-wrap: anywhere;
 }
+.error .speechSettings {
+  color: var(--accent);
+  padding: 2px 6px;
+  text-decoration: underline;
+}
 .add {
   color: #7ddfbc;
 }
@@ -510,10 +515,23 @@ option {
 }
 .approval {
   margin-bottom: 10px;
-  padding: 16px;
-  overflow: auto;
-  max-height: 32vh;
   border-color: #827251;
+  overflow: hidden;
+}
+.approvalDetails {
+  padding: 14px;
+  max-height: min(34vh, 360px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 700px) {
+  .portrait .approvalDetails {
+    max-height: 16vh;
+  }
+}
+.approval footer {
+  border-top: 1px solid var(--line);
+  padding: 8px 12px;
 }
 .approval strong {
   color: #f9cb8b;
@@ -543,6 +561,13 @@ article header button {
   padding: 4px;
 }
 article header svg,
+.link a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+.quote p {
+  margin: 0 0 0.4em;
+}
 .link svg {
   width: 14px;
   height: 14px;
@@ -1210,4 +1235,220 @@ aside > .navScroll {
   .voiceStatus span {
     display: none;
   }
+}
+
+.work > .usageCard {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 8px 16px;
+}
+.work > .usageCard .usageLine {
+  flex: 1 1 150px;
+  gap: 6px;
+}
+.work > .usageCard .usageLine span {
+  width: auto;
+}
+@container (max-width: 530px) {
+  .work > .usageCard div:first-child {
+    display: none;
+  }
+}
+.avatarPreview .face {
+  height: 180px;
+  background: #0a0e14;
+  border-radius: 12px;
+}
+
+.meta[hidden] {
+  display: none;
+}
+
+.customize {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 1;
+  background: #151c29;
+  color: #ffc2dd;
+  border: 1px solid #69475e;
+  border-radius: 50%;
+  padding: 9px;
+}
+.customize:hover {
+  background: #47283e;
+  color: white;
+}
+.hiddenFace .customize {
+  top: auto;
+  bottom: 10px;
+  right: 12px;
+}
+.hiddenFace .dialogue footer {
+  padding-right: 42px;
+}
+.dressingRoom {
+  width: min(710px, 95%);
+  border-color: #60425f;
+}
+.dressingRoom header strong {
+  color: #ffc2dd;
+}
+.wardrobe {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 20px;
+  align-items: center;
+}
+.wardrobe .avatarPreview {
+  border-radius: 18px;
+  border: 1px solid #534358;
+  background: radial-gradient(ellipse at 50% 58%, #292746, #0a0e14 72%);
+  overflow: hidden;
+}
+.wardrobe .avatarPreview .face {
+  background: transparent;
+  height: clamp(230px, 38vh, 335px);
+}
+.wardrobe select {
+  width: 60%;
+}
+.sampleLine {
+  margin: 4px 0 8px;
+  border-left: 3px solid #ed94bd;
+  padding: 7px 12px;
+  color: #ffd7ec;
+  background: #291f30;
+  font-style: italic;
+}
+@media (max-width: 620px) {
+  .wardrobe {
+    display: block;
+  }
+  .wardrobe .avatarPreview {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .wardrobe .avatarPreview .face {
+    height: clamp(110px, 24vh, 195px);
+  }
+}
+
+.files img,
+.sentImage {
+  object-fit: contain;
+  border-radius: 6px;
+}
+.sentImage {
+  max-width: 100%;
+  max-height: 200px;
+}
+
+.meta .permissionLabel {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.meta .autoReview {
+  font: inherit;
+  flex: none;
+  gap: 6px;
+  padding: 2px 4px;
+  color: #b5c4d6;
+}
+.autoReview i {
+  display: block;
+  width: 23px;
+  height: 13px;
+  border-radius: 10px;
+  background: #495563;
+  padding: 2px;
+}
+.autoReview i:after {
+  content: '';
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: white;
+}
+.meta .autoReview[aria-checked='true'] {
+  color: var(--accent);
+}
+.autoReview[aria-checked='true'] i {
+  background: var(--accent);
+}
+.autoReview[aria-checked='true'] i:after {
+  transform: translateX(10px);
+  background: #141921;
+}
+.meta .autoReview:disabled {
+  opacity: 0.75;
+}
+@container (max-width:700px) {
+  .meta span:last-child {
+    display: none;
+  }
+}
+@container (max-width:400px) {
+  .meta .permissionLabel {
+    width: 15px;
+  }
+}
+
+.dialogue {
+  container-type: inline-size;
+}
+.personalitySwitch[aria-checked='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+.backlog {
+  display: flex;
+  flex-direction: column;
+  width: min(710px, 94%);
+  max-height: 85vh;
+}
+.backlog input {
+  margin: 6px 20px 12px;
+}
+.logLines {
+  overflow: auto;
+  padding: 0 22px 20px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.logLines article {
+  border-top: 1px solid var(--line);
+}
+.logLines header {
+  padding: 0 0 5px;
+  font: 12px var(--mono);
+  color: var(--accent);
+}
+@container (max-width:280px) {
+  .dialogue .line label {
+    font-size: 0;
+    gap: 0;
+  }
+  .dialogue .line {
+    gap: 1px;
+  }
+  .dialogue button {
+    padding: 4px;
+  }
+  .dialogue footer {
+    gap: 1px;
+  }
+}
+
+.companion > .modal {
+  position: fixed;
+}
+.dialogue .line small {
+  white-space: nowrap;
 }

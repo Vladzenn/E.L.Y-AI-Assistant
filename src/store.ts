@@ -17,6 +17,14 @@ export const defaults = {
   projectId: '',
   collapsed: [] as string[],
   avatar: true,
+  wardrobeVersion: 2,
+  hair: 'Pinned bun',
+  glasses: 'Round',
+  outfit: 'Cardigan',
+  pin: 'None',
+  trim: 'Monochrome',
+  charm: 'None',
+  earrings: 'Drops',
   motion: 70,
   font: 15,
   split: 39,
@@ -30,6 +38,12 @@ export const defaults = {
   rate: 0,
   voice: '',
   engine: 'Windows',
+  kokoro: 'af_heart',
+  personality: 'Professor',
+  translateDialogue: true,
+  renderer: 'Vector',
+  reactions: true,
+  focus: false,
   piper: '',
   onnx: '',
   categories: { Progress: true, Final: true, Questions: true, Warnings: true },
@@ -38,7 +52,13 @@ export const defaults = {
   dictationKey: 'Ctrl+Alt+Space',
 }
 export type Settings = typeof defaults
-export const pref: Settings = { ...defaults, ...JSON.parse(localStorage.getItem('preferences') || '{}') }
+const saved = JSON.parse(localStorage.getItem('preferences') || '{}')
+if (!saved.wardrobeVersion && saved.trim === 'Sakura') saved.trim = 'Monochrome'
+export const pref: Settings = {
+  ...defaults,
+  ...saved,
+  personality: saved.personality ?? (saved.professor === false ? 'Neutral' : 'Professor'),
+}
 if (!localStorage.getItem('ely.navigation.v2')) {
   pref.side = innerWidth >= 1120 && innerWidth > innerHeight
   localStorage.setItem('ely.navigation.v2', '1')
@@ -56,6 +76,7 @@ export const state = {
   projectError: '',
   notices: rows(),
   settingsTab: 'Voice',
+  dialogueStatus: 'Starting',
   cursor: null as any,
   thread: '',
   title: 'New conversation',
@@ -71,8 +92,11 @@ export const state = {
   limits: null as Row | null,
   usage: null as Row | null,
   policy: '',
+  autoReview: false,
+  changingReview: false,
   draft: '',
   files: [] as string[],
+  pasting: 0,
   settings: false,
   voices: rows(),
   speaking: false,
@@ -134,7 +158,8 @@ export function fail(e: any) {
   refresh()
 }
 export const run = (p: Promise<any>) => p.catch(fail)
-export const locked = () => !!state.talkStage || state.loading || state.busy || state.requests.length > 0
+export const locked = () =>
+  !!state.talkStage || state.loading || state.busy || state.requests.length > 0
 export async function connect() {
   if (state.connecting) return
   state.connecting = true
@@ -179,7 +204,11 @@ export const projectFor = (cwd: string, id?: string) =>
 export const currentProject = () => projectFor(pref.cwd, pref.projectId) || projectFor(pref.cwd)
 export const recentHere = () => {
   const p = currentProject()
-  return !pref.cwd ? state.threads : p ? groupRows(p) : state.threads.filter((t) => t.cwd === pref.cwd)
+  return !pref.cwd
+    ? state.threads
+    : p
+      ? groupRows(p)
+      : state.threads.filter((t) => t.cwd === pref.cwd)
 }
 export function groupRows(p: Project) {
   return ordered(
@@ -203,7 +232,9 @@ export async function loadGroup(p: Project, more = false) {
       fetch({ cwd: p.roots }, page.folder),
       p.id ? fetch({ projectId: p.id }, page.assigned) : { data: [] },
     ])
-    page.items = ordered([...page.items, ...folders.data, ...assigned.data].filter((t) => belongs(t, p)))
+    page.items = ordered(
+      [...page.items, ...folders.data, ...assigned.data].filter((t) => belongs(t, p)),
+    )
     page.folder = folders.nextCursor ?? null
     page.assigned = assigned.nextCursor ?? null
     page.ready = true
@@ -235,7 +266,11 @@ export async function loadProjects() {
 }
 export async function list(more = false) {
   const seq = ++sequence
-  const r = await rpc('thread/list', { ...query, limit: 40, cursor: more ? state.cursor : undefined })
+  const r = await rpc('thread/list', {
+    ...query,
+    limit: 40,
+    cursor: more ? state.cursor : undefined,
+  })
   if (seq !== sequence) return
   state.threads = ordered(more ? [...state.threads, ...r.data] : r.data)
   state.cursor = r.nextCursor
@@ -276,6 +311,7 @@ export function reset(next = '') {
     error: '',
     usage: null,
     policy: '',
+    autoReview: false,
   })
   refresh()
 }
@@ -296,7 +332,10 @@ function opened(r: Row) {
   const t = r.thread
   state.thread = t.id
   state.title = t.name || t.preview?.slice(0, 85) || 'New conversation'
-  state.policy = [r.sandbox?.type, typeof r.approvalPolicy === 'string' ? r.approvalPolicy : 'custom']
+  state.policy = [
+    r.sandbox?.type,
+    typeof r.approvalPolicy === 'string' ? r.approvalPolicy : 'custom',
+  ]
     .filter(Boolean)
     .join(' · ')
   if (t.cwd) {
@@ -327,7 +366,10 @@ export async function resume(id: string) {
     })
     reset(id)
     opened(r)
-    state.older = r.initialTurnsPage ? r.initialTurnsPage.nextCursor || '' : r.turnsBackwardsCursor || ''
+    state.autoReview = ['auto_review', 'guardian_subagent'].includes(r.approvalsReviewer)
+    state.older = r.initialTurnsPage
+      ? r.initialTurnsPage.nextCursor || ''
+      : r.turnsBackwardsCursor || ''
     for (const t of r.initialTurnsPage ? r.initialTurnsPage.data.reverse() : r.thread.turns) {
       for (const item of t.items) record(item, t.id, true, true)
       if (t.status === 'inProgress') {
@@ -342,10 +384,40 @@ export async function resume(id: string) {
     refresh()
   }
 }
+export const canSend = () =>
+  state.online &&
+  !state.pasting &&
+  !state.loading &&
+  !state.talkStage &&
+  !state.requests.length &&
+  (!state.busy || !!state.turn)
 export async function send(spoken?: string) {
   const text = (spoken ?? state.draft).trim()
   const files = spoken === undefined ? state.files : []
-  if (locked() || !state.online || (!text && !files.length)) return
+  if (!canSend() || (!text && !files.length)) return
+  if (state.busy) {
+    state.loading = true
+    state.error = ''
+    refresh()
+    try {
+      await rpc('turn/steer', {
+        threadId: state.thread,
+        expectedTurnId: state.turn,
+        input: inputs(text, files, selected()?.inputModalities?.includes('image') ?? true),
+      })
+      if (spoken === undefined) {
+        state.draft = ''
+        state.files = []
+      }
+    } catch (error) {
+      if (spoken !== undefined) state.draft = [state.draft, spoken].filter(Boolean).join(' ')
+      fail(error)
+    } finally {
+      state.loading = false
+      refresh()
+    }
+    return
+  }
   if (spoken !== undefined && !pref.cwd) return
   if (!pref.cwd) {
     const path = await host('folder')
@@ -373,11 +445,12 @@ export async function send(spoken?: string) {
     }
     state.busy = true
     const r = await rpc('turn/start', {
+      approvalsReviewer: state.autoReview ? 'auto_review' : 'user',
       threadId: state.thread,
       model: pref.model,
       effort: pref.effort || undefined,
       serviceTierForTurn: pref.speed || 'default',
-      input: inputs(text, files, selected()?.inputModalities?.includes('image')),
+      input: inputs(text, files, selected()?.inputModalities?.includes('image') ?? true),
     })
     if (state.busy) state.turn = r.turn.id
     if (spoken === undefined) {
@@ -390,6 +463,34 @@ export async function send(spoken?: string) {
     fail(e)
   } finally {
     state.loading = false
+    refresh()
+  }
+}
+export async function toggleReview() {
+  if (state.changingReview || !state.online) return
+  const target = !state.autoReview
+  const threadId = state.thread,
+    turnId = state.turn
+  if (!state.busy) {
+    state.autoReview = target
+    refresh()
+    return
+  }
+  if (!turnId) return
+  state.changingReview = true
+  refresh()
+  try {
+    const response = await rpc('turn/settings/update', {
+      threadId,
+      turnId,
+      approvalsReviewer: target ? 'auto_review' : 'user',
+    })
+    if (threadId !== state.thread || (state.turn && state.turn !== turnId)) return
+    if (response.status !== 'applied')
+      throw Error('The task ended before Auto-allow could change. The setting was left unchanged.')
+    state.autoReview = target
+  } finally {
+    state.changingReview = false
     refresh()
   }
 }
@@ -424,7 +525,8 @@ export async function older() {
     state.history = []
     indices.clear()
     for (const t of page.data.reverse())
-      for (const item of t.items) if (!seen.has(t.id + ':' + item.id)) record(item, t.id, true, true)
+      for (const item of t.items)
+        if (!seen.has(t.id + ':' + item.id)) record(item, t.id, true, true)
     for (const row of existing) {
       indices.set(row.key, state.items.length)
       state.items.push(row)
@@ -460,7 +562,11 @@ export function respond(x: Row, approve: boolean, values: Row = {}) {
   post({ id: x.id, result })
   state.requests = state.requests.filter((y) => y !== x)
   record(
-    { type: 'decision', id: 'decision:' + x.id, text: approve ? 'Approved or answered' : 'Declined' },
+    {
+      type: 'decision',
+      id: 'decision:' + x.id,
+      text: approve ? 'Approved or answered' : 'Declined',
+    },
     x.params.turnId,
     true,
   )

@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { Mic, Check } from 'lucide-react'
 import { host } from './client'
-import { pref, save, state as s, refresh, fail, now, locked, send, run } from './store'
+import { pref, save, state as s, refresh, fail, now, canSend, send, run } from './store'
 import { pause } from './speech'
 
 const modifiers = ['Ctrl+Alt', 'Ctrl+Shift', 'Alt+Shift', 'Ctrl+Alt+Shift']
@@ -66,7 +66,7 @@ export function cancelVoice() {
 
 export async function pushToTalk(source: 'key' | 'button') {
   if (s.talkStage || s.startingVoice) return
-  if (!s.online || locked() || !pref.cwd) {
+  if (!canSend() || !pref.cwd) {
     fail(
       !s.online
         ? 'Reconnect to Codex before speaking.'
@@ -77,6 +77,7 @@ export async function pushToTalk(source: 'key' | 'button') {
     return
   }
   const target = s.thread,
+    turn = s.turn,
     folder = pref.cwd
   cancelled = false
   s.settings = false
@@ -94,7 +95,14 @@ export async function pushToTalk(source: 'key' | 'button') {
     refresh()
   }
   if (cancelled || !command) return
-  if (!s.online || s.thread !== target || pref.cwd !== folder || locked() || !s.visible) {
+  if (
+    !s.online ||
+    s.thread !== target ||
+    pref.cwd !== folder ||
+    !canSend() ||
+    turn !== s.turn ||
+    !s.visible
+  ) {
     fail('The active chat changed. Voice command discarded.')
     return
   }
@@ -136,7 +144,7 @@ export function Microphone() {
         }
         title={title}
         aria-label="Hold to speak and release to send"
-        disabled={s.loading || s.busy || !!s.requests.length}
+        disabled={s.loading || (s.busy && !s.turn) || !!s.requests.length}
         onPointerDown={(e) => {
           if (e.button !== 0 || !e.isPrimary || s.talkStage || pointer.current !== null) return
           e.preventDefault()
@@ -225,7 +233,11 @@ export function DictationSettings() {
           : 'Review and edit the text in your message before sending.'}
       </p>
       <div className="keyControls">
-        <select aria-label="Shortcut modifiers" value={mods} onChange={(e) => setMods(e.target.value)}>
+        <select
+          aria-label="Shortcut modifiers"
+          value={mods}
+          onChange={(e) => setMods(e.target.value)}
+        >
           {modifiers.map((m) => (
             <option key={m} value={m}>
               {pretty(m)}
@@ -254,7 +266,9 @@ export function DictationSettings() {
         </button>
       </div>
       <div className="line">
-        <span>{s.activeKey ? 'Global shortcut · ' + pretty(s.activeKey) : 'Global shortcut off'}</span>
+        <span>
+          {s.activeKey ? 'Global shortcut · ' + pretty(s.activeKey) : 'Global shortcut off'}
+        </span>
         {pref.dictationKey && (
           <button disabled={s.binding} onClick={() => void bindDictation('')}>
             Disable

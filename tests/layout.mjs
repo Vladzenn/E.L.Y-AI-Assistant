@@ -61,7 +61,13 @@ try {
             turns: [
               {
                 id: '1',
-                items: [{ type: 'agentMessage', text: 'Restored the conversation.', id: 'old1' }],
+                items: [
+                  {
+                    type: 'agentMessage',
+                    text: 'Restored the conversation.\n\n[Visit example](https://example.org) [Unsafe](javascript:alert)',
+                    id: 'old1',
+                  },
+                ],
               },
             ],
           },
@@ -75,11 +81,29 @@ try {
           },
         },
         'thread/start': { thread: { id: 'test', cwd: 'R:\\Tests' } },
+        'turn/settings/update': { status: 'applied' },
         'turn/start': { turn: { id: 'turn' } },
       })[m]
     Object.defineProperty(window.chrome, 'webview', {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
+          if (op === 'dialogueStatus' || op === 'rewrite') {
+            const line =
+              op === 'dialogueStatus'
+                ? data
+                  ? 'Ready'
+                  : 'Off'
+                : data.text.startsWith('The build passed.')
+                  ? 'Case update. ' + data.text
+                  : data.text
+            setTimeout(() => incoming({ id: host, result: line }), 1)
+            return
+          }
+          if (op === 'clipboardFiles') {
+            setTimeout(() => incoming({ id: host, result: window.copiedPaths || [] }), 1)
+            return
+          }
+          if (op === 'openLink') window.opened = data
           if (op === 'talk') {
             window.completeSpeech = (result, error) => {
               incoming({ voiceStage: 'Transcribing' })
@@ -90,18 +114,27 @@ try {
           }
           if (op === 'cancelTalk') window.completeSpeech('cancelled result')
           if (op === 'releaseTalk') window.completeSpeech('Build the project.')
-          if (op === 'dictationKey' || op === 'dictate') {
+          if (op === 'dictationKey' || op === 'dictate' || op === 'openSpeechSettings') {
             window.dictationCalls.push({ op, data, focused: document.activeElement.id })
             if (data === 'Ctrl+Alt+X') {
-              setTimeout(() => incoming({ id: host, error: { message: 'Shortcut already in use' } }), 1)
+              setTimeout(
+                () => incoming({ id: host, error: { message: 'Shortcut already in use' } }),
+                1,
+              )
               return
             }
           }
           if (op === 'speak') {
+            window.lastVoice = data
             window.played.push(data.text)
             return
           }
           if (r) window.sent.push(r)
+          if (r?.method === 'turn/steer' && window.rejectSteer) {
+            window.rejectSteer = false
+            setTimeout(() => incoming({ id: r.id, error: { message: 'Steer rejected' } }), 10)
+            return
+          }
           if (host)
             setTimeout(
               () =>
@@ -150,9 +183,19 @@ try {
         document.documentElement.scrollWidth <= innerWidth,
       ]
     })
+    assert.ok(
+      await page.locator('.face canvas').evaluate((canvas) => {
+        const pixels = canvas
+          .getContext('2d')
+          .getImageData(canvas.width / 2 - 5, canvas.height / 2 - 5, 10, 10).data
+        return pixels.some((v, i) => i % 4 === 3 && v > 128)
+      }),
+      'Avatar face must be visible',
+    )
     console.log(width, height, stats)
     assert.deepEqual(stats, [width <= height, true, true, true, true, true])
-    if ([1360, 1080, 480].includes(width)) await page.screenshot({ path: '.test/view' + width + '.png' })
+    if ([1360, 1080, 480].includes(width))
+      await page.screenshot({ path: '.test/view' + width + '.png' })
   }
   await page.setViewportSize({ width: 1360, height: 840 })
   const phase = async (name) =>
@@ -165,7 +208,10 @@ try {
   await page.getByText('80% left', { exact: true }).waitFor()
   await page.getByText('94% left', { exact: true }).waitFor()
   await page.evaluate(() =>
-    window.incoming({ method: 'configWarning', params: { summary: 'Ignored setting in config.toml' } }),
+    window.incoming({
+      method: 'configWarning',
+      params: { summary: 'Ignored setting in config.toml' },
+    }),
   )
   await page.evaluate(() =>
     window.incoming({ method: 'warning', params: { message: 'Ignored setting in config.toml' } }),
@@ -174,7 +220,7 @@ try {
   await page.getByText('Ignored setting in config.toml').waitFor()
   assert.equal(await page.evaluate(() => window.played.length), 0)
   await page.keyboard.press('Escape')
-  await page.locator('.usageCard').click()
+  await page.locator('aside .usageCard').click()
   await page.getByText('Usage limits', { exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await page.locator('.children').getByText('Render the timeline').waitFor()
@@ -182,6 +228,9 @@ try {
   await page.getByTitle('Expand Workspace').click()
   await page.locator('.children').getByText('Review a component').click()
   await page.getByText('Restored the conversation.', { exact: true }).first().waitFor()
+  await page.getByRole('link', { name: 'Visit example' }).first().click()
+  assert.equal(await page.evaluate(() => window.opened), 'https://example.org')
+  assert.equal(await page.getByRole('link', { name: 'Unsafe' }).count(), 0)
   await page.getByTitle('New chat in Workspace').click()
   await page.getByText('What’s next?').waitFor()
   console.log('Passed project matching, resume, configuration notices and account usage')
@@ -202,6 +251,14 @@ try {
   await press()
   await page.evaluate(() => window.completeSpeech('', { message: 'Speech unavailable' }))
   await phase('Idle')
+  const settingsButton = page.getByRole('button', { name: 'Open Speech settings' })
+  assert.equal(await settingsButton.count(), 0)
+  await press()
+  await page.evaluate(() => window.completeSpeech('', { message: 'Nothing sent (0x80045509).' }))
+  await phase('Idle')
+  await settingsButton.click()
+  assert.equal(await page.evaluate(() => window.dictationCalls.at(-1).op), 'openSpeechSettings')
+  assert.equal(await page.locator('#draft').inputValue(), 'Keep this private draft')
   assert.equal((await turns()).length, 0)
   await press()
   await page.evaluate(() => window.incoming({ dictate: true }))
@@ -213,6 +270,16 @@ try {
     [[{ type: 'text', text: 'Run tests.' }]],
   )
   assert.equal(await page.locator('#draft').inputValue(), 'Keep this private draft')
+  await press()
+  await page.evaluate(() => window.completeSpeech('Check the output.'))
+  await page.waitForFunction(() =>
+    window.sent.some(
+      (x) => x.method === 'turn/steer' && x.params.input[0].text === 'Check the output.',
+    ),
+  )
+  await phase('Thinking')
+  assert.equal(await page.locator('#draft').inputValue(), 'Keep this private draft')
+  assert.equal((await turns()).length, 1)
   const finished = async () => {
     await page.evaluate(() =>
       window.incoming({
@@ -249,6 +316,19 @@ try {
   await page.keyboard.press('Control+,')
   const mic = page.getByRole('button', { name: 'Start voice typing' })
   const hotkey = page.getByLabel('Shortcut key')
+  const engine = page.getByLabel('Engine', { exact: true })
+  await engine.selectOption('Kokoro')
+  await page.getByLabel('Voice', { exact: true }).selectOption('bf_emma')
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await page.waitForFunction(() => window.lastVoice?.kokoro === 'bf_emma')
+  assert.equal(
+    await page.evaluate(() => window.lastVoice.text),
+    'Hello, I’m Ellie. I’m ready to help with your project.',
+  )
+  await engine.selectOption('Windows')
+  await page.evaluate(() => {
+    window.played = []
+  })
   await hotkey.selectOption('X')
   await page.getByRole('button', { name: 'Apply', exact: true }).click()
   await page.getByText('Shortcut already in use').waitFor()
@@ -265,9 +345,38 @@ try {
   )
   await page.screenshot({ path: '.test/voice-settings.png' })
   await page.getByLabel('Voice input mode').selectOption('edit')
-  await page.getByText('Appearance', { exact: true }).click()
+  await page.getByLabel('Personality', { exact: true }).selectOption('Analyst')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Customize character' }).click()
+  await page.getByText('Character studio').waitFor()
+  assert.equal(await page.getByLabel('Trim', { exact: true }).inputValue(), 'Monochrome')
+  assert.equal(await page.getByLabel('Hair', { exact: true }).locator('option').count(), 12)
+  assert.equal(await page.getByLabel('Clothing', { exact: true }).locator('option').count(), 19)
+  await page.getByText('The plot thickens. Slightly.').waitFor()
+  await page.screenshot({ path: '.test/studio.png' })
+  await page.getByLabel('Hair', { exact: true }).selectOption('Long waves')
+  await page.getByLabel('Clothing').selectOption('Hoodie')
+  await page.waitForTimeout(250)
+  await page.locator('.avatarPreview').screenshot({ path: '.test/hood.png' })
+  await page.getByLabel('Renderer', { exact: true }).selectOption('ASCII')
+  await page.getByLabel('Renderer', { exact: true }).selectOption('Vector')
   await page.getByLabel('Layout', { exact: true }).selectOption('Portrait')
   await page.waitForSelector('.portrait')
+  assert.equal(await page.locator('.work > .usageCard').count(), 1)
+  assert.equal(await page.locator('aside .usageCard').count(), 0)
+  const preview = page.locator('.avatarPreview canvas')
+  await preview.waitFor()
+  for (const [name, values] of Object.entries({
+    Hair: ['Bob', 'Long waves', 'Pinned bun'],
+    Glasses: ['Square', 'Cat-eye', 'None', 'Round'],
+    'Hair clip': ['Bunny', 'Cross', 'None', 'Star'],
+    Charm: ['Moon', 'Heart', 'None', 'Star'],
+    Trim: ['Mint', 'Lilac', 'Honey', 'Monochrome', 'Sakura'],
+    Clothing: ['Celestial', 'Sailor', 'Hoodie', 'Turtleneck', 'Blazer'],
+    Earrings: ['Hoops', 'None', 'Drops'],
+  })) {
+    for (const value of values) await page.getByLabel(name, { exact: true }).selectOption(value)
+  }
   await page.getByLabel('Layout', { exact: true }).selectOption('Auto')
   await page.keyboard.press('Escape')
   const draft = page.locator('#draft')
@@ -280,7 +389,9 @@ try {
   assert.equal(await draft.inputValue(), 'Keep this draft. Dictated phras')
   await page.keyboard.press('Control+,')
   await page.evaluate(() => window.incoming({ dictate: true }))
-  await page.waitForFunction(() => window.dictationCalls.filter((x) => x.op === 'dictate').length === 2)
+  await page.waitForFunction(
+    () => window.dictationCalls.filter((x) => x.op === 'dictate').length === 2,
+  )
   assert.ok(
     await page.evaluate(() =>
       window.dictationCalls.filter((x) => x.op === 'dictate').every((x) => x.focused === 'draft'),
@@ -288,19 +399,105 @@ try {
   )
   assert.ok(await page.evaluate(() => !window.sent.some((x) => x.method === 'turn/start')))
   await draft.fill('')
-  console.log('Passed hotkey change, conflict, disable, focus and editable dictation without sending')
+  console.log(
+    'Passed hotkey change, conflict, disable, focus and editable dictation without sending',
+  )
+  const paste = async (image) =>
+    draft.evaluate(async (el, image) => {
+      const dt = new DataTransfer()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 8
+      const png = await new Promise((resolve) => canvas.toBlob(resolve))
+      dt.items.add(
+        new File([png], image ? 'clip.png' : 'notes.txt', {
+          type: image ? 'image/png' : 'text/plain',
+        }),
+      )
+      el.dispatchEvent(
+        new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }),
+      )
+      return canvas.toDataURL()
+    }, image)
+  await page.evaluate(
+    () => (window.copiedPaths = ['R:/Tests/notes.txt', 'R:/Tests/doc.pdf', 'R:/Tests/photo.jpg']),
+  )
+  await paste(false)
+  await page.getByTitle('R:/Tests/notes.txt').click()
+  await page.getByTitle('R:/Tests/doc.pdf').click()
+  await page.getByTitle('R:/Tests/photo.jpg').click()
+  await page.evaluate(() => (window.copiedPaths = []))
+  const auto = page.getByRole('switch', { name: 'Auto-allow' })
+  assert.equal(await auto.getAttribute('aria-checked'), 'false')
+  await auto.click()
+  const png = await paste(true)
+  await page.getByAltText('Pasted image').evaluate((img) => img.decode())
   await page.locator('#draft').pressSequentially('Test prompt', { delay: 2 })
   assert.equal(await page.locator('#draft').inputValue(), 'Test prompt')
   await page.locator('#draft').press('Enter')
   await page.waitForSelector('.running', { timeout: 3000 })
   await phase('Thinking')
   assert.equal(
-    await page.evaluate(() => window.sent.find((x) => x.method === 'thread/start').params.projectId),
+    await page.evaluate(
+      () => window.sent.find((x) => x.method === 'thread/start').params.projectId,
+    ),
     'p1',
   )
+  assert.doesNotMatch(
+    await page.evaluate(
+      () => window.sent.find((x) => x.method === 'thread/start').params.developerInstructions,
+    ),
+    /Separate facts/,
+  )
+  assert.deepEqual((await turns()).at(-1).params.input.at(-1), {
+    type: 'image',
+    url: png,
+  })
+  assert.equal((await turns()).at(-1).params.approvalsReviewer, 'auto_review')
+  assert.ok(await auto.isEnabled())
+  for (const reviewer of ['user', 'auto_review']) {
+    await auto.click()
+    await page.waitForFunction(
+      (v) =>
+        window.sent.findLast((x) => x.method === 'turn/settings/update')?.params
+          .approvalsReviewer === v,
+      reviewer,
+    )
+    assert.deepEqual(
+      await page.evaluate(
+        () => window.sent.findLast((x) => x.method === 'turn/settings/update').params,
+      ),
+      { threadId: 'test', turnId: 'turn', approvalsReviewer: reviewer },
+    )
+  }
+  await page.evaluate(() => (window.rejectSteer = true))
+  await paste(true)
+  await page.getByAltText('Pasted image').waitFor()
+  await draft.fill('Try again')
+  await page.getByTitle('Steer current task').click()
+  await page.getByText('Steer rejected').waitFor()
+  assert.equal(await draft.inputValue(), 'Try again')
+  await phase('Thinking')
+  await draft.fill('Use the updated file')
+  await draft.press('Enter')
+  await page.waitForFunction(
+    () => window.sent.filter((x) => x.method === 'turn/steer').length === 2,
+  )
+  assert.deepEqual(
+    await page.evaluate(() => window.sent.findLast((x) => x.method === 'turn/steer').params),
+    {
+      threadId: 'test',
+      expectedTurnId: 'turn',
+      input: [
+        { type: 'text', text: 'Use the updated file' },
+        { type: 'image', url: png },
+      ],
+    },
+  )
+  await page.getByTitle('Interrupt Codex').waitFor()
   const emit = async (method, p) =>
     page.evaluate(
-      ([method, p]) => window.incoming({ method, params: { threadId: 'test', turnId: 'turn', ...p } }),
+      ([method, p]) =>
+        window.incoming({ method, params: { threadId: 'test', turnId: 'turn', ...p } }),
       [method, p],
     )
   for (const [type, name] of [
@@ -315,10 +512,32 @@ try {
     window.incoming({
       id: 9999,
       method: 'item/commandExecution/requestApproval',
-      params: { turnId: 'turn', threadId: 'test', command: 'Write-Output test' },
+      params: { turnId: 'turn', threadId: 'test', command: 'Write-Output test'.repeat(600) },
     }),
   )
   await phase('Awaiting approval')
+  assert.ok(
+    await page.locator('.approvalDetails').evaluate((el) => el.scrollHeight > el.clientHeight),
+  )
+  assert.ok(
+    await page.getByText('Allow once', { exact: true }).evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      return (
+        rect.top >= document.querySelector('.approvalDetails').getBoundingClientRect().bottom &&
+        rect.bottom <= innerHeight
+      )
+    }),
+  )
+  await page.setViewportSize({ width: 420, height: 520 })
+  await page.waitForSelector('.portrait')
+  await page.waitForTimeout(200)
+  assert.ok(
+    await page.getByText('Allow once', { exact: true }).evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      return rect.top > 0 && rect.bottom <= innerHeight && rect.right <= innerWidth
+    }),
+  )
+  await page.setViewportSize({ width: 1360, height: 840 })
   await page.getByText('Decline', { exact: true }).click()
   await phase('Speaking')
   await page.getByTitle('Pause', { exact: true }).click()
@@ -335,11 +554,11 @@ try {
   await page.waitForTimeout(150)
   assert.equal(await page.evaluate(() => window.played.length), 1)
   await emit('item/completed', {
-    item: { type: 'agentMessage', text: 'Now complete.', id: 'stream', phase: 'commentary' },
+    item: { type: 'agentMessage', text: 'I’m E.L.Y.', id: 'stream', phase: 'commentary' },
   })
   await phase('Speaking')
   await emit('item/completed', {
-    item: { type: 'agentMessage', text: 'Now complete.', id: 'again', phase: 'commentary' },
+    item: { type: 'agentMessage', text: 'I’m E.L.Y.', id: 'again', phase: 'commentary' },
   })
   await emit('item/completed', {
     item: { type: 'agentMessage', text: 'Outdated update.', id: 'old', phase: 'commentary' },
@@ -349,7 +568,10 @@ try {
   })
   await page.getByTitle('Skip', { exact: true }).click()
   await page.waitForTimeout(80)
-  assert.deepEqual(await page.evaluate(() => window.played.slice(1)), ['Now complete.', 'Fresh update.'])
+  assert.deepEqual(await page.evaluate(() => window.played.slice(1)), [
+    'I’m Ellie.',
+    'Fresh update.',
+  ])
   await page.getByTitle('Stop speech').click()
   await page.evaluate(() => {
     const event = (method, p) =>
@@ -379,13 +601,35 @@ try {
   await phase('Completed')
   assert.ok((await page.locator('.event').count()) < 150)
   assert.match(await page.locator('.quote').innerText(), /build passed/)
+  await page.getByTitle('Show original', { exact: true }).click()
+  assert.doesNotMatch(await page.locator('.quote').innerText(), /Case update/)
+  await page.getByTitle('Show personality', { exact: true }).click()
+  assert.match(await page.locator('.quote').innerText(), /Case update/)
+  await page.getByTitle('Dialogue log').click()
+  await page.getByLabel('Search dialogue').fill('Case update')
+  await page.locator('.logLines article').first().waitFor()
+  await page.screenshot({ path: '.test/log.png' })
+  await page.keyboard.press('Escape')
+  const toggle = page.getByRole('switch', { name: 'Personality translation' })
+  await toggle.click()
+  await page.locator('.personalitySwitch[aria-checked=false]').waitFor()
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false')
+  assert.doesNotMatch(await page.locator('.quote').innerText(), /Case update/)
+  await toggle.click()
   await page.screenshot({ path: '.test/chat.png' })
+  await auto.click()
+  await draft.fill('Ask me again')
+  await draft.press('Enter')
+  await page.waitForSelector('.running')
+  assert.equal((await turns()).at(-1).params.approvalsReviewer, 'user')
   await emit('turn/completed', { turn: { status: 'failed', id: 'turn' } })
   await phase('Error')
   await page.evaluate(() => window.incoming({ offline: 'Testing offline' }))
   await phase('Disconnected')
   assert.deepEqual(errors, [])
-  console.log('Passed nine states, rapid typing, permissions, queue, virtualization and manual layout')
+  console.log(
+    'Passed nine states, rapid typing, permissions, queue, virtualization and manual layout',
+  )
 } finally {
   await browser.close()
 }

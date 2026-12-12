@@ -1,3 +1,6 @@
+import { clothes, cuts } from './wardrobe'
+import { personalities, persona } from './identity'
+import { Avatar } from './avatar'
 import { DictationSettings } from './dictation'
 import { useState } from 'react'
 import { X, Play, Square, FolderOpen, Trash2, RefreshCw } from 'lucide-react'
@@ -83,6 +86,7 @@ function Voice() {
         value={pref.engine}
         options={[
           ['Windows', 'Windows · SAPI'],
+          ['Kokoro', 'Kokoro · local CPU'],
           ['Piper', 'Piper · local'],
         ]}
         set={(v) => {
@@ -90,7 +94,21 @@ function Voice() {
           save({ engine: v })
         }}
       />
-      {pref.engine === 'Windows' ? (
+      {pref.engine === 'Kokoro' ? (
+        <Select
+          name="Voice"
+          value={pref.kokoro}
+          options={[
+            ['af_heart', 'Heart · US'],
+            ['af_bella', 'Bella · US'],
+            ['bf_emma', 'Emma · UK'],
+          ]}
+          set={(kokoro) => {
+            stop()
+            save({ kokoro })
+          }}
+        />
+      ) : pref.engine === 'Windows' ? (
         <Select
           name="Voice"
           value={pref.voice}
@@ -134,7 +152,10 @@ function Voice() {
           className="outline"
           disabled={pref.mute}
           onClick={() =>
-            replay({ text: 'Hello, I’m E.L.Y. I’m ready to help with your project.', kind: 'Preview' })
+            replay({
+              text: 'Hello, I’m E.L.Y. I’m ready to help with your project.',
+              kind: 'Preview',
+            })
           }
         >
           <Play />
@@ -161,6 +182,21 @@ function Voice() {
           save({ auto })
         }}
       />
+      <h3>Personality</h3>
+      <Personality />
+      <Check
+        name="Local remarks during long tasks"
+        value={pref.reactions}
+        set={(reactions) => save({ reactions })}
+      />
+      <Check
+        name="Focus · skip remarks and progress"
+        value={pref.focus}
+        set={(focus) => {
+          stop()
+          save({ focus })
+        }}
+      />
       <h3>Speak automatically</h3>
       {Object.entries(pref.categories).map(([k, v]) => (
         <Check
@@ -173,9 +209,91 @@ function Voice() {
     </>
   )
 }
+function Personality() {
+  return (
+    <>
+      {' '}
+      <Select
+        name="Personality"
+        value={pref.personality}
+        options={Object.entries(personalities).map(([key, p]) => [key, p.title])}
+        set={(personality) => save({ personality })}
+      />
+      <div className="sampleLine">{persona(pref.personality).lines[0]}</div>
+      <small>
+        Local dialogue - {s.dialogueStatus}. New lines and replays use this voice. Neutral keeps the
+        original.
+      </small>
+    </>
+  )
+}
 function Appearance() {
   return (
     <>
+      <Check name="Show avatar" value={pref.avatar} set={(avatar) => save({ avatar })} />
+      {pref.avatar && (
+        <div className="wardrobe">
+          <div className="avatarPreview">
+            <Avatar phase="Idle" />
+          </div>
+          <div>
+            <Select
+              name="Hair"
+              value={pref.hair}
+              options={cuts.map((x) => [x])}
+              set={(hair) => save({ hair })}
+            />
+            <Select
+              name="Glasses"
+              value={pref.glasses}
+              options={[['Round'], ['Square'], ['Cat-eye'], ['None']]}
+              set={(glasses) => save({ glasses })}
+            />
+            <Select
+              name="Clothing"
+              value={pref.outfit}
+              options={clothes}
+              set={(outfit) => save({ outfit })}
+            />
+            <Select
+              name="Earrings"
+              value={pref.earrings}
+              options={[['Drops'], ['Hoops'], ['None']]}
+              set={(earrings) => save({ earrings })}
+            />
+
+            <Select
+              name="Hair clip"
+              value={pref.pin}
+              options={[['Star'], ['Bunny'], ['Cross'], ['None']]}
+              set={(pin) => save({ pin })}
+            />
+            <Select
+              name="Charm"
+              value={pref.charm}
+              options={[['Star'], ['Heart'], ['Moon'], ['None']]}
+              set={(charm) => save({ charm })}
+            />
+            <Select
+              name="Trim"
+              value={pref.trim}
+              options={[['Sakura'], ['Honey'], ['Mint'], ['Lilac'], ['Monochrome']]}
+              set={(trim) => save({ trim })}
+            />
+          </div>
+        </div>
+      )}
+      <Personality />
+      <h3>Animation and display</h3>
+      <Select
+        name="Renderer"
+        value={pref.renderer}
+        options={[['Vector'], ['ASCII']]}
+        set={(renderer) => save({ renderer })}
+      />
+      <Range field="zoom" name="Avatar size (%)" min={55} max={115} />
+      <Range field="motion" name="Animation · 0 for still" min={0} max={100} />
+      <h3>Workspace</h3>{' '}
       <Select
         name="Layout"
         value={pref.layout}
@@ -184,14 +302,15 @@ function Appearance() {
       />
       <label>
         Accent
-        <input type="color" value={pref.accent} onChange={(e) => save({ accent: e.target.value })} />
+        <input
+          type="color"
+          value={pref.accent}
+          onChange={(e) => save({ accent: e.target.value })}
+        />
       </label>
       <Range field="font" name="Text size" min={12} max={22} />
       <Range field="nav" name="Sidebar width" min={190} max={360} />
       <Range field="split" name="Companion panel (%)" min={25} max={58} />
-      <Check name="Show avatar" value={pref.avatar} set={(avatar) => save({ avatar })} />
-      <Range field="zoom" name="Avatar size (%)" min={55} max={115} />
-      <Range field="motion" name="Animation · 0 for still" min={0} max={100} />
     </>
   )
 }
@@ -259,7 +378,11 @@ function Codex() {
         [s.limits.primary, s.limits.secondary].filter(Boolean).map((w, i) => (
           <div key={i}>
             <label>
-              {w.windowDurationMins ? w.windowDurationMins / 60 + ' h' : i ? 'Secondary' : 'Primary'}
+              {w.windowDurationMins
+                ? w.windowDurationMins / 60 + ' h'
+                : i
+                  ? 'Secondary'
+                  : 'Primary'}
               <span>{w.usedPercent}% used</span>
             </label>
             <progress value={w.usedPercent} max="100" />
@@ -312,7 +435,11 @@ function Projects() {
         </div>
       ))}
       <h3>Keyboard shortcuts</h3>
-      <Check name="Send with Enter" value={pref.sendEnter} set={(sendEnter) => save({ sendEnter })} />
+      <Check
+        name="Send with Enter"
+        value={pref.sendEnter}
+        set={(sendEnter) => save({ sendEnter })}
+      />
       {Object.entries({
         'Send message': 'Ctrl Enter',
         'Line break': 'Shift Enter',
@@ -340,13 +467,13 @@ export function Settings() {
   return (
     <div className="shade modal" onClick={close}>
       <section
-        className="settings"
+        className={tab === 'Appearance' ? 'settings dressingRoom' : 'settings'}
         role="dialog"
         aria-label="Settings"
         onClick={(e) => e.stopPropagation()}
       >
         <header>
-          <strong>Settings</strong>
+          <strong>{tab === 'Appearance' ? 'Character studio' : 'Settings'}</strong>
           <button title="Close settings" onClick={close}>
             <X />
           </button>
@@ -358,7 +485,7 @@ export function Settings() {
             </button>
           ))}
         </nav>
-        <div className="options">
+        <div key={tab} className="options">
           {tab === 'Voice' ? (
             <Voice />
           ) : tab === 'Appearance' ? (

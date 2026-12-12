@@ -97,6 +97,10 @@ sealed class PushToTalk : IDisposable
                 return string.Join(" ", phrases);
             }
         }
+        catch (Exception e) when (e.HResult == unchecked((int)0x80045509))
+        {
+            throw new InvalidOperationException("To use push-to-talk, turn on Online speech recognition in Windows. Microsoft processes your speech online. Nothing sent (0x80045509).", e);
+        }
         catch (Exception e) when (e is COMException or UnauthorizedAccessException or TimeoutException)
         {
             throw new InvalidOperationException($"Windows voice input failed (0x{e.HResult:X8}). Check microphone access and Online speech recognition in Windows Settings. Nothing sent.", e);
@@ -110,5 +114,3 @@ sealed class PushToTalk : IDisposable
         recognizer = null;
     }
 }
-
-

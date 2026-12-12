@@ -2,12 +2,18 @@ import { bindDictation, voiceTyping, pushToTalk, cancelVoice } from './dictation
 import { usageWindows, type Project } from './projects'
 import { Avatar } from './avatar'
 import { Settings } from './settings'
-import { speechStart, stop, skip, pause, replay } from './speech'
+import { setDialogue, speechStart, stop, skip, pause, replay } from './speech'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import {
   Folder,
   SquarePen,
+  WandSparkles,
+  Eye,
+  EyeOff,
+  BookOpen,
+  Sparkles,
+  X,
   TriangleAlert,
   Pencil,
   Archive,
@@ -54,7 +60,7 @@ import {
   readLimits,
   manage,
 } from './store'
-import { base, Workspace, CopyButton } from './workspace'
+import { base, Workspace, CopyButton, Rich } from './workspace'
 import './main.css'
 function Mark() {
   return (
@@ -145,7 +151,9 @@ function ProjectGroup({ project: p, close }: { project: Project; close: () => vo
   const children = groupRows(p)
   const group = s.groups.get(p.key)
   function toggle() {
-    save({ collapsed: open ? [...pref.collapsed, p.key] : pref.collapsed.filter((k) => k !== p.key) })
+    save({
+      collapsed: open ? [...pref.collapsed, p.key] : pref.collapsed.filter((k) => k !== p.key),
+    })
     if (!open) run(loadGroup(p))
   }
   function select() {
@@ -167,11 +175,21 @@ function ProjectGroup({ project: p, close }: { project: Project; close: () => vo
         >
           {open ? <ChevronDown /> : <ChevronRight />}
         </button>
-        <button className="projectName" title={p.roots.join('\n')} disabled={locked()} onClick={select}>
+        <button
+          className="projectName"
+          title={p.roots.join('\n')}
+          disabled={locked()}
+          onClick={select}
+        >
           {open ? <FolderOpen /> : <Folder />}
           <span>{p.name}</span>
         </button>
-        <button className="newIn" title={'New chat in ' + p.name} disabled={locked()} onClick={select}>
+        <button
+          className="newIn"
+          title={'New chat in ' + p.name}
+          disabled={locked()}
+          onClick={select}
+        >
           <SquarePen />
         </button>
       </div>
@@ -219,7 +237,11 @@ function Usage() {
       </div>
       {s.online && windows.length > 0 ? (
         windows.map((w) => (
-          <div className="usageLine" key={w.label} title={w.reset ? 'Resets ' + w.reset : undefined}>
+          <div
+            className="usageLine"
+            key={w.label}
+            title={w.reset ? 'Resets ' + w.reset : undefined}
+          >
             <span>{w.label}</span>
             <progress aria-label={w.label + ' remaining'} max={100} value={w.left} />
             <span>{w.left}% left</span>
@@ -231,12 +253,14 @@ function Usage() {
     </button>
   )
 }
-function Sidebar({ close }: { close: () => void }) {
+function Sidebar({ close, portrait }: { portrait: boolean; close: () => void }) {
   const projects = allProjects()
   const [all, showAll] = useState(false)
   const [expanded, expand] = useState(true)
   const [recents, reveal] = useState(true)
-  const visible = all ? projects : projects.filter((p, i) => i < 6 || p.key === currentProject()?.key)
+  const visible = all
+    ? projects
+    : projects.filter((p, i) => i < 6 || p.key === currentProject()?.key)
   return (
     <aside>
       <div className="line sideHead">
@@ -304,22 +328,120 @@ function Sidebar({ close }: { close: () => void }) {
           </>
         )}
       </div>
-      <Usage />
+      {!portrait && <Usage />}
       <div className="grip nav" onPointerDown={(e) => split(e, true)} />
     </aside>
   )
 }
+function LogLine({ entry, n }: { entry: Row; n: number }) {
+  const [raw, show] = useState(false)
+  const text = raw ? entry.text : entry.spoken || entry.text
+  return (
+    <article>
+      <header>
+        <strong>
+          {String(n).padStart(2, '0')} / {entry.kind}
+        </strong>
+        <div className="spacer" />
+        {entry.spoken && (
+          <button
+            title={raw ? 'Show personality' : 'Show original'}
+            aria-pressed={raw}
+            onClick={() => show(!raw)}
+          >
+            {raw ? <EyeOff /> : <Eye />}
+          </button>
+        )}
+        <button
+          title="Replay line"
+          disabled={pref.mute}
+          onClick={() => replay({ ...entry, text }, true)}
+        >
+          <Play />
+        </button>
+        <CopyButton text={text} />
+      </header>
+      {raw || !entry.spoken ? <Rich text={text} /> : <div>{text}</div>}
+    </article>
+  )
+}
+function DialogueLog({ close }: { close: () => void }) {
+  const [search, setSearch] = useState('')
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [close])
+  return (
+    <div className="shade modal" onClick={close}>
+      <section
+        className="settings backlog"
+        role="dialog"
+        aria-label="Dialogue log"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header>
+          <BookOpen />
+          <strong>Dialogue log</strong>
+          <div className="spacer" />
+          <button title="Close dialogue log" onClick={close}>
+            <X />
+          </button>
+        </header>
+        <input
+          autoFocus
+          value={search}
+          placeholder="Search dialogue"
+          aria-label="Search dialogue"
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <div className="logLines">
+          {!s.history.length && <p>New lines will appear here.</p>}
+          {s.history
+            .slice()
+            .reverse()
+            .map(
+              (entry, i) =>
+                (entry.text + ' ' + (entry.spoken || ''))
+                  .toLowerCase()
+                  .includes(search.toLowerCase()) && (
+                  <LogLine key={entry.key} entry={entry} n={s.history.length - i} />
+                ),
+            )}
+        </div>
+      </section>
+    </div>
+  )
+}
 function Companion() {
+  const [log, openLog] = useState(false)
+  const [original, showOriginal] = useState('')
   const [index, set] = useState(-1)
   const all = s.history
   const entry = all[index] || s.current || all.at(-1)
-  const pos = all.indexOf(entry!)
+  const raw = !!entry && (original === entry.key || !pref.translateDialogue)
+  const shown = raw ? entry?.text : entry?.spoken || entry?.text
+  const pos = all.findIndex((x) => x.key === entry?.key)
   const phase = status()
   useEffect(() => {
     set(-1)
   }, [all.length, s.thread])
   return (
     <section className="companion">
+      <button
+        className="customize"
+        title="Customize character"
+        aria-label="Customize character"
+        onClick={() => {
+          s.settingsTab = 'Appearance'
+          s.settings = true
+          refresh()
+        }}
+      >
+        <WandSparkles />
+      </button>
       <div className="stage">
         <Avatar phase={phase} />
         <div className="phase">
@@ -327,27 +449,59 @@ function Companion() {
           {phase}
         </div>
       </div>
+      {log && <DialogueLog close={() => openLog(false)} />}
       <div className="dialogue">
         <div className="line">
           <label>
             <AudioLines />
             Dialogue
           </label>
+          <button
+            aria-label="Personality translation"
+            role="switch"
+            aria-checked={pref.translateDialogue}
+            className="personalitySwitch"
+            title={
+              'Personality ' + (pref.translateDialogue ? 'on' : 'off') + ' / ' + s.dialogueStatus
+            }
+            onClick={() => setDialogue(!pref.translateDialogue)}
+          >
+            <Sparkles />
+          </button>
+          <button title="Dialogue log" onClick={() => openLog(true)}>
+            <BookOpen />
+          </button>
           <button disabled={pos < 1} title="Previous dialogue" onClick={() => set(pos - 1)}>
             <ChevronLeft />
           </button>
           <small>
             {pos + 1} / {all.length}
           </small>
-          <button title="Next dialogue" disabled={pos >= all.length - 1} onClick={() => set(pos + 1)}>
+          <button
+            title="Next dialogue"
+            disabled={pos >= all.length - 1}
+            onClick={() => set(pos + 1)}
+          >
             <ChevronRight />
           </button>
         </div>
         <div key={entry?.key} className={'quote ' + (!entry ? 'muted' : '')}>
-          {entry?.text || 'Spoken updates will appear here.'}
+          {shown ? (
+            !raw && entry.spoken ? (
+              <span>{shown}</span>
+            ) : (
+              <Rich text={shown} />
+            )
+          ) : (
+            'Spoken updates will appear here.'
+          )}
         </div>
         <footer>
-          <button title="Replay" disabled={!entry || pref.mute} onClick={() => entry && replay(entry)}>
+          <button
+            title="Replay"
+            disabled={!entry || pref.mute}
+            onClick={() => entry && replay(entry, raw)}
+          >
             <RotateCcw />
           </button>
           <button title={s.paused ? 'Resume' : 'Pause'} onClick={pause} disabled={!s.speaking}>
@@ -360,7 +514,16 @@ function Companion() {
             <Square />
           </button>
           <div className="spacer" />
-          {entry && <CopyButton text={entry.text} />}
+          {entry?.spoken && pref.translateDialogue && (
+            <button
+              title={raw ? 'Show personality' : 'Show original'}
+              aria-pressed={raw}
+              onClick={() => showOriginal(raw ? '' : entry.key)}
+            >
+              {raw ? <EyeOff /> : <Eye />}
+            </button>
+          )}
+          {entry && <CopyButton text={shown} />}
         </footer>
       </div>
     </section>
@@ -369,7 +532,8 @@ function Companion() {
 function App() {
   useStore()
   useEffect(() => {
-    document.title = 'E.L.Y · ' + (s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Disconnected')
+    document.title =
+      'E.L.Y · ' + (s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Disconnected')
   }, [s.online, s.connecting])
   const [, resize] = useState(0)
   const portrait =
@@ -525,6 +689,7 @@ function App() {
           <>
             {overlay && <div className="shade" onClick={toggle} />}
             <Sidebar
+              portrait={portrait}
               close={() => {
                 if (overlay) setDrawer(false)
               }}
@@ -552,6 +717,7 @@ function App() {
               </button>
             </header>
             <Workspace />
+            {portrait && <Usage />}
           </section>
         </div>
       </div>

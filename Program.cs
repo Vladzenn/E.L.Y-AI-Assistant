@@ -48,6 +48,7 @@ sealed partial class Desktop : Form
     readonly Dictation dictation;
     PushToTalk? capture;
     readonly bool testInstance;
+    DialogueModel? dialogue;
     readonly NotifyIcon tray = new();
     readonly ContextMenuStrip menu = new();
     bool exiting, wasMax;
@@ -122,6 +123,7 @@ sealed partial class Desktop : Form
             dictation.Dispose();
             tray.Dispose();
             menu.Dispose();
+            dialogue?.Dispose();
             Voice.Cancel(); Shutdown();
         };
         Resize += (_, _) => WindowVisibility();
@@ -287,6 +289,25 @@ sealed partial class Desktop : Form
                 case "dictationKey":
                     if (!testInstance) dictation.Bind(msg.GetProperty("data").GetString() ?? "");
                     break;
+                case "openLink":
+                    var link = msg.GetProperty("data").GetString() ?? "";
+                    if (link.Any(char.IsControl)) throw new ArgumentException("Invalid link.");
+                    if (Uri.TryCreate(link, UriKind.Absolute, out var url) && url.Scheme is "https" or "http" && url.Host.Length > 0 && url.UserInfo.Length == 0)
+                    {
+                        if (!testInstance) Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+                    }
+                    else
+                    {
+                        var file = Uri.UnescapeDataString(link.TrimStart('/'));
+                        if (!System.Text.RegularExpressions.Regex.IsMatch(file, @"^[A-Za-z]:[\\/]") ||
+                            file.Contains('"') || file.Any(char.IsControl) || !(File.Exists(file) || Directory.Exists(file)))
+                            throw new ArgumentException("This link is unavailable. Only web links and existing local paths are supported.");
+                        if (!testInstance) Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{Path.GetFullPath(file)}\"");
+                    }
+                    break;
+                case "openSpeechSettings":
+                    if (!testInstance) Process.Start(new ProcessStartInfo("ms-settings:privacy-speech") { UseShellExecute = true });
+                    break;
                 case "talk":
                     if (testInstance) throw new InvalidOperationException("Audio capture disabled in tests.");
                     if (capture != null || !Visible || !Enabled || WindowState == FormWindowState.Minimized)
@@ -320,9 +341,36 @@ sealed partial class Desktop : Form
                     using (var dialog = new FolderBrowserDialog { UseDescriptionForTitle = true, Description = "Choose a project folder" })
                         if (dialog.ShowDialog(this) == DialogResult.OK) value = dialog.SelectedPath;
                     break;
+                case "clipboardFiles":
+                    if (Clipboard.ContainsFileDropList())
+                        value = Clipboard.GetFileDropList().Cast<string>().Where(path => File.Exists(path) || Directory.Exists(path)).ToArray();
+                    break;
                 case "files":
                     using (var files = new OpenFileDialog { Multiselect = true, Title = "Attach images or reference local files" })
                         if (files.ShowDialog(this) == DialogResult.OK) value = files.FileNames;
+                    break;
+                case "dialogueStatus":
+                    if (testInstance || !msg.GetProperty("data").GetBoolean())
+                    {
+                        dialogue?.Dispose();
+                        dialogue = null;
+                        value = "Off";
+                    }
+                    else
+                    {
+                        dialogue ??= new DialogueModel(home);
+                        value = await dialogue.Status();
+                    }
+                    break;
+                case "rewrite":
+                    var data = msg.GetProperty("data");
+                    if (dialogue != null)
+                        value = await dialogue.Rewrite(data.GetProperty("style").GetString()!, data.GetProperty("text").GetString()!, data.GetProperty("example").GetString()!);
+                    break;
+                case "hasKokoro":
+                    var dir = Path.Combine(AppContext.BaseDirectory, "kokoro");
+                    value = !testInstance && new[] { @"env\Scripts\python.exe", "voices-v1.0.bin", "kokoro-v1.0.int8.onnx" }
+                        .All(name => File.Exists(Path.Combine(dir, name)));
                     break;
                 case "voices": value = await Task.Run(Voice.List); break;
                 case "speak": value = await Task.Run(() => Voice.Render(msg.GetProperty("data"))); break;
@@ -337,6 +385,3 @@ sealed partial class Desktop : Form
         }
     }
 }
-
-
-

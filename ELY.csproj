@@ -20,6 +20,7 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" />
     <PackageReference Include="System.Speech" Version="10.0.0" />
     <EmbeddedResource Include="dist\*" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="kokoro_worker.py" LogicalName="kokoro_worker.py" />
   </ItemGroup>
   <Target Name="SkipWpf" BeforeTargets="ResolveAssemblyReferences"><ItemGroup><Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'"/></ItemGroup></Target>
 </Project>

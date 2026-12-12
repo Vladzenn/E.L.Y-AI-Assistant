@@ -11,6 +11,56 @@ static class Voice
 {
     static Process? current;
     static readonly Lock Gate = new();
+    static Process? worker;
+    static readonly System.Threading.Timer Idle = new(_ =>
+    {
+        lock (Gate)
+            if (Environment.TickCount64 >= expires) CloseWorker();
+    });
+    static long expires;
+    static void CloseWorker()
+    {
+        var child = worker;
+        worker = null;
+        if (child == null) return;
+        try { if (!child.HasExited) child.Kill(true); }
+        catch (InvalidOperationException) { }
+        finally { child.Dispose(); }
+    }
+    static string Kokoro(JsonElement options)
+    {
+        try
+        {
+            if (worker == null || worker.HasExited)
+            {
+                CloseWorker();
+                var dir = Path.Combine(AppContext.BaseDirectory, "kokoro");
+                var info = new ProcessStartInfo(Path.Combine(dir, @"env\Scripts\python.exe"))
+                {
+                    WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardInput = true, RedirectStandardOutput = true, StandardInputEncoding = new UTF8Encoding(false)
+                };
+                using var source = new StreamReader(typeof(Voice).Assembly.GetManifestResourceStream("kokoro_worker.py")!);
+                foreach (var arg in new[] { "-I", "-X", "utf8", "-c", source.ReadToEnd() }) info.ArgumentList.Add(arg);
+                info.Environment["OPENBLAS_NUM_THREADS"] = "1";
+                worker = Process.Start(info) ?? throw new InvalidOperationException();
+                worker.PriorityClass = ProcessPriorityClass.BelowNormal;
+            }
+            current = worker;
+            worker.StandardInput.WriteLine(options.GetRawText());
+            var result = worker.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(90)).GetAwaiter().GetResult();
+            if (result?.StartsWith("UklG") != true) throw new InvalidOperationException();
+            expires = Environment.TickCount64 + 120000;
+            Idle.Change(120000, Timeout.Infinite);
+            return result;
+        }
+        catch (Exception error)
+        {
+            CloseWorker();
+            throw new InvalidOperationException("Kokoro could not synthesize speech. Check the local installation or select Windows in Voice settings.", error);
+        }
+        finally { current = null; }
+    }
     public static object List()
     {
         using var speech = new SpeechSynthesizer();
@@ -28,6 +78,7 @@ static class Voice
         int rate = options.GetProperty("rate").GetInt32();
         lock (Gate)
         {
+            if (Get("engine") == "Kokoro") return Kokoro(options);
             if (Get("engine") == "Piper") return Piper(Get("piper"), Get("onnx"), text, rate);
             using var speech = new SpeechSynthesizer();
             if (Get("voice").Length > 0) speech.SelectVoice(Get("voice"));

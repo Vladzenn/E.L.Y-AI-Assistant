@@ -4,7 +4,10 @@ type Link = {
   addEventListener: (key: string, f: (x: { data: Row }) => void) => void
 }
 const web = (window as any).chrome?.webview as Link
-const pending = new Map<string | number, { resolve: (v: any) => void; reject: (e: Error) => void }>()
+const pending = new Map<
+  string | number,
+  { resolve: (v: any) => void; reject: (e: Error) => void }
+>()
 let serial = 0
 export function post(rpc: Row) {
   web.postMessage({ rpc })
@@ -55,7 +58,10 @@ export async function initialize() {
   await host('connect')
   await rpc('initialize', {
     clientInfo: { name: 'ely_desktop', title: 'E.L.Y', version: '1.0.0' },
-    capabilities: { experimentalApi: true, optOutNotificationMethods: ['item/reasoning/textDelta'] },
+    capabilities: {
+      experimentalApi: true,
+      optOutNotificationMethods: ['item/reasoning/textDelta'],
+    },
   })
   post({ method: 'initialized' })
   const { account } = await rpc('account/read')
@@ -75,7 +81,9 @@ export function inputs(text: string, files: string[], images: boolean) {
   const input: Row[] = []
   const refs = []
   for (const file of files) {
-    if (images && /\.(png|jpe?g|webp|gif)$/i.test(file)) input.push({ type: 'localImage', path: file })
+    if (file.startsWith('data:image/')) input.push({ type: 'image', url: file })
+    else if (images && /\.(png|jpe?g|webp|gif)$/i.test(file))
+      input.push({ type: 'localImage', path: file })
     else refs.push(file)
   }
   const body = [text, refs.length ? 'Local file references:\n' + refs.join('\n') : '']

@@ -1,7 +1,7 @@
 import { Microphone, VoiceStatus } from './dictation'
 import { useEffect, useRef, useState } from 'react'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
-import Markdown from 'react-markdown'
+import Markdown, { defaultUrlTransform } from 'react-markdown'
 import gfm from 'remark-gfm'
 import {
   ArrowUp,
@@ -40,6 +40,8 @@ import {
   folder,
   run,
   send,
+  canSend,
+  toggleReview,
   locked,
   interrupt,
   respond,
@@ -68,15 +70,30 @@ export function CopyButton({ text }: { text: string }) {
     </button>
   )
 }
-function Rich({ text }: { text: string }) {
+const localPath = /^\/?[a-z]:[\\/]/i
+export function Rich({ text }: { text: string }) {
   return (
     <Markdown
       remarkPlugins={[gfm]}
+      urlTransform={(url) => (localPath.test(url) ? url : defaultUrlTransform(url))}
       components={{
         img: ({ alt }) => <span>{alt}</span>,
         a: ({ href, children }) => (
           <span className="link" title={href}>
-            {children}
+            {href && (/^https?:\/\//i.test(href) || localPath.test(href)) ? (
+              <a
+                href={href}
+                title={localPath.test(href) ? 'Show in Explorer · ' + href : href}
+                onClick={(event) => {
+                  event.preventDefault()
+                  run(host('openLink', href))
+                }}
+              >
+                {children}
+              </a>
+            ) : (
+              children
+            )}
             {href && <CopyButton text={href} />}
           </span>
         ),
@@ -122,6 +139,12 @@ function Entry({ i }: { i: Row }) {
           {i.phase === 'commentary' && <small>Progress</small>}
           <CopyButton text={text} />
         </header>
+        {user &&
+          i.content?.map((part: Row, index: number) =>
+            part.type === 'image' && part.url?.startsWith('data:image/') ? (
+              <img key={index} className="sentImage" src={part.url} alt="Attached image" />
+            ) : null,
+          )}
         {user ? <div className="plain">{text}</div> : <Rich text={text} />}
       </article>
     )
@@ -217,53 +240,59 @@ function Approval({ x }: { x: Row }) {
   const change = (k: string, v: string) => set({ ...values, [k]: v })
   return (
     <div className="approval">
-      <strong>
-        <ShieldCheck /> {requestText(x.method, p)}
-      </strong>
-      {p.questions?.map((q: Row) => (
-        <div key={q.id}>
-          <p>
-            {q.header} · {q.question}
-          </p>
-          {q.options?.map((o: Row) => (
-            <button
-              className={values[q.id] === o.label ? 'chosen' : ''}
-              title={o.description}
-              key={o.label}
-              onClick={() => change(q.id, o.label)}
-            >
-              {o.label}
-            </button>
-          ))}
-          <input
-            placeholder="Your answer"
-            type={q.isSecret ? 'password' : 'text'}
-            value={values[q.id] || ''}
-            onChange={(e) => change(q.id, e.target.value)}
+      <div className="approvalDetails">
+        <strong>
+          <ShieldCheck /> {requestText(x.method, p)}
+        </strong>
+        {p.questions?.map((q: Row) => (
+          <div key={q.id}>
+            <p>
+              {q.header} · {q.question}
+            </p>
+            {q.options?.map((o: Row) => (
+              <button
+                className={values[q.id] === o.label ? 'chosen' : ''}
+                title={o.description}
+                key={o.label}
+                onClick={() => change(q.id, o.label)}
+              >
+                {o.label}
+              </button>
+            ))}
+            <input
+              placeholder="Your answer"
+              type={q.isSecret ? 'password' : 'text'}
+              value={values[q.id] || ''}
+              onChange={(e) => change(q.id, e.target.value)}
+            />
+          </div>
+        ))}
+        {!p.questions && (
+          <pre>
+            {[
+              p.command,
+              p.cwd,
+              json(
+                p.permissions ||
+                  p.requestedSchema ||
+                  p.changes ||
+                  p.networkApprovalContext ||
+                  s.items.findLast((i) => i.id === p.itemId)?.changes ||
+                  p,
+              ),
+            ]
+              .filter(Boolean)
+              .join('\n')}
+          </pre>
+        )}
+        {form && p.mode !== 'url' && (
+          <textarea
+            value={data}
+            onChange={(e) => input(e.target.value)}
+            aria-label="MCP response JSON"
           />
-        </div>
-      ))}
-      {!p.questions && (
-        <pre>
-          {[
-            p.command,
-            p.cwd,
-            json(
-              p.permissions ||
-                p.requestedSchema ||
-                p.changes ||
-                p.networkApprovalContext ||
-                s.items.findLast((i) => i.id === p.itemId)?.changes ||
-                p,
-            ),
-          ]
-            .filter(Boolean)
-            .join('\n')}
-        </pre>
-      )}
-      {form && p.mode !== 'url' && (
-        <textarea value={data} onChange={(e) => input(e.target.value)} aria-label="MCP response JSON" />
-      )}
+        )}
+      </div>
       <footer>
         <button onClick={() => respond(x, false)}>Decline</button>
         <button
@@ -351,7 +380,38 @@ function Picker({
     </label>
   )
 }
+async function pasteFiles(items: File[]) {
+  const target = s.thread,
+    folder = pref.cwd
+  s.pasting++
+  refresh()
+  try {
+    const paths: string[] = (await host('clipboardFiles')) || []
+    if (!paths.length) {
+      for (const file of items) {
+        if (!/^image\/(png|jpeg|webp|gif)$/i.test(file.type))
+          throw Error('Copy this file from Explorer or attach it with the paperclip.')
+        paths.push(
+          await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(String(reader.result))
+            reader.onerror = () => reject(reader.error)
+            reader.readAsDataURL(file)
+          }),
+        )
+      }
+    }
+    if (paths.length && target === s.thread && folder === pref.cwd)
+      s.files = [...new Set([...s.files, ...paths])]
+  } finally {
+    s.pasting--
+    refresh()
+  }
+}
 function Composer() {
+  const pasteKey = useRef<number | undefined>(undefined)
+  useEffect(() => () => clearTimeout(pasteKey.current), [])
+
   const m = selected()
   const area = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -370,19 +430,27 @@ function Composer() {
   return (
     <section className="composer">
       <VoiceStatus />
+      {!!s.pasting && <small>Reading clipboard...</small>}
       {s.files.length > 0 && (
         <div className="files">
           {s.files.map((f) => (
             <button
               key={f}
-              title={f}
+              disabled={s.loading}
+              title={f.startsWith('data:image/') ? 'Remove pasted image' : f}
               onClick={() => {
                 s.files = s.files.filter((x) => x !== f)
                 refresh()
               }}
             >
-              <File />
-              {base(f)}
+              {f.startsWith('data:image/') ? (
+                <img width="46" height="38" src={f} alt="Pasted image" />
+              ) : (
+                <>
+                  <File />
+                  {base(f)}
+                </>
+              )}
               <X />
             </button>
           ))}
@@ -391,15 +459,53 @@ function Composer() {
       <textarea
         id="draft"
         ref={area}
-        placeholder="Ask E.L.Y anything…"
+        placeholder={s.busy ? 'Steer this task...' : 'Ask E.L.Y anything...'}
         aria-label="Message"
+        onPaste={(e) => {
+          clearTimeout(pasteKey.current)
+          if (s.loading || s.talkStage) return
+          const data = e.clipboardData
+          const files = Array.from(data.files)
+          // Prefer editable tabular text when a spreadsheet also offers a bitmap.
+          if (
+            data.getData('text/plain') &&
+            (!files.length || data.getData('text/html').toLowerCase().includes('<table'))
+          )
+            return
+          if (files.length) {
+            e.preventDefault()
+            run(pasteFiles(files))
+          } else if (data.getData('text/html')) {
+            e.preventDefault()
+            const template = document.createElement('template')
+            template.innerHTML = data.getData('text/html')
+            template.content.querySelectorAll('style,script').forEach((el) => el.remove())
+            e.currentTarget.setRangeText(
+              template.content.textContent || '',
+              e.currentTarget.selectionStart,
+              e.currentTarget.selectionEnd,
+              'end',
+            )
+            s.draft = e.currentTarget.value
+            now()
+          } else run(pasteFiles([]))
+        }}
         value={s.draft}
-        disabled={s.loading || !!s.talkStage}
+        readOnly={s.loading}
+        disabled={!!s.talkStage}
         onChange={(e) => {
           s.draft = e.target.value
           now()
         }}
         onKeyDown={(e) => {
+          // Explorer file drops can arrive without a DOM paste event in WebView2.
+          if (
+            !s.loading &&
+            ((e.ctrlKey && e.key.toLowerCase() === 'v') || (e.shiftKey && e.key === 'Insert'))
+          ) {
+            clearTimeout(pasteKey.current)
+            pasteKey.current = window.setTimeout(() => run(pasteFiles([])), 100)
+          }
           if (
             e.key === 'Enter' &&
             !e.shiftKey &&
@@ -412,7 +518,11 @@ function Composer() {
         }}
       />
       <footer>
-        <button disabled={!!s.talkStage} onClick={attach} title="Attach images or reference local files">
+        <button
+          disabled={!!s.talkStage}
+          onClick={attach}
+          title="Attach images or reference local files"
+        >
           <Paperclip />
         </button>
         {m && (
@@ -449,7 +559,7 @@ function Composer() {
           </>
         )}
         <Microphone />
-        {s.busy ? (
+        {s.busy && (
           <button
             className="primary send"
             title="Interrupt Codex"
@@ -458,16 +568,15 @@ function Composer() {
           >
             <Square />
           </button>
-        ) : (
-          <button
-            className="primary send"
-            title="Send message"
-            disabled={!s.online || locked() || (!s.draft.trim() && !s.files.length)}
-            onClick={() => run(send())}
-          >
-            <ArrowUp />
-          </button>
         )}
+        <button
+          className="primary send"
+          title={s.busy ? 'Steer current task' : 'Send message'}
+          disabled={!canSend() || (!s.draft.trim() && !s.files.length)}
+          onClick={() => run(send())}
+        >
+          <ArrowUp />
+        </button>
       </footer>
     </section>
   )
@@ -531,7 +640,14 @@ export function Workspace() {
         )}
         {s.error && (
           <div className="error">
-            <span>{s.error}</span>
+            <span>
+              {s.error}
+              {s.error.includes('0x80045509') && (
+                <button className="speechSettings" onClick={() => run(host('openSpeechSettings'))}>
+                  Open Speech settings
+                </button>
+              )}
+            </span>
             <button
               onClick={() => {
                 s.error = ''
@@ -543,12 +659,24 @@ export function Workspace() {
           </div>
         )}
         {s.requests[0] && <Approval key={s.requests[0].id} x={s.requests[0]} />}
-        <Composer />
+        {(!s.requests.length || !!s.talkStage) && <Composer />}
         <footer className="meta">
-          <span>
+          <span className="permissionLabel" title={s.policy || 'Codex permissions'}>
             <ShieldCheck />
             {s.policy || 'Codex permissions'}
           </span>
+          <button
+            className="autoReview"
+            role="switch"
+            aria-label="Auto-allow"
+            aria-checked={s.autoReview}
+            disabled={!s.online || s.changingReview || (s.busy && !s.turn)}
+            title="Automatic review for upcoming steps. Pending requests stay with their current reviewer. Sandbox limits still apply."
+            onClick={() => run(toggleReview())}
+          >
+            <i aria-hidden="true" />
+            Auto-allow {s.autoReview ? 'on' : 'off'}
+          </button>
           {s.usage?.modelContextWindow && (
             <span>
               {Math.round((s.usage.last.totalTokens / s.usage.modelContextWindow) * 100)}% context
@@ -556,7 +684,7 @@ export function Workspace() {
           )}
           <span>
             <CornerDownLeft />
-            {pref.sendEnter ? 'Enter' : 'Ctrl Enter'} to send
+            {pref.sendEnter ? 'Enter' : 'Ctrl Enter'} to {s.busy ? 'steer' : 'send'}
           </span>
         </footer>
       </div>
