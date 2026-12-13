@@ -84,8 +84,9 @@ export function prepare(entry: Row): Promise<string> {
   const key = pref.personality
   const ticket = generation
   const signature = JSON.stringify([
-    8,
+    11,
     pref.exaggeration,
+    pref.modelRevision,
     key,
     pref.intensity,
     key === 'Custom' ? pref.customStyle : '',
@@ -137,19 +138,37 @@ export function prepare(entry: Row): Promise<string> {
     entry.text,
     async (source, correction) => {
       if (!valid()) throw Error('Stale dialogue')
-      const result = await host('rewrite', {
-        style,
-        text: source,
-        context:
-          context +
-          ' ' +
-          (section === 0
-            ? 'Weave the character into the first sentence.'
-            : 'Continue in character without another greeting.') +
-          ' ' +
-          (correction || ''),
-      })
-      if (!result) throw Error('No local response')
+      const direction = [
+        'Bring the object of the work to the front of the sentence.',
+        'Change the sentence rhythm and make the speaker’s attitude audible.',
+        'Lead with the key detail and turn formal phrasing into a spoken conversation.',
+      ][Math.abs(entry.variation + section) % 3]
+      const openings = s.history
+        .slice(Math.max(0, s.history.indexOf(entry) - 4), s.history.indexOf(entry))
+        .map((e) => e.spoken?.match(/^[\p{L}’']{1,16}(?=[,…!])/u)?.[0]?.toLowerCase())
+        .filter(Boolean)
+      const result = await host(
+        'rewrite',
+        {
+          style,
+          text: source,
+          context:
+            context +
+            ' ' +
+            direction +
+            ' ' +
+            (section === 0
+              ? 'Weave the character into the first sentence.'
+              : 'Continue in character without another greeting.') +
+            ' ' +
+            (correction || ''),
+        },
+        entry === s.history.at(-1) ? 1 : 2,
+        valid,
+      )
+      if (!result) return null
+      const opening = result.match(/^[\p{L}’']{1,16}(?=[,…!])/u)?.[0]?.toLowerCase()
+      if (opening && openings.includes(opening)) return source
       s.dialogueStatus = 'Ready'
       return result
     },
@@ -160,7 +179,7 @@ export function prepare(entry: Row): Promise<string> {
         refresh()
       }
     },
-    { key, level: pref.exaggeration, seed: entry.variation },
+    { key, level: pref.exaggeration, seed: entry.variation, intensity: pref.intensity },
   )
     .then((result) => {
       if (!valid()) return entry.text
@@ -222,6 +241,7 @@ export function speechStart() {
       pref.idleMinutes &&
       s.dialogueStatus === 'Ready' &&
       !s.localBusy &&
+      !s.speaking &&
       !s.history.some((x) => x.pending) &&
       Date.now() - lastLocal > pref.idleMinutes * 60000
     ) {
@@ -414,16 +434,11 @@ async function next() {
     const synth = (i: number) =>
       (async () => {
         const text = chunks[i]
-        let spoken = text,
-          fallback = false
+        let spoken: string
         try {
           spoken = await localized(current.message || current.source, text, jp)
-        } catch {
-          fallback = jp
-          if (id === token) {
-            s.voiceNotice = 'Translation unavailable · reading the original line'
-            refresh()
-          }
+        } catch (error) {
+          throw Error('Translation failed · ' + String(error))
         }
         if (id !== token) return null
         if (jpText === jp) captions[i] = jpText ? spoken : caption(spoken)
@@ -442,28 +457,27 @@ async function next() {
         const options = {
           voicevox: pref.voicevox,
           voice,
-          engine: fallback ? 'Kokoro' : engine,
+          engine,
           rate,
           pitch,
           piper,
           onnx,
-          kokoro: fallback ? pref.englishVoice : kokoro,
-          text: jp && !fallback ? japaneseSpeech(spoken) : pronounce(spoken),
+          kokoro,
+          text: jp
+            ? japaneseSpeech(
+                pref.pronunciation
+                  .split('\n')
+                  .slice(0, 64)
+                  .reduce((line, entry) => {
+                    const [word, reading] = entry.split('=').map((x) => x.trim())
+                    return word && reading && reading.length <= 50
+                      ? line.replaceAll(word, () => reading)
+                      : line
+                  }, spoken),
+              )
+            : pronounce(spoken),
         }
-        try {
-          return await host('speak', options)
-        } catch (error) {
-          if (id !== token) return null
-          if (!jp || fallback) throw error
-          s.voiceNotice = 'Japanese voice unavailable · using English for this line'
-          refresh()
-          return host('speak', {
-            ...options,
-            engine: 'Kokoro',
-            kokoro: pref.englishVoice,
-            text: pronounce(text),
-          })
-        }
+        return host('speak', options)
       })().then(
         (wav) => ({ wav, error: null }),
         (error) => ({ wav: null, error }),
@@ -472,9 +486,16 @@ async function next() {
     for (let i = 0; pending; i++) {
       const { wav, error } = await pending
       if (id !== token) return
-      if (error) throw error
       pending = i + 1 < chunks.length ? synth(i + 1) : null
-      if (!wav) throw Error('No local speech audio returned.')
+      if (error || !wav) {
+        current.subtitle = captions[i]
+        current.lastCue = i === chunks.length - 1
+        s.voiceNotice =
+          'Speech skipped · ' +
+          (error instanceof Error ? error.message : String(error || 'No audio returned'))
+        refresh()
+        continue
+      }
       const a = (audio = new Audio('data:audio/wav;base64,' + wav))
       a.volume = pref.volume / 100
       connectVoice(a)

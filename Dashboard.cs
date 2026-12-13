@@ -66,6 +66,7 @@ sealed partial class Desktop
 
     string Vault=>File.ReadAllText(Path.Combine(home,"notebook.txt")).Trim();
     readonly object vaultGate=new();
+    static bool IsNote(string file)=>Path.GetExtension(file).ToLowerInvariant() is ".md" or ".canvas";
     object Notebook(JsonElement data)
     {
         lock(vaultGate){
@@ -73,11 +74,11 @@ sealed partial class Desktop
             if(!Directory.Exists(root))throw new DirectoryNotFoundException("Connect the notebook drive.");
             if(!data.TryGetProperty("file",out var file)){
                 var opts=new EnumerationOptions{RecurseSubdirectories=true,AttributesToSkip=FileAttributes.ReparsePoint|FileAttributes.Hidden,IgnoreInaccessible=true};
-                return new{title=Path.GetFileName(root),files=Directory.EnumerateFiles(root,"*.md",opts)
+                return new{title=Path.GetFileName(root),files=Directory.EnumerateFiles(root,"*",opts).Where(p=>IsNote(p))
                     .Select(p=>Path.GetRelativePath(root,p)).Where(p=>!p.StartsWith('.') && !p.Contains(@"\.")).Order().ToArray()};
             }
             var relative=file.GetString()??"";
-            if(relative.Contains(':')||Path.IsPathRooted(relative)||!relative.EndsWith(".md",StringComparison.OrdinalIgnoreCase))throw new IOException("Invalid note.");
+            if(relative.Contains(':')||Path.IsPathRooted(relative)||!IsNote(relative))throw new IOException("Invalid note.");
             string path=root;
             foreach(string part in relative.Split('/','\\')){
                 if(string.IsNullOrWhiteSpace(part)||part.StartsWith('.')||part.EndsWith('.')||part.Trim()!=part)throw new IOException("Invalid note path.");
@@ -94,9 +95,14 @@ sealed partial class Desktop
             if(data.TryGetProperty("text",out var update)){
                 if(hash!=data.GetProperty("hash").GetString())throw new IOException("Changed on disk. Copy your edits and reopen the note.");
                 var next=update.GetString()!.ReplaceLineEndings(text.Contains("\r\n")?"\r\n":"\n");
+                if(utf.GetByteCount(next)>4*1024*1024-3)throw new IOException("Note exceeds 4 MB.");
+                if(path.EndsWith(".canvas",StringComparison.OrdinalIgnoreCase)){
+                    using var canvas=JsonDocument.Parse(next);
+                    if(canvas.RootElement.ValueKind!=JsonValueKind.Object)throw new IOException("Invalid canvas.");
+                }
                 string tmp=path+"."+Guid.NewGuid()+".tmp";
                 var backup=Directory.CreateDirectory(Path.Combine(home,"Notebook backups"));
-                File.WriteAllBytes(Path.Combine(backup.FullName,hash+".md"),bytes);
+                File.WriteAllBytes(Path.Combine(backup.FullName,hash+Path.GetExtension(path)),bytes);
                 try {
                     File.WriteAllText(tmp,next,new UTF8Encoding(bom,true));
                     if(Hash(File.ReadAllBytes(path))!=hash)throw new IOException("External edits detected. Save cancelled.");

@@ -1,59 +1,8 @@
-import { useEffect, useState, useRef } from 'react'
+import { pref, state } from './store'
+import { useMemo, useEffect, useState, useRef } from 'react'
 import { host, type Row } from './client'
-import { Rich } from './workspace'
+import { Tree, Editor, CanvasView, Reading, resolveNote } from './notes'
 import { AlarmClock, X, FolderOpen, Save } from 'lucide-react'
-
-export function Dashboard() {
-  const [time, tick] = useState(new Date()),
-    [info, set] = useState<Row>({})
-  useEffect(() => {
-    let active = true,
-      count = 0,
-      id: number
-    const timer = setInterval(() => tick(new Date()), 1000)
-    async function sample() {
-      try {
-        const value = await host('metrics', count++ % 30 === 0)
-        if (active && value) set((old) => ({ ...value, drives: value.drives ?? old.drives }))
-      } catch {
-        if (active) set({})
-      }
-      if (active) id = window.setTimeout(sample, 2000)
-    }
-    void sample()
-    return () => {
-      active = false
-      clearTimeout(id)
-      clearInterval(timer)
-    }
-  }, [])
-  function meter(label: string, n: number, caption?: string) {
-    return (
-      <section key={label}>
-        <div>
-          {label}
-          <span>{caption ?? (n == null ? '—' : n + '%')}</span>
-        </div>
-        <meter min={0} max={100} value={n ?? 0} />
-      </section>
-    )
-  }
-  return (
-    <div className="monitors">
-      <div>
-        <strong>{time.toLocaleTimeString([], { hour12: false })}</strong>
-        {time.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
-        {['cpu', 'gpu', 'ram'].map((k) => meter(k.toUpperCase(), info[k]))}
-      </div>
-      <div>
-        <b>STORAGE</b>
-        {info.drives?.map((d: Row) =>
-          meter(d.name, 100 * (1 - d.free / d.total), Math.round(d.free / 1073741824) + ' GB free'),
-        )}
-      </div>
-    </div>
-  )
-}
 
 export function Reminders() {
   const ref = useRef<HTMLDialogElement>(null)
@@ -173,10 +122,49 @@ export function Notebook() {
     [draft, type] = useState(''),
     [query, search] = useState(''),
     [preview, toggle] = useState(false),
+    [source, raw] = useState(false),
+    [anchor, scroll] = useState(''),
     [note, set] = useState<Row>({ text: '' }),
     [busy, lock] = useState(false),
     [message, warn] = useState('')
+  const files: string[] = useMemo(
+    () =>
+      (index.files || [])
+        .map((p: string) => p.replaceAll('\\', '/'))
+        .sort((a: string, b: string) => a.localeCompare(b, undefined, { numeric: true })),
+    [index.files],
+  )
+  const canvas = /\.canvas$/i.test(file)
+  function jump(link: string) {
+    if (/^https?:\/\//i.test(link)) {
+      void run(async () => {
+        await host('openLink', link)
+      })
+      return
+    }
+    let path = link
+    try {
+      path = decodeURIComponent(link)
+    } catch {}
+    const target = resolveNote(files, file, path)
+    if (!target) {
+      warn('Could not resolve link · ' + path)
+      return
+    }
+    const fragment = path.split('#')[1] || ''
+    if (target === file) {
+      scroll(fragment)
+      toggle(false)
+      raw(false)
+      return
+    }
+    open(target, fragment)
+  }
   const dirty = draft !== note.text
+  function changeDraft(next: string) {
+    type(next)
+    warn('')
+  }
   async function run(action: () => Promise<void>) {
     if (busy) return
     lock(true)
@@ -195,11 +183,14 @@ export function Notebook() {
   useEffect(() => {
     void load()
   }, [])
-  function open(path: string) {
+  function open(path: string, fragment = '') {
+    if (file === path) return
     if (dirty && !window.confirm('Discard unsaved changes?')) return
     void run(async () => {
       const result = await host('notebook', { file: path })
       select(path)
+      scroll(fragment)
+      raw(false)
       type(result.text)
       set(result)
       toggle(false)
@@ -212,17 +203,19 @@ export function Notebook() {
       warn('Saved')
     })
   }
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (state.notebook && !state.settings && e.ctrlKey && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        if (dirty && !busy && !e.repeat) save()
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  })
   return (
-    <div
-      className="notebook"
-      onKeyDown={(e) => {
-        if (e.ctrlKey && e.key.toLowerCase() === 's') {
-          e.preventDefault()
-          if (dirty && !busy) save()
-        }
-      }}
-    >
-      <nav>
+    <div className="notebook">
+      <nav style={pref.notebookSide ? undefined : { display: 'none' }}>
         <button
           disabled={dirty || busy}
           onClick={() =>
@@ -245,19 +238,12 @@ export function Notebook() {
           value={query}
           onChange={(e) => search(e.target.value)}
         />
-        {index.files
-          ?.filter((f: string) => f.toLowerCase().includes(query.toLowerCase()))
-          .map((f: string) => (
-            <button
-              disabled={busy}
-              key={f}
-              title={f}
-              aria-pressed={file === f}
-              onClick={() => open(f)}
-            >
-              {f}
-            </button>
-          ))}
+        <Tree
+          key={query}
+          files={files.filter((f) => f.toLowerCase().includes(query.toLowerCase()))}
+          file={file}
+          open={open}
+        />
       </nav>
       <main>
         <header>
@@ -266,28 +252,42 @@ export function Notebook() {
             {dirty ? ' • Unsaved' : ''}
           </span>
           <div className="spacer" />
-          <button disabled={!file} onClick={() => toggle(!preview)}>
-            {preview ? 'Edit' : 'Preview'}
+          <button
+            disabled={!file}
+            onClick={() => {
+              raw(!source)
+              toggle(false)
+            }}
+          >
+            {source ? 'Live' : 'Source'}
           </button>
+          {!canvas && !source && (
+            <button disabled={!file} onClick={() => toggle(!preview)}>
+              {preview ? 'Edit' : 'Preview'}
+            </button>
+          )}
           <button disabled={!dirty || busy} onClick={save}>
             <Save /> Save
           </button>
         </header>
         {message && <p>{message}</p>}
         {!file ? (
-          <p>Choose a Markdown note from your vault.</p>
-        ) : preview ? (
-          <article>
-            <Rich text={draft} />
-          </article>
-        ) : (
+          <p>Choose a note or canvas from your vault.</p>
+        ) : source ? (
           <textarea
-            aria-label="Edit note"
+            aria-label="Source text"
             disabled={busy}
             value={draft}
-            onChange={(e) => type(e.target.value)}
-            placeholder="Start writing…"
+            onChange={(e) => changeDraft(e.target.value)}
           />
+        ) : canvas ? (
+          <CanvasView key={file} text={draft} change={changeDraft} jump={jump} />
+        ) : preview ? (
+          <article>
+            <Reading text={draft} jump={jump} />
+          </article>
+        ) : (
+          <Editor key={file} text={draft} change={changeDraft} jump={jump} anchor={anchor} />
         )}
       </main>
     </div>

@@ -52,7 +52,14 @@ export function usageWindows(limits: Row | null) {
       {
         label,
         left: Math.max(0, Math.min(100, 100 - w.usedPercent)),
-        reset: w.resetsAt ? new Date(w.resetsAt * 1000).toLocaleString() : '',
+        reset: w.resetsAt
+          ? new Date(w.resetsAt * 1000).toLocaleString([], {
+              ...(m >= 1440 ? { weekday: 'short' as const } : {}),
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+            })
+          : '',
       },
     ]
   })

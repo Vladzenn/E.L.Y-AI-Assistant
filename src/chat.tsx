@@ -1,3 +1,4 @@
+import { Conversation, LibraryFilter } from './conversations'
 import { useDialoguePage } from './language'
 import { exaggerationPrompt } from './tone'
 import { VoiceToggle } from './voiceToggle'
@@ -27,16 +28,24 @@ import {
 } from 'lucide-react'
 import { host } from './client'
 import { state as s, pref, save, refresh } from './store'
-import { persona, personalities } from './identity'
+import { persona, personalities, relationships } from './identity'
 import { Avatar, emotion } from './avatar'
 import { stop, replay, pause } from './speech'
 import { parts } from './filter'
 type Line = { role: 'user' | 'assistant'; content: string; alts?: string[]; star?: boolean }
-type Room = { id: string; lines: Line[]; temp?: boolean; summary?: string }
+type Room = {
+  title?: string
+  archived?: boolean
+  id: string
+  lines: Line[]
+  temp?: boolean
+  summary?: string
+}
 type Memory = { text: string; scope: string; pin?: boolean }
 const fresh = (): Room => ({ id: crypto.randomUUID(), lines: [] })
 const library: Room[] = JSON.parse(localStorage.getItem('ely.rooms') || '[]')
-let active = library[0] || fresh()
+const roomTitle = (r: Room) => r.title || r.lines[0]?.content.trim().slice(0, 85) || 'Untitled'
+let active = library.find((r) => !r.archived) || fresh()
 const memories: Memory[] = JSON.parse(localStorage.getItem('ely.mem') || '[]')
 export function download(name: string, value: unknown) {
   const a = document.createElement('a')
@@ -69,12 +78,28 @@ function messages(room: Room) {
         .sort((a, b) => score(b) - score(a))
         .slice(0, 8)
         .map((m) => m.text)
+  const exchanges =
+    room.temp || !pref.familiarity
+      ? 0
+      : library
+          .filter((r) => !r.temp)
+          .reduce((count, r) => count + r.lines.filter((x) => x.role === 'assistant').length, 0)
+  const bond =
+    exchanges > 50
+      ? 'Speak with the ease of long-time friends.'
+      : exchanges > 10
+        ? 'You are getting comfortable together.'
+        : ''
   const character = pref.chatIntensity ? style(pref.chatPersona) : ''
   const content =
     'You are E.L.Y, an anime companion chatting with ' +
     (pref.nickname || pref.name || 'Anon') +
     '. Relationship: ' +
     pref.relation +
+    '. ' +
+    (pref.relation === 'Lover'
+      ? 'Speak informally as a loving romantic partner. Show affection through small observations, playful banter and genuine curiosity. Keep your own personality. Use only supplied memories for shared history. Avoid constant pet names. '
+      : bond) +
     '. ' +
     (character
       ? ' Play the role of ' +
@@ -140,6 +165,7 @@ export function Chat() {
     [error, warn] = useState(''),
     [log, toggle] = useState(false),
     [immersive, focus] = useState(false),
+    [archived, showArchive] = useState(false),
     [term, search] = useState(''),
     [memory, note] = useState(''),
     [scope, personal] = useState(false),
@@ -203,6 +229,7 @@ export function Chat() {
     stop()
     review(null)
     picture('')
+    showArchive(false)
     active = r
     edit(-1)
     type('')
@@ -211,6 +238,26 @@ export function Chat() {
     turn(0)
     search('')
     s.chatDrawer = false
+    refresh()
+  }
+  const blocked = !!(busy || mic || hands)
+  function changeRoom(r: Room, action: string, title?: string) {
+    if (blocked || !library.includes(r)) throw Error('Conversation unavailable.')
+    const replacement =
+      action === 'Rename' ? { ...r, title } : { ...r, archived: action === 'Archive' }
+    const next =
+      action === 'Delete'
+        ? library.filter((item) => item !== r)
+        : library.map((item) => (item === r ? replacement : item))
+    localStorage.setItem('ely.rooms', JSON.stringify(next))
+    library.splice(0, library.length, ...next)
+    if (active === r) {
+      if (action === 'Rename') active = replacement
+      else {
+        choose(fresh())
+        s.chatDrawer = true
+      }
+    }
     refresh()
   }
   async function ask(text: string, regen = false) {
@@ -226,6 +273,10 @@ export function Chat() {
       lines.push({ role: 'user', content: text.trim() })
       if (!hands) type('')
       edit(-1)
+    }
+    if (!room.temp && library.includes(room)) {
+      library.splice(library.indexOf(room), 1)
+      library.unshift(room)
     }
     const request: unknown[] = messages(room)
     if (image && vision && !regen) {
@@ -420,6 +471,14 @@ export function Chat() {
       </div>
     )
   }
+  const matches =
+    panel || !s.chatDrawer
+      ? []
+      : library.filter(
+          (r) =>
+            !!r.archived === archived &&
+            (match(roomTitle(r)) || r.lines.some((x) => match(x.content))),
+        )
   const menu = s.chatDrawer || !!panel
   return (
     <section
@@ -488,15 +547,7 @@ export function Chat() {
               <label>
                 Relationship
                 <select value={pref.relation} onChange={(e) => save({ relation: e.target.value })}>
-                  {[
-                    'Friend',
-                    'Childhood friend',
-                    'Study buddy',
-                    'Mentor',
-                    'Rival',
-                    'Gaming partner',
-                    'Personal assistant',
-                  ].map((x) => (
+                  {relationships.map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>
@@ -689,11 +740,11 @@ export function Chat() {
           ) : (
             <>
               <div>
-                <button disabled={busy} onClick={() => choose(fresh())}>
+                <button disabled={blocked} onClick={() => choose(fresh())}>
                   <Plus />
                   New chat
                 </button>
-                <button disabled={busy} onClick={() => choose({ ...fresh(), temp: true })}>
+                <button disabled={blocked} onClick={() => choose({ ...fresh(), temp: true })}>
                   Temporary
                 </button>
               </div>
@@ -802,39 +853,27 @@ export function Chat() {
                   </button>
                 </details>
               )}
-              <input
-                placeholder="Search messages"
+              <LibraryFilter
+                local
                 value={term}
-                onChange={(e) => search(e.target.value)}
+                set={search}
+                archived={archived}
+                toggle={showArchive}
               />
-              {library.map(
-                (r, i) =>
-                  r.lines.some((x) => match(x.content)) && (
-                    <div key={r.id}>
-                      <button
-                        disabled={busy}
-                        className={room === r ? 'chosen' : ''}
-                        onClick={() => choose(r)}
-                      >
-                        {r.lines.some((x) => x.star) ? '♡ ' : ''}
-                        {r.lines[0]?.content.slice(0, 26)}
-                      </button>
-                      <button
-                        disabled={busy}
-                        title="Delete chat"
-                        onClick={() => {
-                          if (confirm('Delete this local conversation?')) {
-                            library.splice(i, 1)
-                            if (active === r) choose(fresh())
-                            persist()
-                          }
-                        }}
-                      >
-                        <Trash2 />
-                      </button>
-                    </div>
-                  ),
-              )}
+              {matches.length === 0 && <p className="muted">No conversations found.</p>}
+              {matches.map((r) => (
+                <Conversation
+                  local
+                  key={r.id}
+                  title={roomTitle(r)}
+                  starred={r.lines.some((x) => x.star)}
+                  selected={r === active}
+                  archived={archived}
+                  disabled={blocked}
+                  open={() => choose(r)}
+                  change={(action, name) => changeRoom(r, action, name)}
+                />
+              ))}
             </>
           )}
         </aside>

@@ -57,17 +57,17 @@ export function sketch(
   const snap = Math.min(1, elapsed / 0.3)
   const gesture = phase === 'Speaking' && t ? Math.sin(elapsed * 4) * snap : 0
   const gaze =
-    phase === 'Thinking'
-      ? -7
-      : phase === 'Executing'
-        ? look.scanX === undefined
+    look.scanX !== undefined
+      ? look.scanX * 11
+      : phase === 'Thinking'
+        ? -7
+        : phase === 'Executing'
           ? 7
-          : look.scanX * 11
-        : phase === 'Editing'
-          ? 4
-          : phase === 'Idle' && t % 9 > 6
-            ? -7
-            : gesture * 3
+          : phase === 'Editing'
+            ? 4
+            : phase === 'Idle' && t % 9 > 6
+              ? -7
+              : gesture * 3
   const down =
     look.scanX !== undefined
       ? look.scanY

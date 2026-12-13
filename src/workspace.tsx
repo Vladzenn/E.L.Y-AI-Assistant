@@ -1,11 +1,13 @@
+import { readArtwork } from './artwork'
 import { Microphone, VoiceStatus } from './dictation'
 import { useEffect, useRef, useState } from 'react'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import gfm from 'remark-gfm'
 import {
-  ArrowUp,
+  Send,
   ArrowDown,
+  ScanLine,
   Paperclip,
   Square,
   Terminal,
@@ -128,17 +130,6 @@ function Diff({ text }: { text: string }) {
 }
 const json = (x: any) => JSON.stringify(x, null, 2)
 
-function imageUrl(data: string) {
-  const bytes = data.replace(/^data:image\/(?:png|jpeg|webp);base64,/i, '')
-  const format = bytes.startsWith('iVBORw0KGgo')
-    ? 'png'
-    : bytes.startsWith('/9j/')
-      ? 'jpeg'
-      : bytes.startsWith('UklGR')
-        ? 'webp'
-        : ''
-  return format ? 'data:image/' + format + ';base64,' + bytes : ''
-}
 function GeneratedImage({ i }: { i: Row }) {
   const viewer = useRef<HTMLDialogElement>(null)
   const [src, setSrc] = useState('')
@@ -149,20 +140,16 @@ function GeneratedImage({ i }: { i: Row }) {
     setError(false)
     setSrc('')
     if (!i.completed) return
-    const inline = typeof i.result === 'string' && imageUrl(i.result)
-    if (inline) setSrc(inline)
-    else if (path)
-      rpc('fs/readFile', { path })
-        .then(({ dataBase64 }) => {
-          if (!active) return
-          const url = imageUrl(dataBase64)
+    readArtwork(i)
+      .then((url) => {
+        if (active) {
           if (url) setSrc(url)
           else setError(true)
-        })
-        .catch(() => {
-          if (active) setError(true)
-        })
-    else setError(true)
+        }
+      })
+      .catch(() => {
+        if (active) setError(true)
+      })
     return () => {
       active = false
     }
@@ -576,6 +563,7 @@ function Composer() {
       )}
       <textarea
         id="draft"
+        rows={1}
         ref={area}
         placeholder={s.busy ? 'Steer this task...' : 'Ask E.L.Y anything...'}
         aria-label="Message"
@@ -648,6 +636,9 @@ function Composer() {
         >
           <Paperclip />
         </button>
+        <button title="Snip screen, then paste to attach" onClick={() => run(host('screenSnip'))}>
+          <ScanLine />
+        </button>
         {m && (
           <>
             <Picker
@@ -698,7 +689,7 @@ function Composer() {
           disabled={!canSend() || (!s.draft.trim() && !s.files.length)}
           onClick={() => run(send())}
         >
-          <ArrowUp />
+          <Send />
         </button>
       </footer>
     </section>

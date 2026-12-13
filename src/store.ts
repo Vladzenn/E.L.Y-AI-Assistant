@@ -1,4 +1,4 @@
-import { cue, chime } from './sounds'
+import { cue, chime, stopEffects } from './sounds'
 import { portraitDefaults } from './renderStyles'
 import { quotaError, resetTime } from './usage'
 import { instructions } from './identity'
@@ -17,7 +17,38 @@ export const defaults = {
   layout: 'Auto',
   transcript: true,
   voicevox: 3,
-  hud: 'Off',
+  hud: 'Orbit',
+  hudGrid: 2,
+  hudWide: null as import('./instruments').Widget[] | null,
+  hudTall: null as import('./instruments').Widget[] | null,
+  flareHud: true,
+  imageHud: true,
+  artSeconds: 7,
+  visualizer: true,
+  waveformWidget: true,
+  vfx: 80,
+  hudHidden: false,
+  miniHud: true,
+  resources: true,
+  clockHud: true,
+  cpuHud: true,
+  gpuHud: true,
+  ramHud: true,
+  storageHud: true,
+  hudAngle: 32,
+  hudDepth: 76,
+  portraitDepth: 80,
+  portraitScale: 100,
+  waterfall: 'Task',
+  fallOpacity: 44,
+  fallSpeed: 100,
+  fallDensity: 3,
+  pointerLook: false,
+  performanceMode: 'Balanced',
+  modelRevision: 0,
+  pronunciation: '',
+  notebookSide: true,
+  familiarity: false,
   hudOpacity: 35,
   hudPanels: 'Mixed',
   hudPanelOpacity: 88,
@@ -82,8 +113,10 @@ export const defaults = {
   volume: 80,
   voiceFilter: 'Off',
   filterStrength: 65,
-  effects: 'Off',
-  effectVolume: 18,
+  effects: 'Arcade',
+  effectsVersion: 2,
+  uiVolume: 32,
+  effectVolume: 52,
   notifyTasks: true,
   pitch: 0,
   rate: 0,
@@ -107,10 +140,31 @@ export const defaults = {
 }
 export type Settings = typeof defaults
 const saved = JSON.parse(localStorage.getItem('preferences') || '{}')
+if (!saved.waveformWidget) {
+  for (const slot of ['hudWide', 'hudTall'])
+    if (Array.isArray(saved[slot]))
+      saved[slot].push({
+        id: 'Visualizer',
+        kind: 'Visualizer',
+        x: 50,
+        y: 92,
+        w: 41,
+        h: 8,
+        angle: 0,
+        roll: 0,
+      })
+}
 if (!saved.wardrobeVersion && saved.trim === 'Sakura') saved.trim = 'Monochrome'
 export const pref: Settings = {
   ...defaults,
   ...saved,
+  ...(saved.effectsVersion === 2
+    ? {}
+    : {
+        effects: 'Arcade',
+        effectVolume: saved.effectVolume === 0 ? 0 : Math.max(52, saved.effectVolume || 0),
+        effectsVersion: 2,
+      }),
   chatRead: saved.chatReadVersion === 2 ? (saved.chatRead ?? true) : true,
   linkPersona: saved.linkPersona ?? (!saved.chatPersona || saved.chatPersona === saved.personality),
   personality: saved.personality ?? (saved.professor === false ? 'Neutral' : 'Professor'),
@@ -123,6 +177,9 @@ if (!localStorage.getItem('ely.navigation.v2')) {
 const rows = () => [] as Row[]
 export const state = {
   notebook: false,
+  mini: false,
+  editHud: false,
+  wake: false,
   chatMode: false,
   chatDrawer: false,
   localBusy: false,
@@ -135,6 +192,7 @@ export const state = {
   models: rows(),
   threads: rows(),
   listError: '',
+  conversationRevision: 0,
   listing: false,
   opening: null as Row | null,
   nativeProjects: rows(),
@@ -204,6 +262,7 @@ export function useStore() {
 }
 export function save(p: Partial<Settings>) {
   Object.assign(pref, p)
+  if (p.mute) stopEffects()
   if (pref.linkPersona) {
     if (p.chatPersona && !p.personality) pref.personality = p.chatPersona
     else pref.chatPersona = pref.personality
@@ -428,7 +487,7 @@ export async function loadProjects() {
   refresh()
 }
 const fetching = new Map<string, Promise<Row>>()
-function fetchThreads(filter: Row = {}, cursor?: string) {
+export function fetchThreads(filter: Row = {}, cursor?: string) {
   const key = JSON.stringify([filter, cursor])
   const pending = fetching.get(key)
   if (pending) return pending
@@ -448,6 +507,7 @@ function fetchThreads(filter: Row = {}, cursor?: string) {
 let recentKey = ''
 const previews = new Map<string, Row[]>()
 async function restoreRecents(account: Row) {
+  state.conversationRevision++
   sequence++
   fetching.clear()
   previews.clear()
@@ -780,14 +840,56 @@ export async function toggleReview() {
 export async function interrupt() {
   await rpc('turn/interrupt', { threadId: state.thread, turnId: state.turn })
 }
-export async function manage(id: string, name?: string) {
-  if (locked()) return
-  await rpc(name ? 'thread/name/set' : 'thread/archive', { threadId: id, name })
-  if (state.thread === id) {
-    if (name) state.title = name
-    else reset()
+export async function manage(
+  id: string,
+  action: 'Rename' | 'Archive' | 'Restore' | 'Delete',
+  name?: string,
+) {
+  if (locked() || state.pasting || !state.online) throw Error('Wait until Work is ready.')
+  const methods = {
+    Rename: 'thread/name/set',
+    Archive: 'thread/archive',
+    Restore: 'thread/unarchive',
+    Delete: 'thread/delete',
   }
-  await list()
+  state.loading = true
+  refresh()
+  try {
+    await rpc(methods[action], { threadId: id, ...(action === 'Rename' ? { name } : {}) })
+    if (state.thread === id) {
+      if (action === 'Rename') state.title = name!
+      else if (action !== 'Restore') {
+        const { draft, files } = state
+        reset()
+        Object.assign(state, { draft, files })
+      }
+    }
+    if (action === 'Rename')
+      state.threads = state.threads.map((t) => (t.id === id ? { ...t, name } : t))
+    else if (action !== 'Restore') state.threads = state.threads.filter((t) => t.id !== id)
+    previews.delete(id)
+    try {
+      if (recentKey) localStorage.removeItem(recentKey)
+      if (action === 'Delete') {
+        const prefix = 'ely.line.' + JSON.stringify([id]).slice(0, -1) + ','
+        const index: string[] = JSON.parse(localStorage.getItem('ely.cacheIndex') || '[]')
+        for (const key of index) if (key.startsWith(prefix)) localStorage.removeItem(key)
+        localStorage.setItem(
+          'ely.cacheIndex',
+          JSON.stringify(index.filter((k) => !k.startsWith(prefix))),
+        )
+      }
+    } catch {}
+    sequence++
+    state.listing = false
+    state.groups = new Map()
+    fetching.clear()
+    state.conversationRevision++
+    void list()
+  } finally {
+    state.loading = false
+    refresh()
+  }
 }
 export async function older() {
   if (!state.older || locked()) return
@@ -838,6 +940,15 @@ function record(item: Row, turn: string, completed = false, old = false) {
     if (!old) window.dispatchEvent(new CustomEvent('dialogue', { detail: entry }))
   }
   if (old) return
+  if (
+    completed &&
+    !prev?.completed &&
+    item.type === 'imageGeneration' &&
+    item.status !== 'failed'
+  ) {
+    window.dispatchEvent(new CustomEvent('elyArtwork', { detail: row }))
+    sound('Image')
+  }
   if (state.busy) {
     const next = activity(state.items.slice(-64))
     if (state.phase !== next) sound(next)
@@ -846,8 +957,12 @@ function record(item: Row, turn: string, completed = false, old = false) {
   refresh()
 }
 function sound(phase: string) {
-  if (cue(pref.effects, phase, pref.effectVolume, state.speaking || !!state.talkStage))
-    void chime(phase, pref.effectVolume)
+  if (pref.mute) return
+  const rich = pref.effects === 'Arcade'
+  const volume = phase === 'Open' || phase === 'Select' ? pref.uiVolume : pref.effectVolume
+  const duck = state.speaking && !state.paused
+  if (cue(pref.effects, phase, volume, !!state.talkStage || (!rich && duck)))
+    void chime(phase, duck ? volume * 0.42 : volume)
 }
 function notifyTask(message: string) {
   if (
@@ -965,6 +1080,7 @@ export function events(x: Row) {
     }
     if (state.talkStage) window.dispatchEvent(new Event('cancelVoice'))
     state.requests.push(x)
+    sound('Approval')
     notifyTask('Codex needs your input.')
     record(
       { type: 'question', id: 'question:' + x.id, text: requestText(method, p), details: p },
@@ -1043,8 +1159,11 @@ export function events(x: Row) {
       break
     case 'turn/completed':
       if (state.turn && state.turn !== p.turn.id) break
-      if (p.turn.status === 'failed') notifyTask('A task failed.')
-      else if (p.turn.status === 'completed' && !notifyTask('A task finished.')) sound('Completed')
+      if (p.turn.status === 'failed') {
+        sound('Error')
+        notifyTask('A task failed.')
+      } else if (p.turn.status === 'completed' && !notifyTask('A task finished.'))
+        sound('Completed')
       state.busy = false
       state.turn = ''
       state.phase =
@@ -1082,6 +1201,20 @@ export function events(x: Row) {
   refresh()
 }
 export function start() {
+  window.addEventListener('effectsFailed', () => {
+    state.voiceNotice = 'Audio effects unavailable. Check the active output device.'
+    refresh()
+  })
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (pref.effects !== 'Arcade') return
+      const button = (e.target as Element)?.closest('button')
+      if (button && !button.closest('.effectSamples, .voiceToggle') && !button.disabled)
+        sound(button.closest('.top,.quickHud,.settings nav') ? 'Open' : 'Select')
+    },
+    true,
+  )
   listen(events)
   run(connect())
 }

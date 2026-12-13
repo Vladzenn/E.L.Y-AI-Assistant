@@ -8,6 +8,9 @@ export function japaneseAudio() {
 }
 const kana = /[ぁ-んァ-ヶ一-龯]/
 const readings: Record<string, string> = {
+  GITHUB: 'ギットハブ',
+  CODEX: 'コーデックス',
+  WINDOWS: 'ウィンドウズ',
   HUD: 'エイチユーディー',
   TTS: 'ティーティーエス',
   'E.L.Y': 'エリー',
@@ -21,6 +24,7 @@ const readings: Record<string, string> = {
   CPU: 'シーピーユー',
   GPU: 'ジーピーユー',
 }
+
 const pending = new WeakMap<object, Map<string, Promise<string>>>()
 export function localized(owner: object, text: string, jp: boolean) {
   const source = text.trim()
@@ -34,7 +38,9 @@ export function localized(owner: object, text: string, jp: boolean) {
     cache = new Map()
     pending.set(owner, cache)
   }
-  const key = String(jp) + source
+  const key = pref.modelRevision + ':' + String(jp) + source
+  // Reuse only within the same message. Temporary conversations stay isolated.
+
   const found = cache.get(key)
   if (found) return found
   const job = host(jp ? 'translateVoice' : 'translateEnglish', source)

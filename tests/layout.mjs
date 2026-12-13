@@ -125,8 +125,16 @@ try {
                   ? [data]
                   : []
                 : data.file
-                  ? { text: 'Example', hash: 'hash' }
-                  : { title: 'Vault', files: ['Example.md'] }
+                  ? {
+                      text:
+                        data.file === 'Board.canvas'
+                          ? '{"nodes":[],"edges":[]}'
+                          : data.file === 'Example.md'
+                            ? '### Example\n[[Next]]'
+                            : 'Next note',
+                      hash: 'hash',
+                    }
+                  : { title: 'Vault', files: ['Example.md', 'Folder/Next.md', 'Board.canvas'] }
             setTimeout(() => incoming({ id: host, result }), 1)
             return
           }
@@ -202,6 +210,26 @@ try {
             setTimeout(() => incoming({ id: r.id, error: { message: 'thread/list timed out' } }), 5)
             return
           }
+          if (r?.method === 'thread/list' && (r.params.searchTerm || r.params.archived)) {
+            const item = window.sample
+            const data =
+              item &&
+              !!item.archived === !!r.params.archived &&
+              item.name.includes(r.params.searchTerm || '')
+                ? [item]
+                : []
+            setTimeout(() => incoming({ id: r.id, result: { data } }), 5)
+            return
+          }
+          if (r?.params?.threadId === 'sample') {
+            if (r.method === 'thread/name/set') window.sample.name = r.params.name
+            else if (r.method === 'thread/delete') window.sample = null
+            else if (['thread/archive', 'thread/unarchive'].includes(r.method))
+              window.sample.archived = r.method === 'thread/archive'
+            else throw Error(r.method)
+            setTimeout(() => incoming({ id: r.id, result: {} }), 5)
+            return
+          }
           if (r?.method === 'thread/resume') {
             setTimeout(
               () =>
@@ -267,7 +295,7 @@ try {
       ]
     })
     assert.ok(
-      await page.locator('.face canvas').evaluate((canvas) => {
+      await page.locator('.face > canvas').evaluate((canvas) => {
         const pixels = canvas
           .getContext('2d')
           .getImageData(canvas.width / 2 - 5, canvas.height / 2 - 5, 10, 10).data
@@ -308,6 +336,33 @@ try {
   await page.getByText('Usage limits', { exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await page.locator('.children').getByText('Render the timeline').waitFor()
+  async function exerciseLibrary(label) {
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const action = (name) => button('Actions for ' + name).click()
+    await action(label)
+    await button('Rename').click()
+    await page.getByLabel('Conversation title', { exact: true }).fill('Sample renamed')
+    await button('Save').click()
+    await action('Sample renamed')
+    await button('Archive').click()
+    await button('Archived').click()
+    await action('Sample renamed')
+    await button('Restore').click()
+    await button('Active').click()
+    await action('Sample renamed')
+    await button('Delete').click()
+    await page.locator('.conversationActions').getByText('Cancel').click()
+    await action('Sample renamed')
+    await button('Delete').click()
+    await button('Delete permanently').click()
+    await button('Actions for Sample renamed').waitFor({ state: 'detached' })
+  }
+  await page.evaluate(() => (window.sample = { id: 'sample', name: 'Sample work' }))
+  const search = page.getByLabel('Search conversations', { exact: true })
+  await search.fill('Sample')
+  await exerciseLibrary('Sample work')
+  assert.equal(await page.evaluate(() => window.sample), null)
+  await search.fill('')
   await page.getByTitle('Collapse Workspace').click()
   await page.getByTitle('Expand Workspace').click()
   await page.locator('.children').getByText('Review a component').click()
@@ -433,7 +488,7 @@ try {
   const mic = page.getByRole('button', { name: 'Start voice typing' })
   const hotkey = page.getByLabel('Shortcut key')
   const sounds = page.getByLabel('Task sounds', { exact: true })
-  assert.equal(await sounds.inputValue(), 'Off')
+  assert.equal(await sounds.inputValue(), 'Arcade')
   await sounds.selectOption('All')
   await page.evaluate(() => {
     window.pings = 0
@@ -445,6 +500,22 @@ try {
   })
   await page.getByRole('button', { name: 'Completed', exact: true }).click()
   await page.waitForFunction(() => window.pings === 2)
+  const muteEffects = page.getByLabel('Mute speech and sound effects')
+  const sample = page.getByRole('button', { name: 'Completed', exact: true })
+  await muteEffects.click()
+  await page.locator('.effectSamples button:disabled').first().waitFor()
+  assert.ok(await sample.isDisabled())
+  await sounds.selectOption('Arcade')
+  await page
+    .locator('.settings button:enabled')
+    .first()
+    .evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: false })))
+  assert.equal(await page.evaluate(() => window.pings), 2)
+  await muteEffects.click()
+  await page.locator('.effectSamples button:enabled').first().waitFor()
+  assert.equal(await sounds.inputValue(), 'Arcade')
+  await sample.click()
+  await page.waitForFunction(() => window.pings === 4)
   await sounds.selectOption('Off')
   const engine = page.getByLabel('Engine', { exact: true })
   await engine.selectOption('Kokoro')
@@ -509,6 +580,7 @@ try {
   )
   await page.screenshot({ path: '.test/voice-settings.png' })
   await page.getByLabel('Voice input mode').selectOption('edit')
+  await page.getByRole('button', { name: 'Personality', exact: true }).click()
   await page.getByLabel('Personality', { exact: true }).selectOption('Analyst')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Customize character' }).click()
@@ -516,15 +588,18 @@ try {
   assert.equal(await page.getByLabel('Trim', { exact: true }).inputValue(), 'Monochrome')
   assert.equal(await page.getByLabel('Hair', { exact: true }).locator('option').count(), 12)
   assert.equal(await page.getByLabel('Clothing', { exact: true }).locator('option').count(), 23)
+  await page.getByRole('button', { name: 'Personality', exact: true }).click()
   await page.getByText(/A cool, deadpan anime detective/).waitFor({ state: 'attached' })
   const studio = page.getByRole('dialog')
   assert.equal(await studio.getByText('Adjust nose').count(), 0)
   await studio.getByRole('button', { name: 'HUD', exact: true }).click()
   await studio.getByLabel('Floating HUD').selectOption('Orbit')
   await page.locator('.companion .orbitHud').waitFor({ state: 'attached' })
+  await studio.locator('.monitors .Storage').waitFor()
+  await studio.getByLabel('System panels').click()
   await studio.locator('.flairs .east').waitFor()
-  await studio.locator('.face[data-look="west"]').waitFor()
-  await studio.locator('.face[data-look="east"]').waitFor()
+  await studio.locator('.face[data-look="west"]').waitFor({ timeout: 10000 })
+  await studio.locator('.face[data-look="east"]').waitFor({ timeout: 10000 })
   assert.ok(
     await studio.locator('.face').evaluate((el) => {
       const box = el.getBoundingClientRect(),
@@ -536,16 +611,19 @@ try {
       )
     }),
   )
+  await studio.getByLabel('System panels').click()
   await studio.locator('.avatarPreview').screenshot({ path: '.test/hud.png' })
   await studio.getByRole('button', { name: 'Appearance', exact: true }).click()
   const nameField = studio.getByLabel('Display name')
   assert.equal(await nameField.inputValue(), 'Anon')
   await nameField.fill('Yuna')
   await studio.getByLabel('Nickname').fill('Yu')
+  await studio.getByRole('button', { name: 'Personality', exact: true }).click()
   const exaggeration = studio.getByLabel('Exaggeration', { exact: true })
   assert.equal(await exaggeration.inputValue(), '1')
   await exaggeration.fill('3')
   await page.screenshot({ path: '.test/studio.png' })
+  await studio.getByRole('button', { name: 'Appearance', exact: true }).click()
   const render = studio.getByLabel('Renderer', { exact: true })
   const styles = await render.locator('option').evaluateAll((list) => list.map((o) => o.value))
   const costs = await render
@@ -592,7 +670,7 @@ try {
   await page.waitForSelector('.portrait')
   assert.equal(await page.locator('.companion > .usageCard').count(), 1)
   assert.equal(await page.locator('aside .usageCard').count(), 0)
-  const preview = page.locator('.avatarPreview canvas')
+  const preview = page.locator('.avatarPreview .face > canvas')
   await preview.waitFor()
   for (const [name, values] of Object.entries({
     Hair: ['Bob', 'Long waves', 'Pinned bun'],
@@ -768,7 +846,21 @@ try {
     'I will test “hmph” with the active speaker.',
   )
   assert.match(await page.evaluate(() => window.rewriteRequest.context), /Exaggeration 3/)
+  await emit('item/started', { item: { id: 'overlap', type: 'commandExecution' } })
+  await phase('Speaking')
+  await page.locator('.companion .rain > div').first().waitFor()
+  assert.equal(
+    await page
+      .locator('.companion .rain > div')
+      .first()
+      .evaluate((el) => getComputedStyle(el).animationIterationCount),
+    '1',
+  )
+  await page.locator('.companion .face[data-look]').waitFor()
+  await page.screenshot({ path: '.test/paired.png' })
+  await emit('item/completed', { item: { id: 'overlap', type: 'commandExecution' } })
   await page.getByTitle('Stop speech').click()
+  assert.ok(await page.locator('.companion .rain > div').count())
 
   const sampleImage = await page.evaluate(
     () => (window.png = document.createElement('canvas').toDataURL().split(',')[1]),
@@ -786,6 +878,7 @@ try {
         [...document.querySelectorAll('.thumbnail img')].filter((x) => x.naturalWidth).length === n,
       id === 'inline' ? 1 : 2,
     )
+    await page.locator('.Image img').waitFor({ state: 'attached' })
     await thumb.click()
     await page.locator('.imageViewer[open] img').click()
     assert.equal(await page.locator('.imageViewer[open] img.zoom').count(), 1)
@@ -996,7 +1089,18 @@ try {
   assert.equal(await page.evaluate(() => 'example' in window.rewriteRequest), false)
   assert.match(await page.evaluate(() => window.localRequest.messages[0].content), /Exaggeration 3/)
   await page.getByTitle('Character studio', { exact: true }).click()
+  await page.getByRole('button', { name: 'Presets', exact: true }).click()
   await page.getByRole('button', { name: 'Moonlight', exact: true }).click()
+  await page.getByPlaceholder('Outfit & voice name').fill('My pair')
+  await page.getByRole('button', { name: 'Save preset', exact: true }).click()
+  const pair = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('ely.lookVoice'))['My pair'],
+  )
+  assert.equal(pair.outfit, 'Cloud hoodie')
+  assert.ok(pair.engine && pair.kokoro)
+  await page.getByRole('button', { name: 'Academy', exact: true }).click()
+  await page.getByTitle('Apply My pair').click()
+  await page.waitForFunction(() => JSON.parse(localStorage.preferences).outfit === 'Cloud hoodie')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(250)
   await page.screenshot({ path: '.test/chat2.png' })
@@ -1018,10 +1122,24 @@ try {
     true,
   )
   await page.getByRole('button', { name: 'Chats', exact: true }).click()
+  await exerciseLibrary('How was your day?')
+  assert.equal(await page.evaluate(() => localStorage.getItem('ely.rooms')), '[]')
+  await page.locator('.localNav').getByText('Profile', { exact: true }).click()
+  await page
+    .locator('.localNav label')
+    .filter({ hasText: 'Relationship' })
+    .locator('select')
+    .selectOption('Lover')
+  await page.getByRole('button', { name: 'Chats', exact: true }).click()
   await page.getByText('Temporary', { exact: true }).click()
   await page.getByLabel('Local message').fill('Private chat')
   await page.getByTitle('Send locally').click()
   await page.getByText('Local reply!', { exact: true }).waitFor()
+  assert.ok(
+    await page.evaluate(() =>
+      JSON.stringify(window.localRequest).includes('loving romantic partner'),
+    ),
+  )
   assert.equal(
     await page.evaluate(() => localStorage.getItem('ely.rooms').includes('Private chat')),
     false,
@@ -1074,6 +1192,13 @@ try {
     })
     await page.getByLabel('Local message').fill('Language test')
     await page.getByTitle('Send locally').click()
+    if (await page.evaluate(() => window.badTranslation)) {
+      await page
+        .getByText(/Speech skipped/)
+        .first()
+        .waitFor({ timeout: 4000 })
+      return
+    }
     await page.waitForFunction(() => window.cueAudio)
     await page.waitForTimeout(90)
   }
@@ -1085,9 +1210,10 @@ try {
   assert.match(await page.locator('.storyText').innerText(), /日本語/)
   await page.evaluate(() => {
     window.badTranslation = true
+    window.lastVoice = null
   })
   await setLanguage('Japanese', 'English')
-  assert.match(await page.evaluate(() => window.lastVoice.text), /Testing audio/)
+  assert.equal(await page.evaluate(() => window.lastVoice), null)
   assert.equal((await turns()).length, calls.length)
   await page.getByRole('button', { name: 'Work', exact: true }).click()
   assert.equal(await draft.inputValue(), 'Keep this private draft')
@@ -1101,10 +1227,80 @@ try {
   await page.locator('.monitors').waitFor()
   await page.getByText('18%', { exact: true }).waitFor()
   await page.screenshot({ path: '.test/dashboard.png' })
+  await page.setViewportSize({ width: 720, height: 1280 })
+  await page.waitForTimeout(450)
+  await page.screenshot({ path: '.test/vertical.png' })
+  await page.getByTitle('Edit HUD').click()
+  await page.locator('.designing').waitFor()
+  await page.screenshot({ path: '.test/designer.png' })
+  const pane = page.locator('.designing .System')
+  const dragHud = async (target, x, y) => {
+    const box = await target.boundingBox()
+    const px = box.x + box.width / 2,
+      py = box.y + box.height / 2
+    await page.mouse.move(px, py)
+    await page.mouse.down()
+    await page.mouse.move(px + x, py + y, { steps: 8 })
+    await page.mouse.up()
+    await page.waitForTimeout(100)
+  }
+  const width = await pane.evaluate((e) => e.offsetWidth)
+  await dragHud(pane, 15, -90)
+  await dragHud(pane.locator('.resizeGrip'), 22, -6)
+  assert.ok((await pane.evaluate((e) => e.offsetWidth)) > width)
+  await dragHud(pane.locator('.angleGrip'), 30, 25)
+  assert.ok(Number(await page.getByLabel('Widget roll').inputValue()) > 0)
+  const adjust = page.getByLabel('Widget vertical position')
+  await adjust.fill('55')
+  await page.getByLabel('Widget angle').fill('-42')
+  await page.getByLabel('Grid snap').selectOption('5')
+  await page.getByLabel('Widget horizontal position').fill('27')
+  await page.getByLabel('Widget opacity').fill('64')
+  await page.getByLabel('Character layer').selectOption('back')
+  await page.getByText('Mirror copy', { exact: true }).click()
+  assert.equal(await page.getByLabel('Widget horizontal position').inputValue(), '73')
+  assert.equal(await page.getByLabel('Widget angle').inputValue(), '42')
+  await page.getByTitle('Remove widget').click()
+  await page.getByTitle('Add widget').click()
+  await page.getByTitle('Remove widget').click()
+  await page.getByTitle('Save HUD').click()
+  await page.locator('.designing').waitFor({ state: 'hidden' })
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.preferences).hudTall[0].y), 55)
+  assert.equal(
+    await page.evaluate(() => JSON.parse(localStorage.preferences).hudTall[0].opacity),
+    64,
+  )
+  assert.equal(
+    await page.locator('.companion .instruments').evaluate((e) => getComputedStyle(e).zIndex),
+    'auto',
+  )
+  await page.locator('.companion .Visualizer .voiceTrace').waitFor()
+  assert.equal(await page.locator('.dialogue .voiceTrace').count(), 0)
+  await page.getByTitle('Toggle audio visualizer').click()
+  await page.locator('.companion .voiceTrace').waitFor({ state: 'detached' })
+  await page.getByTitle('Toggle audio visualizer').click()
+  await page.setViewportSize({ width: 1360, height: 840 })
   await page.getByTitle('Show transcript').click()
   await page.getByRole('button', { name: 'Notebook', exact: true }).click()
   await page.getByRole('button', { name: 'Example.md' }).click()
-  await page.getByLabel('Edit note').fill('A markdown note')
+  await page.locator('.noteLink').click()
+  await page.getByText('Next note', { exact: true }).waitFor()
+  await page.getByLabel('Edit note').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' edited')
+  await page.keyboard.press('Control+b')
+  await page.locator('.notebook nav').waitFor({ state: 'hidden' })
+  await page.getByTitle('Notebook sidebar · Ctrl B').click()
+  await page.locator('.notebook nav').waitFor()
+  assert.match(await page.locator('.liveNote').innerText(), /edited/)
+  await page.keyboard.press('Control+s')
+  await page.getByText('Saved', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Board.canvas' }).click()
+  await page.getByText('+ Card', { exact: true }).click()
+  await page.getByLabel('Edit card').fill('Test canvas')
+  await page.keyboard.press('Control+b')
+  await page.locator('.notebook nav').waitFor({ state: 'hidden' })
+  await page.keyboard.press('Control+b')
   await page.keyboard.press('Control+s')
   await page.getByText('Saved', { exact: true }).waitFor()
   await page.getByTitle('Schedules and alarms').click()

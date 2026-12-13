@@ -1,12 +1,13 @@
+import { timings, inference } from './client'
 import { filters } from './voiceFilters'
-import { chime } from './sounds'
+import { cues, chime } from './sounds'
 import { japaneseAudio } from './language'
 import { renderers, noses, portraitDefaults } from './renderStyles'
 import { workDirection, levels } from './tone'
 import { download, style, NameFields } from './chat'
 import { renderDialogue } from './dialogue'
 import { clothes, cuts } from './wardrobe'
-import { personalities, persona } from './identity'
+import { personalities, persona, relationships } from './identity'
 import { Avatar } from './avatar'
 import { DictationSettings } from './dictation'
 import { useState } from 'react'
@@ -103,6 +104,29 @@ function Voice() {
   return (
     <>
       <DictationSettings />
+      <Check
+        name="Listen for Hey Ellie · this session"
+        value={s.wake}
+        set={(v) =>
+          run(
+            host('wake', v)
+              .then((on) => {
+                s.wake = !!on
+                refresh()
+              })
+              .catch((e) => {
+                s.wake = false
+                s.voiceNotice = String(e)
+                refresh()
+              }),
+          )
+        }
+      />
+      <small>
+        Uses the Windows speech recognizer and keeps your microphone active, including in the tray.
+        The phrase only brings E.L.Y forward.
+      </small>
+      {!s.wake && s.voiceNotice && <p>{s.voiceNotice}</p>}
       <h3>Text to speech</h3>
       <Select
         name="Audio language"
@@ -288,12 +312,28 @@ function Voice() {
           Stop
         </button>
       </div>
+      <details>
+        <summary>Japanese pronunciation</summary>
+        <small>
+          One name per line, followed by = and its reading in kana. Only affects speech.
+        </small>
+        <textarea
+          maxLength={2500}
+          value={pref.pronunciation}
+          onChange={(e) => save({ pronunciation: e.target.value })}
+        />
+      </details>
       <h3>Sounds &amp; notifications</h3>
+      <small>
+        Arcade adds interface, image, approval, editing and error cues. Task sounds soften during
+        speech and pause during dictation.
+      </small>
       <Select
         name="Task sounds"
         value={pref.effects}
         options={[
           ['Off'],
+          ['Arcade', 'Arcade · all task and interface sounds'],
           ['Completion', 'Completion only'],
           ['All', 'Thinking, executing and completion'],
         ]}
@@ -302,12 +342,21 @@ function Voice() {
       {pref.effects !== 'Off' && (
         <>
           <Range name="Effects volume" field="effectVolume" min={0} max={100} />
-          <div>
-            {(['Thinking', 'Executing', 'Completed'] as const).map((phase) => (
+          {pref.effects === 'Arcade' && (
+            <Range name="Interface volume" field="uiVolume" min={0} max={100} />
+          )}
+          <div className="effectSamples">
+            {cues.map((phase) => (
               <button
                 key={phase}
+                disabled={pref.mute}
                 className="outline"
-                onClick={() => void chime(phase, pref.effectVolume)}
+                onClick={() =>
+                  void chime(
+                    phase,
+                    phase === 'Select' || phase === 'Open' ? pref.uiVolume : pref.effectVolume,
+                  )
+                }
               >
                 <Play />
                 {phase}
@@ -323,7 +372,7 @@ function Voice() {
       />
       <h3>Playback</h3>
       <Check
-        name="Mute speech"
+        name="Mute speech and sound effects"
         value={pref.mute}
         set={(mute) => {
           stop()
@@ -346,8 +395,6 @@ function Voice() {
           save({ chatRead })
         }}
       />
-      <h3>Personality</h3>
-      <Personality />
 
       <Check
         name="Focus · skip progress speech"
@@ -413,17 +460,161 @@ const outfitKeys = [
   'pitch',
   'rate',
   'kokoro',
+  'voiceFilter',
+  'filterStrength',
+  'hud',
+  'hudAngle',
+  'hudPanelOpacity',
+  'hudColor',
+  'hudScale',
+  'portraitScale',
+  'hudDepth',
+  'portraitDepth',
+  'hudLift',
+  'hudOpacity',
+  'hudGlass',
+  'hudSpeed',
+  'hudGaze',
+  'hudSpacing',
+  'fallDensity',
+  'fallOpacity',
+  'fallSpeed',
+  'resources',
+  'clockHud',
+  'cpuHud',
+  'gpuHud',
+  'ramHud',
+  'storageHud',
+  'hudPanels',
+  'voicevox',
+  'pronunciation',
+  'relation',
+  'waterfall',
+  'linkPersona',
+  'volume',
+  'japaneseVoice',
+  'englishVoice',
+  'englishEngine',
+  'dialogueLanguage',
 ] as const
 const card = () => Object.fromEntries(outfitKeys.map((k) => [k, pref[k]]))
+const lookVoiceKeys = [
+  'faceShape',
+  'iris',
+  'expression',
+  'hair',
+  'glasses',
+  'pin',
+  'trim',
+  'charm',
+  'earrings',
+  'bangs',
+  'locks',
+  'ahoge',
+  'outfit',
+  'accent',
+  'voice',
+  'engine',
+  'pitch',
+  'rate',
+  'kokoro',
+  'voiceFilter',
+  'filterStrength',
+  'voicevox',
+  'pronunciation',
+  'volume',
+  'japaneseVoice',
+  'englishVoice',
+  'englishEngine',
+  'dialogueLanguage',
+  'onnx',
+] as const
+const lookVoice = () => Object.fromEntries(lookVoiceKeys.map((k) => [k, pref[k]]))
+function Bundles({ apply }: { apply: (v: ReturnType<typeof card>) => void }) {
+  const key = 'ely.lookVoice'
+  const [list, set] = useState<Record<string, ReturnType<typeof lookVoice>>>(() =>
+    JSON.parse(localStorage.getItem(key) || '{}'),
+  )
+  const [title, name] = useState(''),
+    [status, notify] = useState('')
+  const label = title.trim()
+  function store(next: typeof list, message: string) {
+    try {
+      localStorage.setItem(key, JSON.stringify(next))
+      set(next)
+      name('')
+      notify(message)
+    } catch {
+      notify('Storage is full. Changes could not be saved.')
+    }
+  }
+  return (
+    <section className="bundles">
+      <h3>Outfit &amp; voice</h3>
+      <small>
+        Save your current look, voice, language and filter together. Personality and HUD stay
+        independent.
+      </small>
+      <div>
+        <input
+          placeholder="Outfit & voice name"
+          maxLength={36}
+          value={title}
+          onChange={(e) => {
+            name(e.target.value)
+            notify('')
+          }}
+        />
+        <button
+          disabled={!label}
+          onClick={() => store({ ...list, [label]: lookVoice() }, 'Saved ' + label)}
+        >
+          {Object.hasOwn(list, label) ? 'Update preset' : 'Save preset'}
+        </button>
+      </div>
+      {Object.entries(list).map(([id, v]) => (
+        <div key={id}>
+          <button
+            title={'Apply ' + id}
+            onClick={() => {
+              stop()
+              apply(v)
+              notify('Applied ' + id)
+            }}
+          >
+            {id}
+          </button>
+          <small>
+            {String(v.outfit)} · {String(v.engine === 'Kokoro' ? v.kokoro : v.engine)}
+          </small>
+          <button onClick={() => name(id)}>Update</button>
+          <button
+            onClick={() => {
+              if (confirm('Delete preset “' + id + '”?')) {
+                const copy = { ...list }
+                delete copy[id]
+                store(copy, 'Deleted ' + id)
+              }
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      ))}
+      {status && <small role="status">{status}</small>}
+    </section>
+  )
+}
 function Cards() {
   const [cards, set] = useState<Record<string, ReturnType<typeof card>>>(() =>
     JSON.parse(localStorage.getItem('ely.cards') || '{}'),
   )
   const [title, name] = useState('')
-  const [undo, back] = useState([card()])
+  const snapshot = () => ({ ...card(), onnx: pref.onnx })
+  const [undo, back] = useState<ReturnType<typeof card>[]>([])
   const [redo, next] = useState<ReturnType<typeof card>[]>([])
   const change = (v: ReturnType<typeof card>) => {
-    back([...undo.slice(-18), card()])
+    back([...undo.slice(-18), snapshot()])
     next([])
     save(v)
   }
@@ -497,7 +688,7 @@ function Cards() {
         <button
           disabled={!undo.length}
           onClick={() => {
-            next([...redo, card()])
+            next([...redo, snapshot()])
             save(undo.at(-1)!)
             back(undo.slice(0, -1))
           }}
@@ -507,7 +698,7 @@ function Cards() {
         <button
           disabled={!redo.length}
           onClick={() => {
-            back([...undo, card()])
+            back([...undo, snapshot()])
             save(redo.at(-1)!)
             next(redo.slice(0, -1))
           }}
@@ -515,8 +706,9 @@ function Cards() {
           Redo
         </button>
       </div>
+      <Bundles apply={change} />
       <details>
-        <summary>Character cards</summary>
+        <summary>Full character cards</summary>
         <input
           placeholder="Preset name"
           value={title}
@@ -524,7 +716,7 @@ function Cards() {
           maxLength={36}
         />
         <button disabled={!title.trim()} onClick={remember}>
-          Save preset
+          Save full card
         </button>
         <button onClick={() => download('E.L.Y', card())}>Export</button>
         <input
@@ -535,6 +727,7 @@ function Cards() {
             if (!f) return
             try {
               const data = {
+                ...card(),
                 faceShape: 'Classic',
                 exaggeration: 1,
                 ...portraitDefaults,
@@ -544,6 +737,10 @@ function Cards() {
                 !outfitKeys.every((k) => typeof data[k] === typeof pref[k]) ||
                 !/^#[0-9a-f]{6}$/i.test(data.accent) ||
                 ![1, 2, 3].includes(data.exaggeration) ||
+                !Number.isInteger(data.fallDensity) ||
+                data.fallDensity < 1 ||
+                data.fallDensity > 6 ||
+                !/^#[0-9a-f]{6}$/i.test(data.hudColor) ||
                 !noses.includes(data.nose) ||
                 !renderers.some(([key]) => key === data.renderer)
               )
@@ -570,6 +767,98 @@ function Cards() {
           </div>
         ))}
       </details>
+    </>
+  )
+}
+function Diagnostics() {
+  const [models, setModels] = useState<Record<string, string>>({})
+  const [version, report] = useState('')
+  const [stats, measure] = useState(() => timings.slice())
+
+  const lines = s.history.filter((e) => e.voiceKey && !e.pending)
+  return (
+    <>
+      <h3>Local services</h3>
+      <p>Codex · {s.online ? 'Connected' : 'Offline'}</p>
+      <p>
+        {s.localModel} · {s.dialogueStatus}
+      </p>
+      <p>
+        Speech · {pref.engine} · {s.voiceNotice || (s.speaking ? 'Speaking' : 'Idle')}
+      </p>
+      <p>
+        Personalized lines · {lines.filter((e) => e.spoken && e.spoken !== e.text).length} /{' '}
+        {lines.length}
+      </p>
+      {s.error && <p>{s.error}</p>}
+      <h3>On-device models</h3>
+      <small>
+        By default, all tasks share the installed model. For dedicated translation or Chat, select a
+        compatible instruction GGUF. Separate models use additional memory until unloaded.
+      </small>
+      {['Translation', 'Chat'].map((role) => (
+        <div key={role}>
+          <button
+            disabled={s.localBusy || s.speaking}
+            onClick={() =>
+              run(
+                host('roleModel', { role }).then((name) => {
+                  if (name) {
+                    setModels({ ...models, [role]: name })
+                    save({ modelRevision: pref.modelRevision + 1 })
+                  }
+                }),
+              )
+            }
+          >
+            Choose {role} model
+          </button>{' '}
+          {models[role]}{' '}
+          <button
+            onClick={() =>
+              run(
+                host('roleModel', { role, clear: true }).then(() => {
+                  setModels({ ...models, [role]: 'Shared' })
+                  save({ modelRevision: pref.modelRevision + 1 })
+                }),
+              )
+            }
+          >
+            Use shared
+          </button>
+        </div>
+      ))}
+      <h3>Recent operations · {inference.length} waiting</h3>
+      <button onClick={() => measure(timings.slice())}>Refresh</button>
+      <button onClick={() => download('diagnostics', stats)}>Export timings</button>
+      {Array.from(new Set(stats.map((x) => x.op))).map((op) => {
+        const rows = stats.filter((x) => x.op === op)
+        return (
+          <p key={op}>
+            {op} · {rows.filter((x) => x.ok).length}/{rows.length} succeeded · last {rows[0].ms} ms
+          </p>
+        )
+      })}
+      <h3>App updates</h3>
+      <button
+        onClick={() =>
+          run(
+            host('checkRelease')
+              .then(report)
+              .catch(() => report('Could not check GitHub releases.')),
+          )
+        }
+      >
+        Check GitHub releases
+      </button>
+      <button
+        onClick={() =>
+          run(host('openLink', 'https://github.com/Vladzenn/E.L.Y-AI-Assistant/releases'))
+        }
+      >
+        Open releases
+      </button>
+      <p>{version}</p>
     </>
   )
 }
@@ -606,7 +895,12 @@ function Studio() {
               (correction || ''),
           }),
         () => {},
-        { key: pref.intensity ? pref.personality : 'Neutral', level: pref.exaggeration, seed: 0 },
+        {
+          key: pref.intensity ? pref.personality : 'Neutral',
+          level: pref.exaggeration,
+          seed: 0,
+          intensity: pref.intensity,
+        },
       )
       const validated = answer.text
       show(
@@ -626,22 +920,45 @@ function Studio() {
   }
   return (
     <>
-      <Check
-        name="Independent outfits per mode"
-        value={pref.unlinked}
-        set={(unlinked) => save({ unlinked })}
+      <Personality />
+      <label className="actingLevel">
+        Exaggeration
+        <span>
+          <input
+            type="range"
+            min={1}
+            max={3}
+            step={1}
+            aria-label="Exaggeration"
+            value={pref.exaggeration}
+            aria-valuetext={levels[pref.exaggeration - 1]}
+            onChange={(e) => save({ exaggeration: +e.target.value })}
+          />
+          <output>
+            {pref.exaggeration} · {levels[pref.exaggeration - 1]}
+          </output>
+        </span>
+      </label>
+      <small>
+        Sets the acting direction for both Work and Chat. Higher levels use more expressive wording.
+      </small>
+      <h3>Character behavior</h3>
+      <Select
+        name="Relationship"
+        value={pref.relation}
+        options={relationships.map((x) => [x])}
+        set={(relation) => save({ relation })}
       />
       <Check
-        name="Paginate long Work dialogue"
-        value={pref.workPages}
-        set={(workPages) => save({ workPages })}
+        name="Remember explicit preferences in Chat"
+        value={pref.learn}
+        set={(learn) => save({ learn })}
       />
       <Check
-        name="Auto advance dialogue pages"
-        value={pref.autoPage}
-        set={(autoPage) => save({ autoPage })}
+        name="Let familiarity grow with saved Chat conversations"
+        value={pref.familiarity}
+        set={(familiarity) => save({ familiarity })}
       />
-      <h3>Character voice</h3>
       <Check
         name="Share personality across Work and Chat"
         value={pref.linkPersona}
@@ -695,6 +1012,7 @@ function Studio() {
         onClick={async () => {
           const chosen = await host('pickModel')
           if (chosen) {
+            save({ modelRevision: pref.modelRevision + 1 })
             s.localModel = chosen
             await ready()
           }
@@ -760,7 +1078,7 @@ function HudSettings() {
           name="Floating HUD"
           value={pref.hud}
           options={['Off', 'Orbit', 'Radar', 'Minimal'].map((v) => [v])}
-          set={(hud) => save({ hud })}
+          set={(hud) => save({ hud, hudHidden: false })}
         />
       </div>
       {pref.hud === 'Off' ? (
@@ -779,6 +1097,62 @@ function HudSettings() {
               />
             </label>
           </div>
+          <h3>Spatial HUD</h3>
+          <Check
+            name="Decorative instruments"
+            value={pref.flareHud}
+            set={(flareHud) => save({ flareHud })}
+          />
+          <Check
+            name="Generated image preview"
+            value={pref.imageHud}
+            set={(imageHud) => save({ imageHud })}
+          />
+          <Check
+            name="Speech visualizer"
+            value={pref.visualizer}
+            set={(visualizer) => save({ visualizer })}
+          />
+          <Range name="Visual effects intensity" field="vfx" min={0} max={150} />
+          <Range name="Image preview seconds" field="artSeconds" min={2} max={30} />
+          <button onClick={() => save({ hudTall: null, hudWide: null })}>
+            Restore automatic layouts
+          </button>
+          <small>
+            Use Edit HUD above the character to move, resize and rotate individual widgets. Defaults
+            below apply before manual placement.
+          </small>
+          <div className="controls">
+            {(
+              [
+                ['resources', 'System panels'],
+                ['clockHud', 'Clock and date'],
+                ['cpuHud', 'CPU'],
+                ['gpuHud', 'GPU'],
+                ['ramHud', 'RAM'],
+                ['storageHud', 'Storage'],
+              ] as const
+            ).map(([key, label]) => (
+              <Check key={key} name={label} value={pref[key]} set={(v) => save({ [key]: v })} />
+            ))}
+            <Range name="Inward angle" field="hudAngle" min={0} max={48} />
+            <Range name="Landscape vertical position" field="hudDepth" min={10} max={90} />
+            <Range name="Portrait vertical position" field="portraitDepth" min={10} max={90} />
+            <Range name="Portrait size" field="portraitScale" min={65} max={120} />
+          </div>
+          <h3>Code waterfall</h3>
+          <Select
+            name="Code source"
+            value={pref.waterfall}
+            options={[['Task', 'Recent edits or samples'], ['Samples', 'Samples only'], ['Off']]}
+            set={(waterfall) => save({ waterfall })}
+          />
+          <small>
+            Recent edits may show project code on screen. Choose Samples only for screen sharing.
+          </small>
+          <Range name="Code opacity" field="fallOpacity" min={5} max={85} />
+          <Range name="Fall speed" field="fallSpeed" min={35} max={200} />
+          <Range name="Code blocks" field="fallDensity" min={1} max={6} />
           <h3>Floating panels</h3>
           <div className="controls">
             <Select
@@ -791,7 +1165,7 @@ function HudSettings() {
             <Range name="Glass opacity (%)" field="hudGlass" min={0} max={75} />
             <Range name="Panel size (%)" field="hudScale" min={55} max={130} />
             <Range name="Spacing" field="hudSpacing" min={0} max={100} />
-            <Range name="Vertical position" field="hudLift" min={32} max={68} />
+            <Range name="Legacy scope vertical position" field="hudLift" min={32} max={68} />
           </div>
           <h3>Motion</h3>
           <div className="controls">
@@ -811,140 +1185,172 @@ function HudSettings() {
   )
 }
 function Appearance() {
+  const [category, choose] = useState('All')
   return (
     <>
       <div className="studioNames">
         <NameFields />
       </div>
       <small>Nickname takes priority in dialogue. Names stay out of exported cards.</small>
-      <Cards /> <Check name="Show avatar" value={pref.avatar} set={(avatar) => save({ avatar })} />
+      <Check name="Show avatar" value={pref.avatar} set={(avatar) => save({ avatar })} />
       {pref.avatar && (
-        <div className="wardrobe">
-          <div className="avatarPreview">
-            <Avatar phase="Idle" />
+        <div>
+          <div className="controls">
+            {['All', 'Face', 'Hair', 'Clothing'].map((k) => (
+              <button className={category === k ? 'chosen' : ''} onClick={() => choose(k)} key={k}>
+                {k}
+              </button>
+            ))}
           </div>
-          <div>
-            <Select
-              name="Renderer"
-              value={pref.renderer}
-              options={renderers.map(([style, tier]) => [style, style + ' · ' + tier])}
-              set={(renderer) => save({ renderer })}
-            />
-            <small>Estimated rendering cost, lowest first</small>
-            <Select
-              name="Face shape"
-              value={pref.faceShape}
-              options={['Classic', 'Round', 'Heart', 'Oval', 'Angular', 'Petite'].map((x) => [x])}
-              set={(faceShape) => save({ faceShape })}
-            />
-            <Select
-              name="Nose"
-              value={pref.nose}
-              options={noses.map((n) => [n])}
-              set={(nose) => save({ nose })}
-            />
-            <Select
-              name="Hair"
-              value={pref.hair}
-              options={cuts.map((x) => [x])}
-              set={(hair) => save({ hair })}
-            />
-            <Select
-              name="Expression"
-              value={pref.expression}
-              options={['Auto', 'Joy', 'Smug', 'Concern', 'Curious', 'Sleepy', 'Blush'].map((x) => [
-                x,
-              ])}
-              set={(expression) => save({ expression })}
-            />
-            <Select
-              name="Iris"
-              value={pref.iris}
-              options={['Natural', 'Trim', 'Ink'].map((x) => [x])}
-              set={(iris) => save({ iris })}
-            />
-            <Select
-              name="Bangs"
-              value={pref.bangs}
-              options={['Natural', 'Swept', 'Blunt', 'Wispy', 'Curtain'].map((x) => [x])}
-              set={(bangs) => save({ bangs })}
-            />
-            <Select
-              name="Side locks"
-              value={pref.locks}
-              options={['Auto', 'Short', 'Long', 'Curl', 'None'].map((x) => [x])}
-              set={(locks) => save({ locks })}
-            />
-            <Select
-              name="Ahoge"
-              value={pref.ahoge}
-              options={['None', 'Curl', 'Double', 'Heart'].map((x) => [x])}
-              set={(ahoge) => save({ ahoge })}
-            />
-            <Select
-              name="Glasses"
-              value={pref.glasses}
-              options={[['Round'], ['Square'], ['Cat-eye'], ['None']]}
-              set={(glasses) => save({ glasses })}
-            />
-            <Select
-              name="Clothing"
-              value={pref.outfit}
-              options={clothes}
-              set={(outfit) => save({ outfit })}
-            />
-            <Select
-              name="Earrings"
-              value={pref.earrings}
-              options={[['Drops'], ['Hoops'], ['None']]}
-              set={(earrings) => save({ earrings })}
-            />
+          <div className="wardrobe">
+            <div className="avatarPreview">
+              <Avatar phase="Idle" />
+            </div>
+            <div>
+              <Select
+                name="Renderer"
+                value={pref.renderer}
+                options={renderers.map(([style, tier]) => [style, style + ' · ' + tier])}
+                set={(renderer) => save({ renderer })}
+              />
+              <small>Estimated rendering cost, lowest first</small>
+              {(category === 'All' || category === 'Face') && (
+                <Select
+                  name="Face shape"
+                  value={pref.faceShape}
+                  options={['Classic', 'Round', 'Heart', 'Oval', 'Angular', 'Petite'].map((x) => [
+                    x,
+                  ])}
+                  set={(faceShape) => save({ faceShape })}
+                />
+              )}
+              {(category === 'All' || category === 'Face') && (
+                <Select
+                  name="Nose"
+                  value={pref.nose}
+                  options={noses.map((n) => [n])}
+                  set={(nose) => save({ nose })}
+                />
+              )}
+              {(category === 'All' || category === 'Hair') && (
+                <Select
+                  name="Hair"
+                  value={pref.hair}
+                  options={cuts.map((x) => [x])}
+                  set={(hair) => save({ hair })}
+                />
+              )}
+              {(category === 'All' || category === 'Face') && (
+                <Select
+                  name="Expression"
+                  value={pref.expression}
+                  options={['Auto', 'Joy', 'Smug', 'Concern', 'Curious', 'Sleepy', 'Blush'].map(
+                    (x) => [x],
+                  )}
+                  set={(expression) => save({ expression })}
+                />
+              )}
+              {(category === 'All' || category === 'Face') && (
+                <Select
+                  name="Iris"
+                  value={pref.iris}
+                  options={['Natural', 'Trim', 'Ink'].map((x) => [x])}
+                  set={(iris) => save({ iris })}
+                />
+              )}
+              {(category === 'All' || category === 'Hair') && (
+                <Select
+                  name="Bangs"
+                  value={pref.bangs}
+                  options={['Natural', 'Swept', 'Blunt', 'Wispy', 'Curtain'].map((x) => [x])}
+                  set={(bangs) => save({ bangs })}
+                />
+              )}
+              {(category === 'All' || category === 'Hair') && (
+                <Select
+                  name="Side locks"
+                  value={pref.locks}
+                  options={['Auto', 'Short', 'Long', 'Curl', 'None'].map((x) => [x])}
+                  set={(locks) => save({ locks })}
+                />
+              )}
+              {(category === 'All' || category === 'Hair') && (
+                <Select
+                  name="Ahoge"
+                  value={pref.ahoge}
+                  options={['None', 'Curl', 'Double', 'Heart'].map((x) => [x])}
+                  set={(ahoge) => save({ ahoge })}
+                />
+              )}
+              {(category === 'All' || category === 'Face') && (
+                <Select
+                  name="Glasses"
+                  value={pref.glasses}
+                  options={[['Round'], ['Square'], ['Cat-eye'], ['None']]}
+                  set={(glasses) => save({ glasses })}
+                />
+              )}
+              {(category === 'All' || category === 'Clothing') && (
+                <Select
+                  name="Clothing"
+                  value={pref.outfit}
+                  options={clothes}
+                  set={(outfit) => save({ outfit })}
+                />
+              )}
+              {(category === 'All' || category === 'Face') && (
+                <Select
+                  name="Earrings"
+                  value={pref.earrings}
+                  options={[['Drops'], ['Hoops'], ['None']]}
+                  set={(earrings) => save({ earrings })}
+                />
+              )}
 
-            <Select
-              name="Hair clip"
-              value={pref.pin}
-              options={[['Star'], ['Bunny'], ['Cross'], ['None']]}
-              set={(pin) => save({ pin })}
-            />
-            <Select
-              name="Charm"
-              value={pref.charm}
-              options={[['Star'], ['Heart'], ['Moon'], ['None']]}
-              set={(charm) => save({ charm })}
-            />
-            <Select
-              name="Trim"
-              value={pref.trim}
-              options={[['Sakura'], ['Honey'], ['Mint'], ['Lilac'], ['Monochrome']]}
-              set={(trim) => save({ trim })}
-            />
+              {(category === 'All' || category === 'Hair') && (
+                <Select
+                  name="Hair clip"
+                  value={pref.pin}
+                  options={[['Star'], ['Bunny'], ['Cross'], ['None']]}
+                  set={(pin) => save({ pin })}
+                />
+              )}
+              {(category === 'All' || category === 'Clothing') && (
+                <Select
+                  name="Charm"
+                  value={pref.charm}
+                  options={[['Star'], ['Heart'], ['Moon'], ['None']]}
+                  set={(charm) => save({ charm })}
+                />
+              )}
+              {(category === 'All' || category === 'Clothing') && (
+                <Select
+                  name="Trim"
+                  value={pref.trim}
+                  options={[['Sakura'], ['Honey'], ['Mint'], ['Lilac'], ['Monochrome']]}
+                  set={(trim) => save({ trim })}
+                />
+              )}
+            </div>
           </div>
         </div>
       )}
-      <Personality />
-      <label className="actingLevel">
-        Exaggeration
-        <span>
-          <input
-            type="range"
-            min={1}
-            max={3}
-            step={1}
-            aria-label="Exaggeration"
-            value={pref.exaggeration}
-            aria-valuetext={levels[pref.exaggeration - 1]}
-            onChange={(e) => save({ exaggeration: +e.target.value })}
-          />
-          <output>
-            {pref.exaggeration} · {levels[pref.exaggeration - 1]}
-          </output>
-        </span>
-      </label>
-      <small>
-        Sets the acting direction for both Work and Chat. Higher levels use more expressive wording.
-      </small>
-      <Studio />
       <h3>Animation and display</h3>
+      <Check
+        name="Follow pointer while idle"
+        value={pref.pointerLook}
+        set={(pointerLook) => save({ pointerLook })}
+      />
+      <Select
+        name="Rendering profile"
+        value={pref.performanceMode}
+        options={[
+          ['Balanced'],
+          ['Eco', 'Eco · 15 fps'],
+          ['Gaming', 'Gaming · 8 fps, no waterfall'],
+        ]}
+        set={(performanceMode) => save({ performanceMode })}
+      />
       <Select
         name="Frame limit"
         value={String(pref.fps)}
@@ -953,6 +1359,21 @@ function Appearance() {
       />
       <Range field="zoom" name="Avatar size (%)" min={55} max={115} />
       <Range field="motion" name="Animation · 0 for still" min={0} max={100} />
+      <Check
+        name="Independent outfits per mode"
+        value={pref.unlinked}
+        set={(unlinked) => save({ unlinked })}
+      />
+      <Check
+        name="Paginate long Work dialogue"
+        value={pref.workPages}
+        set={(workPages) => save({ workPages })}
+      />
+      <Check
+        name="Auto advance dialogue pages"
+        value={pref.autoPage}
+        set={(autoPage) => save({ autoPage })}
+      />
       <h3>Workspace</h3>{' '}
       <Select
         name="Layout"
@@ -1146,14 +1567,25 @@ export function Settings() {
       >
         <header>
           <strong>
-            {['Voice', 'Appearance', 'HUD'].includes(tab) ? 'Character studio' : 'Settings'}
+            {['Voice', 'Presets', 'Personality', 'Appearance', 'HUD'].includes(tab)
+              ? 'Character studio'
+              : 'Settings'}
           </strong>
           <button title="Close settings" onClick={close}>
             <X />
           </button>
         </header>
         <nav>
-          {['Voice', 'Appearance', 'HUD', 'Codex', 'Projects & keys'].map((k) => (
+          {[
+            'Appearance',
+            'Presets',
+            'Personality',
+            'Voice',
+            'HUD',
+            'Diagnostics',
+            'Codex',
+            'Projects & keys',
+          ].map((k) => (
             <button key={k} className={tab === k ? 'chosen' : ''} onClick={() => set(k)}>
               {k}
             </button>
@@ -1162,6 +1594,12 @@ export function Settings() {
         <div key={tab} className="options">
           {tab === 'Voice' ? (
             <Voice />
+          ) : tab === 'Personality' ? (
+            <Studio />
+          ) : tab === 'Presets' ? (
+            <Cards />
+          ) : tab === 'Diagnostics' ? (
+            <Diagnostics />
           ) : tab === 'Appearance' ? (
             <Appearance />
           ) : tab === 'HUD' ? (

@@ -51,6 +51,46 @@ sealed partial class Desktop : Form
     DialogueModel? dialogue;
     string inferenceProfile = "Balanced";
     string? localModelPath;
+    System.Speech.Recognition.SpeechRecognitionEngine? wakeListener;
+    void SetWake(bool enabled){
+        wakeListener?.Dispose();
+        wakeListener=null;
+        if(!enabled || testInstance)return;
+        var recognizer=System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers().FirstOrDefault(x=>x.Culture.TwoLetterISOLanguageName=="en")??throw new InvalidOperationException("Install English speech recognition in Windows first.");
+        var listener=new System.Speech.Recognition.SpeechRecognitionEngine(recognizer);
+        try{
+            var phrase=new System.Speech.Recognition.GrammarBuilder{Culture=recognizer.Culture};
+            phrase.Append("hey Ellie");
+            listener.LoadGrammar(new System.Speech.Recognition.Grammar(phrase));
+            listener.SpeechRecognized+=(_,e)=>{
+                if(e.Result.Confidence>=.83 && !IsDisposed && IsHandleCreated)
+                    BeginInvoke(new Action(()=>{if(wakeListener==listener&&!exiting)RestoreWindow();}));
+            };
+            listener.SetInputToDefaultAudioDevice();
+            listener.RecognizeAsync(System.Speech.Recognition.RecognizeMode.Multiple);
+            wakeListener=listener;
+        }catch{listener.Dispose();throw;}
+    }
+    Placement? beforeMini;
+    readonly Dictionary<string,DialogueModel> dedicated = new();
+    readonly Dictionary<string,string> modelPaths = new();
+    void ReleaseModels(){
+        foreach(var service in dedicated.Values) service.Dispose();
+        dedicated.Clear();
+        dialogue?.Dispose();
+        dialogue=null;
+    }
+    async Task<DialogueModel> ForRole(string role){
+        if(modelPaths.TryGetValue(role,out var path)){
+            if(dedicated.TryGetValue(role,out var service)){
+                if(await service.Status()=="Ready") return service;
+                service.Dispose();
+            }
+            return dedicated[role]=new DialogueModel(home,inferenceProfile,path);
+        }
+        if(dialogue!=null && await dialogue.Status()!="Ready"){dialogue.Dispose();dialogue=null;}
+        return dialogue??=new DialogueModel(home,inferenceProfile,localModelPath);
+    }
     readonly NotifyIcon tray = new();
     readonly ContextMenuStrip menu = new();
     bool exiting, wasMax;
@@ -119,16 +159,17 @@ sealed partial class Desktop : Form
         if (!exitOnClose && Environment.GetCommandLineArgs().Contains("--background")) Shown += (_, _) => Hide();
         FormClosed += (_, _) =>
         {
-            try { File.WriteAllText(PlacementPath, JsonSerializer.Serialize(new Placement(full ? normal : Resting, full ? maximized : IsMax, full))); } catch { }
+            try { File.WriteAllText(PlacementPath, JsonSerializer.Serialize(beforeMini??new Placement(full ? normal : Resting, full ? maximized : IsMax, full))); } catch { }
             tray.Visible = false;
             capture?.Cancel();
+            SetWake(false);
             capture?.Dispose();
             dictation.Dispose();
             bell.Dispose();
             lock(monitorGate) if(gpuQuery!=0) PdhCloseQuery(gpuQuery);
             tray.Dispose();
             menu.Dispose();
-            dialogue?.Dispose();
+            ReleaseModels();
             Voice.Cancel(); Shutdown();
         };
         Resize += (_, _) => WindowVisibility();
@@ -392,34 +433,76 @@ sealed partial class Desktop : Form
                     using (var files = new OpenFileDialog { Multiselect = true, Title = "Attach images or reference local files" })
                         if (files.ShowDialog(this) == DialogResult.OK) value = files.FileNames;
                     break;
+                case "wake":
+                    SetWake(msg.GetProperty("data").GetBoolean());
+                    value=wakeListener!=null;
+                    break;
+                case "screenSnip":
+                    if(!testInstance) Process.Start(new ProcessStartInfo("ms-screenclip:"){UseShellExecute=true});
+                    break;
+                case "checkRelease":
+                    using(var client=new HttpClient{Timeout=TimeSpan.FromSeconds(12)}){
+                        client.DefaultRequestHeaders.UserAgent.ParseAdd("ELY-Desktop/2.2");
+                        using var response=await client.GetAsync("https://api.github.com/repos/Vladzenn/E.L.Y-AI-Assistant/releases/latest");
+                        if(response.StatusCode==System.Net.HttpStatusCode.NotFound){value="No published release found.";break;}
+                        response.EnsureSuccessStatusCode();
+                        using var release=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                        value="Installed 2.2.0 · Latest "+release.RootElement.GetProperty("tag_name").GetString();
+                    }
+                    break;
+                case "compact":
+                    if(beforeMini==null){
+                        if(full)Toggle();
+                        beforeMini=new Placement(Resting,IsMax,false);
+                        var area=Screen.FromControl(this).WorkingArea;
+                        WindowState=FormWindowState.Normal;
+                        Bounds=new Rectangle(area.Right-480,area.Top+16,460,Math.Min(830,area.Height-32));
+                        TopMost=true;
+                    }else{
+                        TopMost=false;
+                        Bounds=beforeMini.Bounds;
+                        if(beforeMini.Maximized)WindowState=FormWindowState.Maximized;
+                        beforeMini=null;
+                    }
+                    value=TopMost;
+                    break;
+                case "roleModel":
+                    var roleOptions=msg.GetProperty("data");
+                    var roleName=roleOptions.GetProperty("role").GetString()!;
+                    if(roleName is not ("Chat" or "Translation"))break;
+                    if(roleOptions.TryGetProperty("clear",out var clearRole)&&clearRole.GetBoolean())modelPaths.Remove(roleName);
+                    else{
+                        using var choice=new OpenFileDialog{Filter="GGUF model|*.gguf",Title="Choose local "+roleName+" model"};
+                        if(choice.ShowDialog(this)!=DialogResult.OK)break;
+                        modelPaths[roleName]=choice.FileName;
+                        value=Path.GetFileName(choice.FileName);
+                    }
+                    if(dedicated.Remove(roleName,out var previousModel))previousModel.Dispose();
+                    break;
                 case "pickModel":
                     using (var picker = new OpenFileDialog { Filter = "GGUF model|*.gguf", Title = "Choose local chat and dialogue model" })
                         if (picker.ShowDialog(this) == DialogResult.OK) { localModelPath = picker.FileName; value = Path.GetFileName(localModelPath); dialogue?.Dispose(); dialogue=null; }
                     break;
                 case "performance":
                     inferenceProfile=msg.GetProperty("data").GetString()!;
-                    dialogue?.Dispose(); dialogue=null;
+                    ReleaseModels();
                     break;
                 case "modelInfo":
-                    value=new { vision=dialogue?.Vision??false, name=dialogue?.ModelName, memory=dialogue?.MemoryMb??0 };
+                    value=new { vision=!modelPaths.ContainsKey("Chat") && (dialogue?.Vision??false), name=dialogue?.ModelName, memory=dialogue?.MemoryMb??0 };
                     break;
                 case "translateEnglish":
                 case "translateVoice":
                     if(testInstance)throw new InvalidOperationException("Local translation unavailable");
-                    dialogue ??= new DialogueModel(home,inferenceProfile,localModelPath);
-                    value=await dialogue.Translate(msg.GetProperty("data").GetString()??"",msg.GetProperty("op").GetString()=="translateVoice");
+                    value=await (await ForRole("Translation")).Translate(msg.GetProperty("data").GetString()??"",msg.GetProperty("op").GetString()=="translateVoice");
                     break;
                 case "chatLocal":
                     if (testInstance) throw new InvalidOperationException("Local chat disabled during verification");
-                    if (dialogue != null && await dialogue.Status() != "Ready") { dialogue.Dispose(); dialogue=null; }
-                    dialogue ??= new DialogueModel(home,inferenceProfile,localModelPath);
-                    value=await dialogue.Chat(msg.GetProperty("data"));
+                    value=await (await ForRole("Chat")).Chat(msg.GetProperty("data"));
                     break;
                 case "dialogueStatus":
                     if (testInstance || !msg.GetProperty("data").GetBoolean())
                     {
-                        dialogue?.Dispose();
-                        dialogue = null;
+                        ReleaseModels();
                         value = "Off";
                     }
                     else

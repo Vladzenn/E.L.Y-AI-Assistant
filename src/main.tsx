@@ -1,5 +1,6 @@
+import { Conversation, LibraryFilter } from './conversations'
 import { useDialoguePage } from './language'
-import { Dashboard, Notebook, Reminders } from './dashboard'
+import { Notebook, Reminders } from './dashboard'
 import { VoiceToggle } from './voiceToggle'
 import { parts } from './filter'
 import { Chat } from './chat'
@@ -12,6 +13,14 @@ import { setDialogue, speechStart, stop, skip, pause, replay } from './speech'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import {
+  PictureInPicture2,
+  Scan,
+  ChartNoAxesColumn,
+  Clock,
+  CalendarDays,
+  AudioWaveform,
+  Orbit,
+  Activity,
   Folder,
   SquarePen,
   WandSparkles,
@@ -21,8 +30,6 @@ import {
   Sparkles,
   X,
   TriangleAlert,
-  Pencil,
-  Archive,
   PanelRight,
   PanelLeft,
   Settings2,
@@ -57,6 +64,7 @@ import {
   status,
   locked,
   list,
+  fetchThreads,
   allProjects,
   groupRows,
   loadGroup,
@@ -97,54 +105,87 @@ function split(e: React.PointerEvent, nav = false) {
     { once: true },
   )
 }
-function ThreadRow({ t, close }: { t: Row; close: () => void }) {
-  const [mode, edit] = useState('')
-  const [name, set] = useState(t.name || t.preview?.slice(0, 85) || '')
-  const title = t.name || t.preview || 'Untitled'
+function ThreadRow({
+  t,
+  close,
+  archived = false,
+}: {
+  t: Row
+  close: () => void
+  archived?: boolean
+}) {
+  return (
+    <Conversation
+      title={t.name || t.preview || 'Untitled'}
+      disabled={locked() || !s.online}
+      selected={s.thread === t.id}
+      running={s.thread === t.id && s.busy}
+      archived={archived}
+      open={() => {
+        run(resume(t.id))
+        close()
+      }}
+      change={(action, name) => manage(t.id, action, name)}
+    />
+  )
+}
+function WorkResults({
+  query,
+  archived,
+  close,
+}: {
+  query: string
+  archived: boolean
+  close: () => void
+}) {
+  const [rows, update] = useState<Row[]>([]),
+    [cursor, next] = useState<string>(),
+    [busy, wait] = useState(true),
+    [error, warn] = useState('')
+  const [page, load] = useState({ cursor: undefined as string | undefined })
+  useEffect(() => {
+    let cancelled = false
+    wait(true)
+    warn('')
+    const timer = setTimeout(
+      async () => {
+        try {
+          const result = await fetchThreads(
+            { archived, ...(query ? { searchTerm: query } : {}) },
+            page.cursor,
+          )
+          if (cancelled) return
+          update((old) => [...new Map([...old, ...result.data].map((t) => [t.id, t])).values()])
+          next(result.nextCursor)
+        } catch (e) {
+          if (!cancelled) warn((e as Error).message || String(e))
+        } finally {
+          if (!cancelled) wait(false)
+        }
+      },
+      page.cursor ? 0 : 200,
+    )
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [page, query, archived])
   return (
     <>
-      <div className={'thread ' + (s.thread === t.id ? 'chosen' : '')}>
-        <button
-          title={title}
-          disabled={locked()}
-          onClick={() => {
-            run(resume(t.id))
-            close()
-          }}
-        >
-          {t.id === s.thread && s.busy && <i />}
-          <span>{title}</span>
-        </button>
-        <button title="Rename" disabled={locked()} onClick={() => edit('Rename')}>
-          <Pencil />
-        </button>
-        <button title="Archive" disabled={locked()} onClick={() => edit('Archive')}>
-          <Archive />
-        </button>
-      </div>
-      {mode && (
-        <div className="editThread">
-          {mode === 'Rename' ? (
-            <input
-              autoFocus
-              value={name}
-              onChange={(e) => set(e.target.value)}
-              aria-label="Conversation name"
-            />
-          ) : (
-            <p>Archive this conversation?</p>
-          )}
-          <button onClick={() => edit('')}>Cancel</button>
-          <button
-            className="chosen"
-            disabled={locked() || (mode === 'Rename' && !name.trim())}
-            onClick={() =>
-              run(manage(t.id, mode === 'Rename' ? name.trim() : undefined).then(() => edit('')))
-            }
-          >
-            {mode}
-          </button>
-        </div>
+      {rows.map((t) => (
+        <ThreadRow t={t} key={t.id} close={close} archived={archived} />
+      ))}
+      {busy ? (
+        <p role="status">Loading chats…</p>
+      ) : error ? (
+        <p role="alert">
+          {error}
+          <button onClick={() => load({ ...page })}>Retry</button>
+        </p>
+      ) : cursor ? (
+        <button onClick={() => load({ cursor })}>Load more chats</button>
+      ) : (
+        !rows.length && <p className="muted">No conversations found.</p>
       )}
     </>
   )
@@ -241,15 +282,17 @@ function Usage() {
         <small>{s.online ? 'ChatGPT ' + s.plan : 'Offline'}</small>
       </div>
       {s.online && windows.length > 0 ? (
-        windows.map((w) => (
+        windows.map((w, i) => (
           <div
             className="usageLine"
             key={w.label}
             title={w.reset ? 'Resets ' + w.reset : undefined}
           >
+            {i ? <CalendarDays /> : <Clock />}
             <span>{w.label}</span>
             <progress aria-label={w.label + ' remaining'} max={100} value={w.left} />
             <span>{w.left}% left</span>
+            {w.reset && <small>Resets {w.reset}</small>}
           </div>
         ))
       ) : (
@@ -262,6 +305,8 @@ function Sidebar({ close }: { close: () => void }) {
   const projects = allProjects()
   const [all, showAll] = useState(false)
   const [expanded, expand] = useState(true)
+  const [term, search] = useState(''),
+    [archived, toggle] = useState(false)
   const [recents, reveal] = useState(true)
   const visible = all
     ? projects
@@ -273,6 +318,8 @@ function Sidebar({ close }: { close: () => void }) {
           className="outline"
           disabled={locked()}
           onClick={() => {
+            search('')
+            toggle(false)
             fresh()
             close()
           }}
@@ -293,48 +340,64 @@ function Sidebar({ close }: { close: () => void }) {
           <PanelLeftClose />
         </button>
       </div>
+      <LibraryFilter value={term} set={search} archived={archived} toggle={toggle} />
       <div className="navScroll">
-        <div className="line">
-          <button className="navTitle" aria-expanded={expanded} onClick={() => expand(!expanded)}>
-            Projects{expanded ? <ChevronDown /> : <ChevronRight />}
-          </button>
-          <button title="Open local folder" disabled={locked()} onClick={() => run(folder())}>
-            <FolderOpen />
-          </button>
-        </div>
-        {expanded && (
+        {archived || term.trim() ? (
+          <WorkResults
+            key={JSON.stringify([term.trim(), archived, s.online, s.conversationRevision])}
+            query={term.trim()}
+            archived={archived}
+            close={close}
+          />
+        ) : (
           <>
-            {s.projectError && <p className="muted">{s.projectError}</p>}
-            {visible.map((p) => (
-              <ProjectGroup key={p.key} project={p} close={close} />
-            ))}
-            {projects.length > 6 && (
-              <button className="more" onClick={() => showAll(!all)}>
-                {all ? 'Show fewer projects' : 'All projects (' + projects.length + ')'}
+            <div className="line">
+              <button
+                className="navTitle"
+                aria-expanded={expanded}
+                onClick={() => expand(!expanded)}
+              >
+                Projects{expanded ? <ChevronDown /> : <ChevronRight />}
               </button>
-            )}
-          </>
-        )}
-        <div className="line">
-          <button className="navTitle" aria-expanded={recents} onClick={() => reveal(!recents)}>
-            Recents{recents ? <ChevronDown /> : <ChevronRight />}
-          </button>
-        </div>
-        {recents && (
-          <>
-            {s.listError && <p className="muted">{s.listError}</p>}
-            {s.listing && !s.threads.length && (
-              <p className="muted" role="status">
-                Loading chats…
-              </p>
-            )}
-            {s.threads.map((t) => (
-              <ThreadRow key={t.id} t={t} close={close} />
-            ))}
-            {s.cursor && (
-              <button className="more" disabled={s.listing} onClick={() => run(list(true))}>
-                Load more chats
+              <button title="Open local folder" disabled={locked()} onClick={() => run(folder())}>
+                <FolderOpen />
               </button>
+            </div>
+            {expanded && (
+              <>
+                {s.projectError && <p className="muted">{s.projectError}</p>}
+                {visible.map((p) => (
+                  <ProjectGroup key={p.key} project={p} close={close} />
+                ))}
+                {projects.length > 6 && (
+                  <button className="more" onClick={() => showAll(!all)}>
+                    {all ? 'Show fewer projects' : 'All projects (' + projects.length + ')'}
+                  </button>
+                )}
+              </>
+            )}
+            <div className="line">
+              <button className="navTitle" aria-expanded={recents} onClick={() => reveal(!recents)}>
+                Recents{recents ? <ChevronDown /> : <ChevronRight />}
+              </button>
+            </div>
+            {recents && (
+              <>
+                {s.listError && <p className="muted">{s.listError}</p>}
+                {s.listing && !s.threads.length && (
+                  <p className="muted" role="status">
+                    Loading chats…
+                  </p>
+                )}
+                {s.threads.map((t) => (
+                  <ThreadRow key={t.id} t={t} close={close} />
+                ))}
+                {s.cursor && (
+                  <button className="more" disabled={s.listing} onClick={() => run(list(true))}>
+                    Load more chats
+                  </button>
+                )}
+              </>
             )}
           </>
         )}
@@ -428,7 +491,7 @@ function DialogueLog({ close }: { close: () => void }) {
     </div>
   )
 }
-function Companion({ dashboard }: { dashboard: boolean }) {
+function Companion() {
   const [log, openLog] = useState(false)
   const [original, showOriginal] = useState('')
   const [index, set] = useState(-1)
@@ -501,7 +564,7 @@ function Companion({ dashboard }: { dashboard: boolean }) {
     set(-1)
   }, [all.length, s.thread])
   return (
-    <section className="companion">
+    <section className={s.editHud ? 'companion editingHud' : 'companion'}>
       <button
         className="customize"
         title="Customize character"
@@ -514,9 +577,57 @@ function Companion({ dashboard }: { dashboard: boolean }) {
       >
         <WandSparkles />
       </button>
+      <div className="quickHud">
+        <button
+          title="Edit HUD"
+          aria-pressed={s.editHud}
+          onClick={() => {
+            s.editHud = !s.editHud
+            if (s.editHud)
+              save({
+                hudHidden: false,
+                hud: pref.hud === 'Off' ? 'Orbit' : pref.hud,
+                miniHud: true,
+                avatar: true,
+              })
+            refresh()
+          }}
+        >
+          <Scan />
+        </button>
+        <button
+          disabled={s.editHud}
+          title="Toggle HUD"
+          aria-pressed={s.mini ? pref.miniHud : !pref.hudHidden && pref.hud !== 'Off'}
+          onClick={() =>
+            save(
+              s.mini
+                ? { miniHud: !pref.miniHud }
+                : pref.hud === 'Off'
+                  ? { hud: 'Orbit', hudHidden: false }
+                  : { hudHidden: !pref.hudHidden },
+            )
+          }
+        >
+          <Orbit />
+        </button>
+        <button
+          disabled={s.editHud}
+          title="Toggle system panels"
+          aria-pressed={pref.resources && !pref.hudHidden && pref.hud !== 'Off'}
+          onClick={() =>
+            save({
+              resources: pref.hudHidden || pref.hud === 'Off' || !pref.resources,
+              hudHidden: false,
+              hud: pref.hud === 'Off' ? 'Orbit' : pref.hud,
+            })
+          }
+        >
+          <ChartNoAxesColumn />
+        </button>
+      </div>
       <div className="stage">
-        {dashboard && <Dashboard />}
-        {!s.chatMode && <Avatar mood={emotion(shown)} phase={phase} />}
+        {!s.chatMode && !s.notebook && <Avatar live mood={emotion(shown)} phase={phase} />}
         <div className="phase">
           <i />
           {phase}
@@ -524,6 +635,7 @@ function Companion({ dashboard }: { dashboard: boolean }) {
       </div>
       {log && <DialogueLog close={() => openLog(false)} />}
       <div className="dialogue">
+        <div id="instrumentDock" />
         <div className="line">
           <label title={entry?.notice || 'Local dialogue'}>
             <AudioLines />
@@ -585,6 +697,13 @@ function Companion({ dashboard }: { dashboard: boolean }) {
           </div>
         )}
         <footer>
+          <button
+            title="Toggle audio visualizer"
+            aria-pressed={pref.visualizer}
+            onClick={() => save({ visualizer: !pref.visualizer })}
+          >
+            <AudioWaveform />
+          </button>
           <VoiceToggle />
           <button
             title="Replay"
@@ -668,6 +787,10 @@ function App() {
     setDrawer(false)
   }, [overlay])
   function toggle() {
+    if (book) {
+      save({ notebookSide: !pref.notebookSide })
+      return
+    }
     if (s.chatMode) {
       s.chatDrawer = !s.chatDrawer
       refresh()
@@ -683,12 +806,22 @@ function App() {
   useEffect(() => {
     const size = () => resize((x) => x + 1)
     const key = (e: KeyboardEvent) => {
-      if (book) return
+      if (book && !s.settings && e.ctrlKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        if (!e.repeat) toggle()
+        return
+      }
+      if (book && !['Escape', 'F11', ','].includes(e.key)) return
       if (e.key === 'F11') {
         e.preventDefault()
         run(host('fullscreen'))
       }
       if (e.key === 'Escape') {
+        if (s.editHud && !s.settings) {
+          s.editHud = false
+          refresh()
+          return
+        }
         cancelVoice()
         s.settings = false
         if (overlay) setDrawer(false)
@@ -745,13 +878,28 @@ function App() {
     >
       <header className="top">
         <button
-          style={book ? { display: 'none' } : undefined}
-          title="Projects and conversations · Ctrl B"
+          title={book ? 'Notebook sidebar · Ctrl B' : 'Projects and conversations · Ctrl B'}
+          aria-expanded={book ? pref.notebookSide : undefined}
           onClick={toggle}
         >
           <PanelLeft />
         </button>
         <Mark />
+        {s.wake && (
+          <button
+            title="Stop listening for Hey Ellie"
+            onClick={() =>
+              run(
+                host('wake', false).then(() => {
+                  s.wake = false
+                  refresh()
+                }),
+              )
+            }
+          >
+            Mic on
+          </button>
+        )}
         <b>E.L.Y</b>
         {!s.chatMode && (
           <span className={'connection ' + (!s.online ? 'off' : '')}>
@@ -860,6 +1008,20 @@ function App() {
             {s.notices.length}
           </button>
         )}
+        <button
+          title="Always-on-top companion"
+          aria-pressed={s.mini}
+          onClick={() =>
+            run(
+              host('compact').then((v) => {
+                s.mini = !!v
+                refresh()
+              }),
+            )
+          }
+        >
+          <PictureInPicture2 />
+        </button>
         <button title="Fullscreen · F11" onClick={() => run(host('fullscreen'))}>
           <Maximize />
         </button>
@@ -896,20 +1058,13 @@ function App() {
         )}
         <div
           className={
-            'panels' + (pref.transcript ? '' : ' solo') + (s.requests.length ? ' requesting' : '')
+            'panels' +
+            (pref.transcript && !s.mini ? '' : ' solo') +
+            (s.requests.length ? ' requesting' : '')
           }
         >
-          <Companion
-            dashboard={
-              !pref.transcript &&
-              !(overlay ? drawer : pref.side) &&
-              !book &&
-              !s.chatMode &&
-              s.visible &&
-              innerWidth >= 790
-            }
-          />
-          {pref.transcript && (
+          <Companion />
+          {pref.transcript && !s.mini && (
             <>
               <div className="grip" onPointerDown={(e) => split(e)} />
               <section className="work">

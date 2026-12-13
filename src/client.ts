@@ -37,11 +37,57 @@ function call(payload: Row, native: boolean): Promise<any> {
   })
 }
 export let lastLocal = Date.now()
-export const host = (op: string, data?: any) => {
-  if (['chatLocal', 'rewrite', 'dialogueStatus'].includes(op)) lastLocal = Date.now()
-  return call({ op, data }, true)
+export const timings: { op: string; ms: number; ok: boolean }[] = []
+export const inference: { run: () => void; rank: number }[] = []
+let running = false
+function drain() {
+  if (running || !inference.length) return
+  running = true
+  inference
+    .sort((a, b) => a.rank - b.rank)
+    .shift()!
+    .run()
 }
-export const rpc = (method: string, params: Row = {}) => call({ method, params }, false)
+function measured(op: string, job: () => Promise<any>) {
+  const start = performance.now()
+  const note = (ok: boolean) => {
+    timings.unshift({ op, ok, ms: Math.round(performance.now() - start) })
+    timings.length = Math.min(timings.length, 100)
+  }
+  return job().then(
+    (v) => {
+      note(true)
+      return v
+    },
+    (e) => {
+      note(false)
+      throw e
+    },
+  )
+}
+export function host(op: string, data?: any, rank = 1, valid?: () => boolean): Promise<any> {
+  const send = () => measured(op, () => call({ op, data }, true))
+  if (op === 'dialogueStatus') lastLocal = Date.now()
+  if (!['chatLocal', 'rewrite', 'translateVoice', 'translateEnglish'].includes(op))
+    return op === 'metrics' ? call({ op, data }, true) : send()
+  lastLocal = Date.now()
+  return new Promise((resolve, reject) => {
+    inference.push({
+      rank: op === 'rewrite' ? rank : 0,
+      run: () => {
+        const work = valid && !valid() ? Promise.resolve(null) : send()
+        work.then(resolve, reject).finally(() => {
+          lastLocal = Date.now()
+          running = false
+          drain()
+        })
+      },
+    })
+    drain()
+  })
+}
+export const rpc = (method: string, params: Row = {}) =>
+  measured(method, () => call({ method, params }, false))
 export function listen(onEvent: (x: Row) => void) {
   web.addEventListener('message', ({ data }) => {
     if (data.offline)

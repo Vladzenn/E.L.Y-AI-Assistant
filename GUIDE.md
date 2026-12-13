@@ -2,6 +2,36 @@
 
 A Windows x64 companion for Codex. The portable executable embeds React and TypeScript in a .NET 10 WinForms host using Microsoft Edge WebView2. The desktop host launches the official Codex app-server over private standard input and output. No separate API key, web server, or changes to the installed Codex application are required.
 
+## 2.2.4
+
+Character Studio → Presets saves a named outfit and voice together. The speech visualizer now lives in the HUD and can be repositioned like any other widget. During execution, code enters above the character and continues past the bottom after work stops.
+
+Edit HUD snaps movement and resizing to a selectable percentage grid. Hold Alt for free movement. Enter precise center coordinates, dimensions, angles and opacity. Choose a layer relative to the character. Mirror moves the selected widget across the center and reverses both angles. Mirror copy keeps the original. Done saves the current orientation. Cancel discards edits.
+
+## 2.2.2
+
+- Search Work titles or local Chat titles and messages. Use the three dots beside a conversation to rename, archive or permanently delete it. Open Archived to restore it. Deleting a Work conversation affects Codex. Deleting a local chat leaves saved memories intact.
+- Choose Lover under Chat → Profile → Relationship or in Character Studio. The relationship shapes local Chat only.
+- Dialogue rewrites use informal speech. Japanese translation requests casual plain form for both subtitles and voice, including retries. The original Work transcript stays unchanged.
+
+## 2.2.1
+
+- Select Edit HUD above the Work avatar. Drag an instrument to move it. Drag its lower handle to resize or its upper handle horizontally for perspective and vertically for rotation. Use the two menus to add a widget or select an existing one. Done saves the current orientation. Cancel discards placement changes.
+- The Image widget temporarily shows newly generated images. Choose the duration and decorative effects under HUD. Toggle the live speech waveform from the dialogue controls.
+- Execution and speech can animate together. Arcade adds task and interface sounds with independent volume controls under Voice. Choose Off to disable them.
+
+## 2.2.0
+
+- Character studio has Personality, Voice, Presets, Appearance and HUD sections. Work and Chat use example-free directions for conversational delivery. The eye shows the original. Technical checks can retain the source when a rewrite is unreliable.
+- Toggle HUD and resource panels above the avatar. Drag either instrument in the HUD preview to position the pair. The coding waterfall can display recent added source lines on screen. Choose Samples only or Off for privacy.
+- Usage shows local reset times when supplied by Codex. Diagnostics provides operation timings and optional session-specific GGUF selection for translation and Chat. Check releases contacts GitHub on demand.
+- The compact window stays on top. Optional wake listening uses the Windows recognizer for this session, including while minimized. It only restores the window. Screen snipping opens Windows selection and requires pasting the capture.
+- Notebook supports nested Markdown and canvas files. Ctrl+B toggles the vault tree. Ctrl+S saves. Live editing reveals Markdown syntax on the active line. Use Source for raw text and Preview for full Markdown. Follow internal links by clicking rendered text. Drag a canvas card by its header, double-click text to edit, or connect the selected card to another. Save creates a local backup and checks for external edits.
+
+## 2.1.5
+
+- Japanese translation retries invalid language output and skips failed speech without switching to an English voice.
+
 ## 2.1.4
 
 Choose **Character studio → Voice → Voice filter**. Robot adds metallic modulation, Radio narrows the frequency range, Hologram adds a shimmering double and Warm softens the highs. Adjust filter strength during playback or select Off for the original voice. Filters run locally on speech and previews only. Off is the default.

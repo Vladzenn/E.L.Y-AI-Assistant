@@ -1,4 +1,6 @@
-import { Flairs, scan } from './hud'
+import { Dashboard } from './instruments'
+import { CodeRain } from './rain'
+import { scan } from './hud'
 import { stylePalette, texture } from './renderStyles'
 import { useEffect, useRef } from 'react'
 import { sketch } from './portrait'
@@ -14,13 +16,28 @@ export function emotion(text: string) {
   if (text.includes('?')) return 'Curious'
   return 'Auto'
 }
-export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string }) {
+export function Avatar({
+  phase,
+  mood = 'Auto',
+  live = false,
+}: {
+  phase: string
+  mood?: string
+  live?: boolean
+}) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const pointer = useRef<{ x: number; y: number } | null>(null)
   const tilt = useRef(0)
+  const workPhase = live && state.busy && !state.requests.length ? state.phase : phase
+  const showHud =
+    live && state.editHud ? true : state.mini ? pref.miniHud : !pref.hudHidden && pref.hud !== 'Off'
   const tracking =
-    phase === 'Executing' &&
+    (phase === 'Executing' ||
+      phase === 'Editing' ||
+      (state.busy && ['Executing', 'Editing'].includes(state.phase))) &&
+    !pref.hudHidden &&
     pref.hud !== 'Off' &&
-    pref.hudPanels !== 'None' &&
+    (pref.resources || pref.hudPanels !== 'None') &&
     pref.hudPanelOpacity > 0 &&
     pref.hudGaze &&
     motionAllowed()
@@ -37,7 +54,7 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     ahoge,
     bangs,
     locks,
-    fps,
+    fps: targetFps,
     nose,
     faceShape,
     iris,
@@ -49,6 +66,10 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     trim,
     earrings,
   } = pref
+  const fps = Math.min(
+    targetFps,
+    pref.performanceMode === 'Gaming' ? 8 : pref.performanceMode === 'Eco' ? 15 : 60,
+  )
   useEffect(() => {
     if (!state.visible || !avatar) return
     const canvas = ref.current!,
@@ -154,7 +175,7 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
       const left = (w - size) / 2,
         top = (h - size) / 2
       g.clearRect(0, 0, w, h)
-      const focus = tracking ? scan(elapsed, pref.hudSpeed) : null
+      const focus = tracking ? scan(now / 1000, pref.hudSpeed) : null
       const next = focus ? (focus.eyes < -0.45 ? 'west' : focus.eyes > 0.45 ? 'east' : '') : ''
       if (next !== direction) {
         direction = next
@@ -162,8 +183,14 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
         else delete root.dataset.look
       }
       const look = {
-        scanX: focus?.eyes,
-        scanY: focus ? (pref.hudLift - 40) * 0.25 : 0,
+        scanX: focus?.eyes ?? (pref.pointerLook && motion && idle ? pointer.current?.x : undefined),
+        scanY: focus
+          ? pref.resources
+            ? 7
+            : (pref.hudLift - 40) * 0.25
+          : pref.pointerLook && idle
+            ? (pointer.current?.y ?? 0)
+            : 0,
         scanHead: focus?.head ?? 0,
         renderer,
         nose,
@@ -199,7 +226,7 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
         fade.addColorStop(0, 'transparent')
         fade.addColorStop(1, '#fff')
         target.fillStyle = fade
-        target.fillRect(-100, hem - 58, 700, 150)
+        target.fillRect(-1000, hem - 58, 2500, 2500)
         target.restore()
         if (pixel) {
           g.imageSmoothingEnabled = false
@@ -322,31 +349,46 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     bangs,
     locks,
     fps,
+    pref.pointerLook,
+    pref.resources,
     state.visible,
   ])
   return (
     <div
+      onPointerMove={
+        pref.pointerLook
+          ? (e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              pointer.current = {
+                x: (2 * (e.clientX - r.left)) / r.width - 1,
+                y: 12 * ((e.clientY - r.top) / r.height - 0.5),
+              }
+            }
+          : undefined
+      }
+      onPointerLeave={() => (pointer.current = null)}
       className={motionAllowed() ? 'face' : 'face still'}
       style={{ '--portrait-size': zoom + 'cqmin' } as React.CSSProperties}
     >
-      {pref.hud !== 'Off' && state.visible && (
+      {showHud && state.visible && <CodeRain phase={workPhase} />}
+      {showHud && state.visible && (
         <svg
           viewBox="0 0 500 400"
           aria-hidden="true"
           className="orbitHud"
           style={{
-            color: /approval/i.test(phase)
+            color: /approval/i.test(workPhase)
               ? '#ffc975'
-              : /error/i.test(phase)
+              : /error/i.test(workPhase)
                 ? '#ff8598'
                 : pref.hudColor,
             opacity: pref.hudOpacity / 100,
             animationDuration:
-              ((/execut|edit/i.test(phase)
+              ((/execut|edit/i.test(workPhase)
                 ? 2
-                : /think|search/i.test(phase)
+                : /think|search/i.test(workPhase)
                   ? 5
-                  : /speak|listen/i.test(phase)
+                  : /speak|listen/i.test(workPhase)
                     ? 3
                     : 28) *
                 100) /
@@ -386,7 +428,7 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
               <g transform="translate(28 190)">
                 {[4, 13, 23, 10, 17].map((h, k) => (
                   <rect
-                    className={/speak|listen|think/i.test(phase) ? 'signal' : ''}
+                    className={/speak|listen|think/i.test(workPhase) ? 'signal' : ''}
                     key={k}
                     x={k * 6}
                     y={-h / 2}
@@ -401,7 +443,11 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
           ))}
         </svg>
       )}
-      {pref.hud !== 'Off' && state.visible && <Flairs phase={phase} />}
+      {showHud && state.visible && (
+        <>
+          <Dashboard phase={workPhase} live={live} />
+        </>
+      )}
       <canvas data-renderer={renderer} ref={ref} aria-label={'E.L.Y · ' + phase} />
     </div>
   )

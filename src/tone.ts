@@ -1,3 +1,5 @@
+const delivery =
+  ' Speak informally, like a real conversation with someone you know. Use everyday phrasing and varied sentence lengths. Add occasional natural filler words for hesitation, acknowledgment or thinking aloud. Match the character and emotion. Vary their wording and placement, leave some lines direct, and avoid repeating an opening.'
 export const levels = ['Natural', 'Expressive', 'Theatrical']
 const acting: Record<string, string[]> = {
   Direct: [
@@ -41,6 +43,7 @@ export function exaggerationPrompt(key: string, level: number) {
     instruction +
     ' ' +
     (acting[key]?.[index] || '') +
+    delivery +
     ' Never paste a greeting or catchphrase onto a verbatim answer. Keep all facts and commitments, including uncertainty.'
   )
 }
@@ -63,6 +66,7 @@ export function workDirection(
     intensity +
     '/100. ' +
     mood +
+    delivery +
     ' Address ' +
     name +
     ' only if addressed in the input.'

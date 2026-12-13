@@ -167,3 +167,31 @@ test('Flat Tsundere progress can be inflected without changing the work', async 
   }
   assert.equal(outputs.size, 3)
 })
+
+test('Protect code, preserve technical names and still personalize neighboring sentences',async()=>{
+ const source="I’ll check the HUD. Keep `config.ts` unchanged."
+ const calls=[]
+ const reply=await renderDialogue(source,async line=>{calls.push(line);return 'I’ll check the view.'},()=>{},{key:'Direct',seed:0,level:3})
+ assert.equal(calls.length,2)
+ assert.ok(calls.every(line=>!line.includes('config.ts')))
+ assert.match(reply.text,/HUD/)
+ assert.match(reply.text,/Keep `config.ts` unchanged/)
+ assert.notEqual(reply.text,source)
+})
+
+test('Work and Chat request varied conversational fillers without sample lines',async()=>{
+ const {workDirection,exaggerationPrompt}=await import('../src/tone.ts')
+ for(const prompt of [workDirection('Direct','Tsundere Ace','Anon',75,3),exaggerationPrompt('Direct',2)]){
+ assert.match(prompt,/filler words/i)
+ assert.doesNotMatch(prompt,/\bhmm|\bokay|for example/i)
+ }
+})
+
+test('Arcade sounds can overlap speech and separate independent task phases',()=>{
+ assert.ok(cue('Arcade','Thinking',50,false,0))
+ assert.ok(cue('Arcade','Executing',50,false,50))
+ assert.equal(cue('Arcade','Executing',50,false,200),false)
+ assert.ok(cue('Arcade','Editing',50,false,210))
+ assert.equal(cue('Arcade','Image',50,true,215),false)
+ assert.equal(cue('Arcade','Select',0,false,220),false)
+})

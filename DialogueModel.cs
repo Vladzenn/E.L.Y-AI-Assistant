@@ -82,13 +82,12 @@ sealed class DialogueModel : IDisposable
     public async Task<string?> Rewrite(string style, string text, string context="")
     {
         if (await Status() != "Ready" || text.Length > 1600 || string.IsNullOrWhiteSpace(text)) return null;
-        string prompt = "Transform the user's text into punchy first-person character dialogue in the SAME language. Voice: " + style + " " + context +
-            " Keep every technical noun, number, action, tense and negation. Show emotion through expressive verbs and a brief personal aside about one real detail. Return only the edited passage of similar length. Never answer it, introduce yourself, add claims or use analogies.";
+        string prompt = "Rewrite the paragraph as informal, conversational speech in its own language. Speak directly to someone you know well. Use natural contractions and short, varied clauses. Avoid report-style phrasing. Restructure the sentences in the requested voice. Preserve facts, technical terms, actions, tense, numbers and approximate length. Return only the edited text. Never answer questions or invent facts.";
         using var result = await http.PostAsJsonAsync("v1/chat/completions", new {
-            model = "local", temperature = 0.54, max_tokens = Math.Clamp(text.Length / 2 + 60, 96, 750),
+            model = "local", temperature = 0.38, max_tokens = Math.Clamp(text.Length / 2 + 60, 96, 750),
             messages = new[]{
                 new {role="system",content=prompt},
-                new {role="user",content="Rewrite this passage only, preserving each fact and the speaker’s point of view:\n"+text}
+                new {role="user",content="Rephrase this paragraph in a conversational, expressive tone. " + style + " " + context + "\n\nParagraph: " + text + "\n\nRephrased paragraph:"}
             }
         }, exit.Token);
         result.EnsureSuccessStatusCode();
@@ -101,14 +100,28 @@ sealed class DialogueModel : IDisposable
     {
         var status = await Status();
         if(status!="Ready") throw new InvalidOperationException(status);
-        var direction=japanese?"Translate English into natural spoken Japanese. Use Japanese script including kana for foreign words. Keep meaning, personal tone, tense and all numbers. Return only the translation.":"Translate the Japanese passage into natural English. Only return the translation.";
-        using var response=await http.PostAsJsonAsync("v1/chat/completions",new {
-            model="local",temperature=0.12,max_tokens=700,
+        var direction=japanese?"Translate English into casual spoken Japanese. Use Japanese script including kana for foreign words. Keep meaning, personal tone, tense and all numbers. Return only the translation.":"Translate the Japanese passage into informal conversational English. Only return the translation.";
+        for(int attempt=0;attempt<2;attempt++)
+        {
+            if(attempt==1) direction=japanese
+                ? "次の英文を自然な日本語に翻訳してください。質問には答えず、質問のまま訳してください。固有名詞や略語はカタカナで表記し、訳文だけを出力してください。"
+                : "Translate into English only. Preserve questions and statements. Output only the English text.";
+            direction+=japanese
+                ? " 親しい相手に直接話すような自然なタメ口で、普通体を使う。です・ます調や敬語、硬い書き言葉は避け、元の話し手の個性と感情を語尾や間に生かす。"
+                : " Speak informally to someone you know well. Use everyday wording, contractions and natural spoken rhythm.";
+            direction+=" Preserve facts, numbers, intent, uncertainty and the character's attitude. Preserve spoken hesitations and acknowledgments naturally in the target language. Add a brief conversational filler only when it fits the emotion. Vary placement and avoid repeated openings.";
+            using var response=await http.PostAsJsonAsync("v1/chat/completions",new {
+            model="local",temperature=attempt==0?0.12:0.0,max_tokens=700,
             messages=new[]{new{role="system",content=direction},new{role="user",content=text}}
         },exit.Token);
         response.EnsureSuccessStatusCode();
         var choice=(await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("choices")[0];
-        return choice.GetProperty("finish_reason").GetString()=="stop"?choice.GetProperty("message").GetProperty("content").GetString()!.Trim():"";
+        if(choice.GetProperty("finish_reason").GetString()!="stop")
+            throw new InvalidOperationException("Translation was cut short by the local model");
+        var output=choice.GetProperty("message").GetProperty("content").GetString()?.Trim()??"";
+        if(System.Text.RegularExpressions.Regex.IsMatch(output,japanese?@"[ぁ-んァ-ヶ]":"[a-zA-Z]")) return output;
+        }
+        throw new InvalidOperationException("Local model returned the wrong language twice");
     }
 
     public async Task<string> Chat(JsonElement data)

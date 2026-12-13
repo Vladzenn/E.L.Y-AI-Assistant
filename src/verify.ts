@@ -71,13 +71,13 @@ export async function verify(path: string) {
     facts.push(s.items.map((i) => i.type).join(','))
     const id = s.thread
     facts.push('turn ' + s.phase + ' ' + s.policy)
-    await manage(id, 'ELY verification')
+    await manage(id, 'Rename', 'ELY verification')
     reset()
     await resume(id)
     if (!s.items.some((i) => i.type === 'agentMessage' && i.text?.includes('ELY_STORED')))
       throw Error('missing agent message')
     facts.push('resumed ' + s.title + ' ' + s.items.length)
-    await manage(id)
+    await manage(id, 'Archive')
     facts.push('archived')
   } catch (e) {
     facts.push('failed ' + e)
