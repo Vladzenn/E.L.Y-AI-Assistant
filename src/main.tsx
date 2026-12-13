@@ -792,6 +792,7 @@ function App() {
       return
     }
     if (s.chatMode) {
+      if (pref.webChat) return
       s.chatDrawer = !s.chatDrawer
       refresh()
       return
@@ -878,6 +879,7 @@ function App() {
     >
       <header className="top">
         <button
+          hidden={!book && s.chatMode && pref.webChat}
           title={book ? 'Notebook sidebar · Ctrl B' : 'Projects and conversations · Ctrl B'}
           aria-expanded={book ? pref.notebookSide : undefined}
           onClick={toggle}
@@ -949,7 +951,7 @@ function App() {
                 s.chatMode = !!i
                 setDrawer(false)
                 refresh()
-                if (s.chatMode && !s.localBusy)
+                if (s.chatMode && !pref.webChat && !s.localBusy)
                   void host('dialogueStatus', true).then((v) => {
                     s.dialogueStatus = v
                     refresh()

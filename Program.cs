@@ -318,6 +318,9 @@ sealed partial class Desktop : Form
             object? value = null;
             switch (msg.GetProperty("op").GetString())
             {
+                case "webChatBounds": await PositionChat(msg.GetProperty("data")); break;
+                case "webChatReply": value = await ReadChatReply(msg.GetProperty("data").GetBoolean()); break;
+                case "webChatReload": chatView?.CoreWebView2?.Navigate(ChatHome); break;
 
 #if DEBUG
                 case "verifyHide":

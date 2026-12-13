@@ -164,6 +164,11 @@ try {
             setTimeout(() => incoming({ id: host, result: line }), 1)
             return
           }
+          if (op === 'webChatReply') {
+            const result = { path: '/c/test', busy: window.generating, text: data ? 'Online reply!' : '' }
+            setTimeout(() => incoming({ id: host, result }), 1)
+            return
+          }
           if (op === 'chatLocal') {
             window.localRequest = data
             setTimeout(() => incoming({ id: host, result: window.longReply || 'Local reply!' }), 1)
@@ -487,9 +492,11 @@ try {
   await page.keyboard.press('Control+,')
   const mic = page.getByRole('button', { name: 'Start voice typing' })
   const hotkey = page.getByLabel('Shortcut key')
-  const sounds = page.getByLabel('Task sounds', { exact: true })
-  assert.equal(await sounds.inputValue(), 'Arcade')
-  await sounds.selectOption('All')
+  const sounds = page.getByLabel('Sound effects', { exact: true })
+  const thinking = page.getByRole('checkbox', {name:'Thinking', exact:true})
+  await thinking.click()
+  await page.getByTitle('Preview Thinking').and(page.locator(':disabled')).waitFor()
+  assert.ok(await page.getByTitle('Preview Completed').isEnabled())
   await page.evaluate(() => {
     window.pings = 0
     const start = OscillatorNode.prototype.start
@@ -503,9 +510,9 @@ try {
   const muteEffects = page.getByLabel('Mute speech and sound effects')
   const sample = page.getByRole('button', { name: 'Completed', exact: true })
   await muteEffects.click()
-  await page.locator('.effectSamples button:disabled').first().waitFor()
+  await sample.and(page.locator(':disabled')).waitFor()
   assert.ok(await sample.isDisabled())
-  await sounds.selectOption('Arcade')
+  assert.ok(!(await thinking.isChecked()))
   await page
     .locator('.settings button:enabled')
     .first()
@@ -513,10 +520,11 @@ try {
   assert.equal(await page.evaluate(() => window.pings), 2)
   await muteEffects.click()
   await page.locator('.effectSamples button:enabled').first().waitFor()
-  assert.equal(await sounds.inputValue(), 'Arcade')
+  assert.ok(await sounds.isChecked())
   await sample.click()
   await page.waitForFunction(() => window.pings === 4)
-  await sounds.selectOption('Off')
+  await sounds.click()
+  await page.locator('.effectSamples').waitFor({ state: 'hidden' })
   const engine = page.getByLabel('Engine', { exact: true })
   await engine.selectOption('Kokoro')
   await page.locator('option[value=ely_rin]').waitFor({ state: 'attached' })
@@ -861,6 +869,10 @@ try {
   await emit('item/completed', { item: { id: 'overlap', type: 'commandExecution' } })
   await page.getByTitle('Stop speech').click()
   assert.ok(await page.locator('.companion .rain > div').count())
+  const drops = page.locator('.companion .rain > div')
+  await drops.nth(1).waitFor()
+  const starts = await drops.evaluateAll(nodes => nodes.map(n => n.getAnimations()[0].startTime))
+  assert.ok(starts[1] - starts[0] > 2000, 'Waterfall blocks should enter separately')
 
   const sampleImage = await page.evaluate(
     () => (window.png = document.createElement('canvas').toDataURL().split(',')[1]),
@@ -1086,6 +1098,15 @@ try {
   await page.getByTitle('Send locally').click()
   await page.getByText('Local reply!', { exact: true }).waitFor()
   await page.waitForFunction(() => window.played.at(-1) === 'Local reply!')
+  await page.evaluate(() => window.generating = true)
+  await page.locator('.chatModes').getByText('Online').click()
+  await page.locator('.onlineChat .face').waitFor()
+  await page.locator('.webCaption').getByText('Thinking…').waitFor()
+  await page.evaluate(() => window.generating = false)
+  await page.waitForFunction(() => window.played.at(-1) === 'Online reply!')
+  assert.ok(await page.evaluate(() => !localStorage['ely.rooms'].includes('Online reply!')))
+  await page.locator('.chatModes').getByText('Local').click()
+  await page.getByText('Local reply!', { exact: true }).waitFor()
   assert.equal(await page.evaluate(() => 'example' in window.rewriteRequest), false)
   assert.match(await page.evaluate(() => window.localRequest.messages[0].content), /Exaggeration 3/)
   await page.getByTitle('Character studio', { exact: true }).click()

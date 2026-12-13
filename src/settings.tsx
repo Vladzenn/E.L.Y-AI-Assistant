@@ -325,31 +325,31 @@ function Voice() {
       </details>
       <h3>Sounds &amp; notifications</h3>
       <small>
-        Arcade adds interface, image, approval, editing and error cues. Task sounds soften during
-        speech and pause during dictation.
+        Check each sound you want to hear. Sounds soften during speech and pause during dictation.
       </small>
-      <Select
-        name="Task sounds"
-        value={pref.effects}
-        options={[
-          ['Off'],
-          ['Arcade', 'Arcade · all task and interface sounds'],
-          ['Completion', 'Completion only'],
-          ['All', 'Thinking, executing and completion'],
-        ]}
-        set={(effects) => save({ effects })}
+      <Check
+        name="Sound effects"
+        value={pref.effects !== 'Off'}
+        set={(enabled) => save({ effects: enabled ? 'Arcade' : 'Off' })}
       />
       {pref.effects !== 'Off' && (
         <>
           <Range name="Effects volume" field="effectVolume" min={0} max={100} />
-          {pref.effects === 'Arcade' && (
-            <Range name="Interface volume" field="uiVolume" min={0} max={100} />
-          )}
+          <Range name="Interface volume" field="uiVolume" min={0} max={100} />
           <div className="effectSamples">
             {cues.map((phase) => (
+              <div key={phase}>
+              <Check
+                name={phase}
+                value={!pref.disabledSounds.includes(phase)}
+                set={(enabled) => save({ disabledSounds: enabled
+                  ? pref.disabledSounds.filter(sound => sound !== phase)
+                  : [...pref.disabledSounds, phase] })}
+              />
               <button
-                key={phase}
-                disabled={pref.mute}
+                title={'Preview ' + phase}
+                aria-label={phase}
+                disabled={pref.mute || pref.disabledSounds.includes(phase)}
                 className="outline"
                 onClick={() =>
                   void chime(
@@ -359,8 +359,8 @@ function Voice() {
                 }
               >
                 <Play />
-                {phase}
               </button>
+              </div>
             ))}
           </div>
         </>

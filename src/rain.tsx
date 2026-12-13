@@ -1,4 +1,4 @@
-import { memo, useState, useEffect } from 'react'
+import { useRef, useState, useEffect } from 'react'
 import { pref, state } from './store'
 import type { Row } from './client'
 
@@ -90,54 +90,63 @@ export function snippet(rows: Row[], live: boolean) {
       : []
   return lines.length >= 3 ? lines.slice(0, 28) : samples[lang]
 }
-// A lane keeps the same text until its last line has left the viewport.
-const Lane = memo(function Lane({
-  i,
-  text,
-  running,
-  speed,
-}: {
-  i: number
-  text: string
-  running: boolean
-  speed: number
-}) {
-  const [pass, set] = useState<{ lines: string[]; id: number } | null>(null)
+type Drop = { id: number; text: string }
+
+// Keep a short queue between editing bursts. Updating a snippet must never
+// restart the clock or change the text of a block already on screen.
+function Waterfall({ text, count, speed }: { text: string; count: number; speed: number }) {
+  const [falling, setFalling] = useState<Drop[]>([])
+  const queue = useRef<string[]>([])
+  const serial = useRef(0)
+  const last = useRef(-Infinity)
+  const [tick, advance] = useState(0)
   useEffect(() => {
-    if (!running || pass) return
-    const launch = () => set({ lines: text.split('\n'), id: 0 })
-    if (!i) {
-      launch()
-      return
-    }
-    const timer = setTimeout(launch, (i * 70000) / speed)
+    const pending = queue.current
+    pending.splice(count)
+    if (text && pending.length === count) pending[count - 1] = text
+    while (text && pending.length < count) pending.push(text)
+    if (!pending.length) return
+    // At normal speed, space three blocks across an eight-second descent.
+    // Even at maximum density leave a clear gap between successive starts.
+    const gap = (Math.max(2200, 8000 / count) * 100) / speed
+    const timer = setTimeout(
+      () => {
+        const drop = { id: serial.current++, text: pending.shift()! }
+        last.current = performance.now()
+        setFalling((items) => [...items, drop])
+        advance((n) => n + 1)
+      },
+      Math.max(0, gap - (performance.now() - last.current)),
+    )
     return () => clearTimeout(timer)
-  }, [running, pass, i, speed, text])
-  if (!pass) return null
-  return (
-    <div
-      key={pass.id}
-      onAnimationEnd={() => set(running ? { lines: text.split('\n'), id: pass.id + 1 } : null)}
-      style={{
-        animationDuration: ((8 + i * 0.9) * 100) / speed + 's',
-        left: i % 2 ? 'auto' : 1 + (i % 3) * 3 + '%',
-        right: i % 2 ? (i % 3) * 3 + 1 + '%' : 'auto',
-      }}
-    >
-      {Array.from({ length: 10 }, (_, k) => (
-        <div
-          key={k}
-          style={{
-            marginLeft: (Math.sin(k * 0.61 + i * 3) + 1) * 9 + '%',
-            opacity: Math.min(1, (k + 1) / 4, (10 - k) / 4),
-          }}
-        >
-          {pass.lines[(i * 5 + k) % pass.lines.length]}
-        </div>
-      ))}
-    </div>
-  )
-})
+  }, [text, count, speed, tick])
+  return falling.map(({ id: i, text }) => {
+    const lines = text.split('\n')
+    return (
+      <div
+        key={i}
+        onAnimationEnd={() => setFalling((items) => items.filter((item) => item.id !== i))}
+        style={{
+          animationDuration: 800 / speed + 's',
+          left: i % 2 ? 'auto' : 1 + (i % 3) * 3 + '%',
+          right: i % 2 ? (i % 3) * 3 + 1 + '%' : 'auto',
+        }}
+      >
+        {Array.from({ length: 10 }, (_, k) => (
+          <div
+            key={k}
+            style={{
+              marginLeft: (Math.sin(k * 0.61 + i * 3) + 1) * 9 + '%',
+              opacity: Math.min(1, (k + 1) / 4, (10 - k) / 4),
+            }}
+          >
+            {lines[(i * 5 + k) % lines.length]}
+          </div>
+        ))}
+      </div>
+    )
+  })
+}
 export function CodeRain({ phase }: { phase: string }) {
   const executing = ['Executing', 'Editing'].includes(phase)
   if (
@@ -167,9 +176,12 @@ export function CodeRain({ phase }: { phase: string }) {
       className="rain"
       style={{ color, opacity: Math.min(1, (pref.fallOpacity * pref.vfx) / 6000) }}
     >
-      {Array.from({ length: Math.min(6, Math.max(1, pref.fallDensity)) }, (_, i) => (
-        <Lane key={i} i={i} text={text} speed={pref.fallSpeed} running={executing} />
-      ))}
+      <Waterfall
+        key={pref.waterfall + ':' + state.thread}
+        count={Math.min(6, Math.max(1, pref.fallDensity))}
+        text={text}
+        speed={pref.fallSpeed}
+      />
     </div>
   )
 }

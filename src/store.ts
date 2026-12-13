@@ -1,4 +1,4 @@
-import { cue, chime, stopEffects } from './sounds'
+import { cue, cues, chime, stopEffects } from './sounds'
 import { portraitDefaults } from './renderStyles'
 import { quotaError, resetTime } from './usage'
 import { instructions } from './identity'
@@ -79,6 +79,7 @@ export const defaults = {
   scene: 'Moonlight',
   speedText: 0,
   chatRead: true,
+  webChat: false,
   chatReadVersion: 2,
   suggest: true,
   learn: false,
@@ -114,6 +115,7 @@ export const defaults = {
   voiceFilter: 'Off',
   filterStrength: 65,
   effects: 'Arcade',
+  disabledSounds: [] as string[],
   effectsVersion: 2,
   uiVolume: 32,
   effectVolume: 52,
@@ -166,6 +168,10 @@ export const pref: Settings = {
         effectsVersion: 2,
       }),
   chatRead: saved.chatReadVersion === 2 ? (saved.chatRead ?? true) : true,
+  effects: saved.effects === 'Off' ? 'Off' : 'Arcade',
+  disabledSounds: saved.disabledSounds ?? cues.filter(phase =>
+    saved.effects === 'Completion' ? phase !== 'Completed' :
+    saved.effects === 'All' ? !['Completed','Thinking','Executing'].includes(phase) : false),
   linkPersona: saved.linkPersona ?? (!saved.chatPersona || saved.chatPersona === saved.personality),
   personality: saved.personality ?? (saved.professor === false ? 'Neutral' : 'Professor'),
 }
@@ -957,7 +963,7 @@ function record(item: Row, turn: string, completed = false, old = false) {
   refresh()
 }
 function sound(phase: string) {
-  if (pref.mute) return
+  if (pref.mute || pref.disabledSounds.includes(phase)) return
   const rich = pref.effects === 'Arcade'
   const volume = phase === 'Open' || phase === 'Select' ? pref.uiVolume : pref.effectVolume
   const duck = state.speaking && !state.paused

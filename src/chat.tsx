@@ -2,6 +2,7 @@ import { Conversation, LibraryFilter } from './conversations'
 import { useDialoguePage } from './language'
 import { exaggerationPrompt } from './tone'
 import { VoiceToggle } from './voiceToggle'
+import { OnlineChat } from './onlineChat'
 import { useState, useEffect, useRef } from 'react'
 import {
   BookOpen,
@@ -182,14 +183,14 @@ export function Chat() {
     [image, picture] = useState(''),
     [stats, report] = useState('')
   useEffect(() => {
-    if (s.chatMode && s.dialogueStatus === 'Ready' && !s.settings)
+    if (s.chatMode && !pref.webChat && s.dialogueStatus === 'Ready' && !s.settings)
       void host('modelInfo')
         .then((x) => {
           enableVision(!!x?.vision)
           if (x?.name) s.localModel = x.name
         })
         .catch(() => enableVision(false))
-  }, [s.chatMode, s.dialogueStatus, s.settings])
+  }, [s.chatMode, pref.webChat, s.dialogueStatus, s.settings])
   const listening = useRef(false)
   const end = useRef<HTMLDivElement>(null)
   const room = active,
@@ -207,6 +208,7 @@ export function Chat() {
     last,
     pages[page] || pages[0],
     last?.role === 'assistant' &&
+      !pref.webChat &&
       s.chatMode &&
       !s.notebook &&
       !s.speaking &&
@@ -311,7 +313,7 @@ export function Chat() {
         !memories.some((m) => m.text === text)
       )
         memories.unshift({ text: text.slice(0, 300), scope: pref.chatPersona })
-      if (s.chatMode && !s.notebook && (pref.chatRead || listening.current))
+      if (s.chatMode && !pref.webChat && !s.notebook && (pref.chatRead || listening.current))
         replay({ text: content, message: answer, kind: 'Chat' }, true)
       s.dialogueStatus = 'Ready'
     } catch (e) {
@@ -327,14 +329,14 @@ export function Chat() {
     end.current?.scrollIntoView({ block: 'nearest' })
   }, [lines.length, log, room])
   useEffect(() => {
-    if (s.speaking || !pref.autoPage || log || page >= pages.length - 1 || busy || !s.chatMode)
+    if (pref.webChat || s.speaking || !pref.autoPage || log || page >= pages.length - 1 || busy || !s.chatMode)
       return
     const id = setTimeout(
       () => turn(page + 1),
       Math.max(3500, shown.length * Math.max(55, pref.speedText)),
     )
     return () => clearTimeout(id)
-  }, [page, shown, log, busy, s.speaking, pref.autoPage, s.chatMode])
+  }, [page, shown, log, busy, s.speaking, pref.autoPage, s.chatMode, pref.webChat])
   function hangUp() {
     listening.current = false
     setHands(false)
@@ -365,6 +367,7 @@ export function Chat() {
   useEffect(() => {
     if (
       !pref.proactive ||
+      pref.webChat ||
       s.notebook ||
       !s.chatMode ||
       !s.visible ||
@@ -387,6 +390,7 @@ export function Chat() {
     s.chatMode,
     s.notebook,
     pref.proactive,
+    pref.webChat,
     s.visible,
     busy,
     draft,
@@ -480,6 +484,28 @@ export function Chat() {
             (match(roomTitle(r)) || r.lines.some((x) => match(x.content))),
         )
   const menu = s.chatDrawer || !!panel
+  const switcher = (
+    <div className="modes chatModes" role="group" aria-label="Chat mode">
+      {['Online', 'Local'].map((label, index) => (
+        <button key={label} className={pref.webChat === !index ? 'chosen' : ''}
+          aria-pressed={pref.webChat === !index}
+          disabled={blocked}
+          title={blocked ? 'Finish the local reply or microphone session first' : label}
+          onClick={() => {
+            if (pref.webChat === !index) return
+            stop()
+            s.chatDrawer = false
+            open('')
+            save({webChat: !index})
+            if (index || !pref.translateDialogue)
+              void host('dialogueStatus', !!index).then(status => {
+                s.dialogueStatus = status
+                refresh()
+              }).catch(e => warn(String(e)))
+          }}>{label}</button>
+      ))}
+    </div>
+  )
   return (
     <section
       className={
@@ -505,6 +531,7 @@ export function Chat() {
           }}
         />
       )}
+      {pref.webChat ? <OnlineChat switcher={switcher} /> : <>
       {menu && (
         <aside className="localNav">
           <div>
@@ -880,6 +907,7 @@ export function Chat() {
       )}
       <main>
         <div className="localTools">
+          {switcher}
           {!immersive && (
             <>
               <select
@@ -1124,6 +1152,7 @@ export function Chat() {
           </button>
         </div>
       </main>
+      </>}
     </section>
   )
 }
