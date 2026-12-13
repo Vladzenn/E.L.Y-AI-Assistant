@@ -94,6 +94,34 @@ try {
     Object.defineProperty(window.chrome, 'webview', {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
+          if (op === 'metrics') {
+            setTimeout(
+              () =>
+                incoming({
+                  id: host,
+                  result: {
+                    cpu: 18,
+                    gpu: 12,
+                    ram: 42,
+                    drives: [{ name: 'C:', free: 70000000000, total: 200000000000 }],
+                  },
+                }),
+              1,
+            )
+            return
+          }
+          if (op === 'notebook' || op === 'reminders') {
+            const result =
+              op === 'reminders'
+                ? data
+                  ? [data]
+                  : []
+                : data.file
+                  ? { text: 'Example', hash: 'hash' }
+                  : { title: 'Vault', files: ['Example.md'] }
+            setTimeout(() => incoming({ id: host, result }), 1)
+            return
+          }
           if (op === 'rewrite') window.rewriteRequest = data
           if (op === 'dialogueStatus' || op === 'rewrite') {
             const line =
@@ -103,13 +131,15 @@ try {
                   : 'Off'
                 : data.text.startsWith('The build passed.')
                   ? 'Case update. ' + data.text
-                  : data.text
+                  : data.text.includes('hmph')
+                    ? data.text.replace('I will test', 'I will carefully test')
+                    : data.text
             setTimeout(() => incoming({ id: host, result: line }), 1)
             return
           }
           if (op === 'chatLocal') {
             window.localRequest = data
-            setTimeout(() => incoming({ id: host, result: 'Local reply!' }), 1)
+            setTimeout(() => incoming({ id: host, result: window.longReply || 'Local reply!' }), 1)
             return
           }
           if (op === 'clipboardFiles') {
@@ -140,6 +170,7 @@ try {
           if (op === 'speak') {
             window.lastVoice = data
             window.played.push(data.text)
+            if (window.longReply) setTimeout(() => incoming({ id: host, result: 'dummy' }), 5)
             return
           }
           if (r) window.sent.push(r)
@@ -332,7 +363,7 @@ try {
   const engine = page.getByLabel('Engine', { exact: true })
   await engine.selectOption('Kokoro')
   await page.locator('option[value=ely_rin]').waitFor({ state: 'attached' })
-  assert.equal(await page.getByLabel('Voice', { exact: true }).locator('option').count(), 21)
+  assert.equal(await page.getByLabel('Voice', { exact: true }).locator('option').count(), 26)
   await page.getByLabel('Voice', { exact: true }).selectOption('ely_rin')
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
   await page.waitForFunction(() => window.lastVoice?.kokoro === 'ely_rin')
@@ -370,8 +401,10 @@ try {
   assert.equal(await page.getByLabel('Trim', { exact: true }).inputValue(), 'Monochrome')
   assert.equal(await page.getByLabel('Hair', { exact: true }).locator('option').count(), 12)
   assert.equal(await page.getByLabel('Clothing', { exact: true }).locator('option').count(), 23)
-  await page.getByText('Case update. I found the bug. Time to try a fix.').waitFor()
+  await page.getByText(/A cool, deadpan anime detective/).waitFor({ state: 'attached' })
   const studio = page.getByRole('dialog')
+  await studio.getByLabel('Floating HUD').selectOption('Orbit')
+  await page.locator('.companion .orbitHud').waitFor({ state: 'attached' })
   const nameField = studio.getByLabel('Display name')
   assert.equal(await nameField.inputValue(), 'Anon')
   await nameField.fill('Yuna')
@@ -424,7 +457,7 @@ try {
   await page.getByLabel('Renderer', { exact: true }).selectOption('Vector')
   await page.getByLabel('Layout', { exact: true }).selectOption('Portrait')
   await page.waitForSelector('.portrait')
-  assert.equal(await page.locator('.work > .usageCard').count(), 1)
+  assert.equal(await page.locator('.companion > .usageCard').count(), 1)
   assert.equal(await page.locator('aside .usageCard').count(), 0)
   const preview = page.locator('.avatarPreview canvas')
   await preview.waitFor()
@@ -718,6 +751,9 @@ try {
     event('turn/completed', { turn: { status: 'completed', id: 'turn' } })
   })
   await page.waitForTimeout(650)
+  const latestButton = page.getByTitle('Latest', { exact: true })
+  if (await latestButton.isVisible()) await latestButton.click()
+  await page.locator('.agent').filter({ hasText: 'The build passed' }).waitFor()
   await page.getByTitle('Stop speech').click()
   await phase('Completed')
   assert.ok((await page.locator('.event').count()) < 150)
@@ -813,6 +849,8 @@ try {
   await page.getByLabel('Local message').fill('How was your day?')
   await page.getByTitle('Send locally').click()
   await page.getByText('Local reply!', { exact: true }).waitFor()
+  await page.waitForFunction(() => window.played.at(-1) === 'Local reply!')
+  assert.equal(await page.evaluate(() => 'example' in window.rewriteRequest), false)
   assert.match(await page.evaluate(() => window.localRequest.messages[0].content), /Exaggeration 3/)
   await page.getByTitle('Character studio', { exact: true }).click()
   await page.getByRole('button', { name: 'Moonlight', exact: true }).click()
@@ -849,10 +887,58 @@ try {
     await page.evaluate(() => JSON.stringify(window.localRequest).includes('I like anime')),
     false,
   )
+
+  await page.evaluate(() => {
+    window.longReply =
+      'Hmph! This is the first cue. This is the next sentence, after the sound ends.'
+    window.Audio = function () {
+      const el = document.createElement('audio')
+      el.play = async () => {
+        window.cueAudio = el
+        el.onplaying()
+      }
+      return el
+    }
+  })
+  await page.getByLabel('Local message').fill('Test captions')
+  await page.getByTitle('Send locally').click()
+  await page.waitForFunction(() => window.cueAudio)
+  await page.getByTitle('Pause voice').click()
+  assert.doesNotMatch(await page.locator('.quote').innerText(), /first cue/)
+  assert.equal(await page.locator('.storyText').innerText(), 'Hmph! This is the first cue.')
+  await page.getByTitle('Resume voice').click()
+  await page.evaluate(() => window.cueAudio.onended())
+  await page.locator('.storyText').filter({ hasText: 'This is the next sentence' }).waitFor()
+  assert.equal(
+    await page.locator('.storyText').innerText(),
+    'This is the next sentence, after the sound ends.',
+  )
   assert.equal((await turns()).length, calls.length)
   await page.getByRole('button', { name: 'Work', exact: true }).click()
   assert.equal(await draft.inputValue(), 'Keep this private draft')
   console.log('Passed offline mode, local chat isolation and temporary memory')
+  await page.setViewportSize({ width: 1360, height: 840 })
+  await page.getByTitle('Hide transcript').click()
+  await page.locator('.work').waitFor({ state: 'detached' })
+  await page.locator('.companion .composer').waitFor()
+  if (await page.locator('.body aside').isVisible())
+    await page.getByTitle(/Projects and conversations/).click()
+  await page.locator('.monitors').waitFor()
+  await page.getByText('18%', { exact: true }).waitFor()
+  await page.screenshot({ path: '.test/dashboard.png' })
+  await page.getByTitle('Show transcript').click()
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click()
+  await page.getByRole('button', { name: 'Example.md' }).click()
+  await page.getByLabel('Edit note').fill('A markdown note')
+  await page.keyboard.press('Control+s')
+  await page.getByText('Saved', { exact: true }).waitFor()
+  await page.getByTitle('Schedules and alarms').click()
+  await page.getByPlaceholder('Reminder', { exact: true }).fill('Test')
+  await page.locator('input[type=datetime-local]').fill('2035-01-01T21:00')
+  await page.getByText('Add alarm', { exact: true }).click()
+  await page.getByTitle('Delete alarm').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Work', exact: true }).click()
   assert.deepEqual(errors, [])
   console.log(
     'Passed nine states, rapid typing, permissions, queue, virtualization and manual layout',

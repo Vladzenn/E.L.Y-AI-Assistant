@@ -1,3 +1,4 @@
+import { Dashboard, Notebook, Reminders } from './dashboard'
 import { VoiceToggle } from './voiceToggle'
 import { parts } from './filter'
 import { Chat } from './chat'
@@ -21,6 +22,7 @@ import {
   TriangleAlert,
   Pencil,
   Archive,
+  PanelRight,
   PanelLeft,
   Settings2,
   Maximize,
@@ -62,7 +64,7 @@ import {
   readLimits,
   manage,
 } from './store'
-import { base, Workspace, CopyButton, Rich } from './workspace'
+import { base, Dock, Workspace, CopyButton, Rich } from './workspace'
 import './main.css'
 function Mark() {
   return (
@@ -418,7 +420,7 @@ function DialogueLog({ close }: { close: () => void }) {
     </div>
   )
 }
-function Companion() {
+function Companion({ portrait, dashboard }: { portrait: boolean; dashboard: boolean }) {
   const [log, openLog] = useState(false)
   const [original, showOriginal] = useState('')
   const [index, set] = useState(-1)
@@ -431,7 +433,7 @@ function Companion() {
     return () => window.removeEventListener('steered', follow)
   }, [])
   const all = s.history
-  const entry = all[index] || s.current?.source || all.at(-1)
+  const entry = all[index] || (s.current?.kind !== 'Chat' && s.current?.source) || all.at(-1)
   const raw = !!entry && (original === entry.key || !pref.translateDialogue)
   useEffect(() => {
     if (entry && !s.settings && !s.chatMode) void prepare(entry)
@@ -448,6 +450,12 @@ function Companion() {
     pref.exaggeration,
   ])
   const shown = entry ? displayed(entry, raw) : ''
+  const subtitle =
+    s.current?.kind !== 'Chat' &&
+    s.current?.source === entry &&
+    (!raw || s.current?.exact || !personal(entry))
+      ? s.current?.subtitle
+      : ''
   const [page, flip] = useState(0)
   const pages =
     pref.workPages &&
@@ -461,10 +469,14 @@ function Companion() {
     flip(0)
   }, [entry?.key, raw])
   useEffect(() => {
-    if (!pref.autoPage || p >= pages.length - 1 || entry?.pending || s.chatMode) return
+    if (s.speaking || !pref.autoPage || p >= pages.length - 1 || entry?.pending || s.chatMode)
+      return
     const clock = setTimeout(() => flip(p + 1), Math.max(4500, pages[p].length * 52))
     return () => clearTimeout(clock)
-  }, [entry?.key, p, shown, pref.autoPage, s.chatMode])
+  }, [entry?.key, p, shown, s.speaking, pref.autoPage, s.chatMode])
+  useEffect(() => {
+    if (subtitle && s.current?.lastCue) flip(pages.length - 1)
+  }, [subtitle, s.current?.lastCue, pages.length])
   const pos = all.findIndex((x) => x.key === entry?.key)
   const phase = status()
   useEffect(() => {
@@ -485,6 +497,7 @@ function Companion() {
         <WandSparkles />
       </button>
       <div className="stage">
+        {dashboard && <Dashboard />}
         {!s.chatMode && <Avatar mood={emotion(shown)} phase={phase} />}
         <div className="phase">
           <i />
@@ -494,19 +507,13 @@ function Companion() {
       {log && <DialogueLog close={() => openLog(false)} />}
       <div className="dialogue">
         <div className="line">
-          <label
-            title={
-              entry?.notice === 'Style assist'
-                ? 'Local character rules helped style this line'
-                : entry?.notice || 'Local dialogue'
-            }
-          >
+          <label title={entry?.notice || 'Local dialogue'}>
             <AudioLines />
             {raw && pref.translateDialogue
               ? 'Original'
               : personal(entry)
                 ? entry.notice
-                  ? ['Partial', 'Style assist'].includes(entry.notice)
+                  ? entry.notice === 'Partial'
                     ? entry.notice
                     : 'Original'
                   : entry.pending
@@ -544,9 +551,9 @@ function Companion() {
           </button>
         </div>
         <div key={entry?.key} className={'quote ' + (!entry ? 'muted' : '')}>
-          {shown ? <Rich text={pages[p]} /> : 'Spoken updates will appear here.'}
+          {subtitle || (shown ? <Rich text={pages[p]} /> : 'Spoken updates will appear here.')}
         </div>
-        {pages.length > 1 && (
+        {!subtitle && pages.length > 1 && (
           <div className="leaf">
             <button disabled={!p} onClick={() => flip(p - 1)}>
               <ChevronLeft />
@@ -601,6 +608,8 @@ function Companion() {
           {entry && <CopyButton text={shown} />}
         </footer>
       </div>
+      <Dock />
+      {portrait && <Usage />}
     </section>
   )
 }
@@ -610,6 +619,8 @@ function App() {
     document.title =
       'E.L.Y · ' + (s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Disconnected')
   }, [s.online, s.connecting])
+  const [book, showBook] = useState(false),
+    [opened, mark] = useState(false)
   const [, resize] = useState(0)
   const portrait =
     innerWidth < 690 ||
@@ -619,7 +630,7 @@ function App() {
   const [drawer, setDrawer] = useState(false)
   useEffect(() => {
     const dictate = (event: Event) => {
-      if (s.chatMode) return
+      if (s.chatMode || s.notebook) return
       setDrawer(false)
       if (pref.pushToTalk && !(event as CustomEvent).detail) void pushToTalk('key')
       else void voiceTyping()
@@ -651,6 +662,7 @@ function App() {
   useEffect(() => {
     const size = () => resize((x) => x + 1)
     const key = (e: KeyboardEvent) => {
+      if (book) return
       if (e.key === 'F11') {
         e.preventDefault()
         run(host('fullscreen'))
@@ -692,7 +704,7 @@ function App() {
       window.removeEventListener('resize', size)
       window.removeEventListener('keydown', key)
     }
-  }, [overlay])
+  }, [overlay, book])
   return (
     <div
       className={
@@ -711,7 +723,11 @@ function App() {
       }
     >
       <header className="top">
-        <button title="Projects and conversations · Ctrl B" onClick={toggle}>
+        <button
+          style={book ? { display: 'none' } : undefined}
+          title="Projects and conversations · Ctrl B"
+          onClick={toggle}
+        >
           <PanelLeft />
         </button>
         <Mark />
@@ -733,9 +749,11 @@ function App() {
           {['Work', 'Chat'].map((m, i) => (
             <button
               key={m}
-              aria-pressed={s.chatMode === !!i}
-              className={s.chatMode === !!i ? 'chosen' : ''}
+              aria-pressed={!book && s.chatMode === !!i}
+              className={!book && s.chatMode === !!i ? 'chosen' : ''}
               onClick={() => {
+                s.notebook = false
+                showBook(false)
                 if (s.chatMode === !!i) return
                 cancelVoice()
                 stop()
@@ -773,7 +791,7 @@ function App() {
             >
               {m}
               {!i &&
-                s.chatMode &&
+                (s.chatMode || book) &&
                 (s.requests.length
                   ? ' • Approval'
                   : s.busy
@@ -783,8 +801,30 @@ function App() {
                       : '')}
             </button>
           ))}
+          <button
+            className={book ? 'chosen' : ''}
+            onClick={() => {
+              stop()
+              cancelVoice()
+              mark(true)
+              s.notebook = true
+              showBook(true)
+            }}
+          >
+            Notebook
+          </button>
         </div>
+        <Reminders />
         <div className="spacer" />
+        {!book && !s.chatMode && (
+          <button
+            title={pref.transcript ? 'Hide transcript' : 'Show transcript'}
+            aria-pressed={pref.transcript}
+            onClick={() => save({ transcript: !pref.transcript })}
+          >
+            <PanelRight />
+          </button>
+        )}
         {s.notices.length > 0 && (
           <button
             title="Codex configuration notices"
@@ -814,10 +854,15 @@ function App() {
         </button>
       </header>
       {s.settings && <Settings />}
-      <div style={{ display: s.chatMode ? 'contents' : 'none' }}>
+      {opened && (
+        <div style={{ display: book ? 'contents' : 'none' }}>
+          <Notebook />
+        </div>
+      )}
+      <div style={{ display: s.chatMode && !book ? 'contents' : 'none' }}>
         <Chat />
       </div>
-      <div className="body" style={s.chatMode ? { display: 'none' } : undefined}>
+      <div className="body" style={s.chatMode || book ? { display: 'none' } : undefined}>
         {(overlay ? drawer : pref.side) && (
           <>
             {overlay && <div className="shade" onClick={toggle} />}
@@ -829,29 +874,50 @@ function App() {
             />
           </>
         )}
-        <div className="panels">
-          <Companion />
-          <div className="grip" onPointerDown={(e) => split(e)} />
-          <section className="work">
-            <header className="bar">
-              <button
-                title={pref.cwd || 'Open a project'}
-                disabled={locked()}
-                onClick={() => run(folder())}
-              >
-                <FolderOpen />
-                <span>{currentProject()?.name || base(pref.cwd) || 'Project'}</span>
-                <ChevronDown />
-              </button>
-              <span>/</span>
-              <strong>{s.title}</strong>
-              <button title="New conversation · Ctrl N" disabled={locked()} onClick={() => fresh()}>
-                <Plus />
-              </button>
-            </header>
-            <Workspace />
-            {portrait && <Usage />}
-          </section>
+        <div
+          className={
+            'panels' + (pref.transcript ? '' : ' solo') + (s.requests.length ? ' requesting' : '')
+          }
+        >
+          <Companion
+            portrait={portrait}
+            dashboard={
+              !pref.transcript &&
+              !(overlay ? drawer : pref.side) &&
+              !book &&
+              !s.chatMode &&
+              s.visible &&
+              innerWidth >= 790
+            }
+          />
+          {pref.transcript && (
+            <>
+              <div className="grip" onPointerDown={(e) => split(e)} />
+              <section className="work">
+                <header className="bar">
+                  <button
+                    title={pref.cwd || 'Open a project'}
+                    disabled={locked()}
+                    onClick={() => run(folder())}
+                  >
+                    <FolderOpen />
+                    <span>{currentProject()?.name || base(pref.cwd) || 'Project'}</span>
+                    <ChevronDown />
+                  </button>
+                  <span>/</span>
+                  <strong>{s.title}</strong>
+                  <button
+                    title="New conversation · Ctrl N"
+                    disabled={locked()}
+                    onClick={() => fresh()}
+                  >
+                    <Plus />
+                  </button>
+                </header>
+                <Workspace />
+              </section>
+            </>
+          )}
         </div>
       </div>
     </div>

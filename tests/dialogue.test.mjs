@@ -82,7 +82,7 @@ test('Keep commitments but allow rhetorical flourishes', () => {
   assert.equal(checkedLine(ex, result), result)
 })
 
-import { characterLine } from '../src/tone.ts'
+import { subtitles } from '../src/filter.ts'
 import { category } from '../src/events.ts'
 test('Keep review events in Work and distinguish bland local paraphrases from character lines', () => {
   assert.equal(
@@ -94,10 +94,6 @@ test('Keep review events in Work and distinguish bland local paraphrases from ch
     "Your screenshot shows two separate problems. I'll keep the right side verbatim and shorten the pauses in Kokoro playback."
   const unsafe = "Hmph, I'll keep those updates and test the left panel. That's just the start."
   assert.equal(checkedLine(source, unsafe), source)
-  const result = characterLine(source, source, 'Direct', 'Anon', 1, 65)
-  assert.match(result, /Anon/)
-  assert.match(result, /keep the right side verbatim/)
-  assert.equal(characterLine(source, source, 'Neutral', 'Anon', 1, 65), source)
 })
 
 import { workDirection, copiedPassage } from '../src/tone.ts'
@@ -113,22 +109,22 @@ test('Three acting prompts and no pasted catchphrase or keyword-only matches', (
     3,
   )
   assert.equal(copiedPassage(source, source + ' Fine, fine.'), true)
-  const styled = levels.map((level) =>
-    characterLine(source, source + ' Fine, fine.', 'Direct', 'Vlad', 2, 65, level),
-  )
-  assert.equal(new Set(styled).size, 3)
-  for (const result of styled) {
-    assert.match(result, /Monochrome Anime/)
-    assert.doesNotMatch(result, /Fine, fine/)
-  }
   assert.equal(
     checkedLine('Both names will update.', 'Both names should update.'),
     'Both names will update.',
   )
   const bland = steer.replace('I’d try', 'I’ll try')
-  assert.notEqual(characterLine(steer, bland, 'Direct', 'Vlad', 1, 65, 2), bland)
+  assert.equal(copiedPassage(steer, bland), false)
   assert.equal(
     pronounce('Hmph! hmmph, “HMPH” and hmpf. Humphrey SMTP.'),
     'humph! humph, “humph” and humph. Humphrey SMTP.',
   )
+})
+
+test('Audio cues group at most two short sentences without altering the screen text', () => {
+  assert.deepEqual(subtitles('Hmph! That worked. Here is the next sentence in the reply. Next.'), [
+    'Hmph! That worked.',
+    'Here is the next sentence in the reply.',
+    'Next.',
+  ])
 })

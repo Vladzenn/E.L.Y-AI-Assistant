@@ -14,6 +14,12 @@ export const defaults = {
   sandbox: '',
   approval: '',
   layout: 'Auto',
+  transcript: true,
+  voicevox: 3,
+  hud: 'Off',
+  hudOpacity: 55,
+  hudSpeed: 100,
+  hudColor: '#94efff',
   side: innerWidth >= 1120 && innerWidth > innerHeight,
 
   projectId: '',
@@ -22,7 +28,8 @@ export const defaults = {
   wardrobeVersion: 2,
   name: 'Anon',
   bio: '',
-  chatPersona: 'Direct',
+  chatPersona: 'Professor',
+  linkPersona: true,
   intensity: 65,
   exaggeration: 1,
   chatIntensity: 90,
@@ -32,7 +39,8 @@ export const defaults = {
   fps: 30,
   scene: 'Moonlight',
   speedText: 0,
-  chatRead: false,
+  chatRead: true,
+  chatReadVersion: 2,
   suggest: true,
   learn: false,
   ambient: false,
@@ -86,14 +94,18 @@ if (!saved.wardrobeVersion && saved.trim === 'Sakura') saved.trim = 'Monochrome'
 export const pref: Settings = {
   ...defaults,
   ...saved,
+  chatRead: saved.chatReadVersion === 2 ? (saved.chatRead ?? true) : true,
+  linkPersona: saved.linkPersona ?? (!saved.chatPersona || saved.chatPersona === saved.personality),
   personality: saved.personality ?? (saved.professor === false ? 'Neutral' : 'Professor'),
 }
+if (pref.linkPersona) pref.chatPersona = pref.personality
 if (!localStorage.getItem('ely.navigation.v2')) {
   pref.side = innerWidth >= 1120 && innerWidth > innerHeight
   localStorage.setItem('ely.navigation.v2', '1')
 }
 const rows = () => [] as Row[]
 export const state = {
+  notebook: false,
   chatMode: false,
   chatDrawer: false,
   localBusy: false,
@@ -171,6 +183,10 @@ export function useStore() {
 }
 export function save(p: Partial<Settings>) {
   Object.assign(pref, p)
+  if (pref.linkPersona) {
+    if (p.chatPersona && !p.personality) pref.personality = p.chatPersona
+    else pref.chatPersona = pref.personality
+  }
   localStorage.setItem('preferences', JSON.stringify(pref))
   refresh()
 }
@@ -713,6 +729,10 @@ export function status() {
   return state.phase
 }
 export function events(x: Row) {
+  if (x.alarm) {
+    window.dispatchEvent(new CustomEvent('reminder', { detail: x }))
+    return
+  }
   if (x.voiceStage) {
     if (
       state.talkStage &&

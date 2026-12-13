@@ -742,64 +742,68 @@ export function Workspace() {
           </button>
         )}
       </div>
-      <div className="dock">
-        {s.busy && (
-          <div className="running">
-            <LoaderCircle className="spin" />
-            {s.phase}…
-          </div>
-        )}
-        {s.pendingResume && <ResetNotice at={s.pendingResume.at} />}
-        {s.error && !s.pendingResume && (
-          <div className="error">
-            <span>
-              {s.error}
-              {s.error.includes('0x80045509') && (
-                <button className="speechSettings" onClick={() => run(host('openSpeechSettings'))}>
-                  Open Speech settings
-                </button>
-              )}
-            </span>
-            <button
-              onClick={() => {
-                s.error = ''
-                refresh()
-              }}
-            >
-              <X />
-            </button>
-          </div>
-        )}
-        {s.requests[0] && <Approval key={s.requests[0].id} x={s.requests[0]} />}
-        {(!s.requests.length || !!s.talkStage) && <Composer />}
-        <footer className="meta">
-          <span className="permissionLabel" title={s.policy || 'Codex permissions'}>
-            <ShieldCheck />
-            {s.policy || 'Codex permissions'}
+    </main>
+  )
+}
+export function Dock() {
+  return (
+    <div className="dock">
+      {s.busy && (
+        <div className="running">
+          <LoaderCircle className="spin" />
+          {s.phase}…
+        </div>
+      )}
+      {s.pendingResume && <ResetNotice at={s.pendingResume.at} />}
+      {s.error && !s.pendingResume && (
+        <div className="error">
+          <span>
+            {s.error}
+            {s.error.includes('0x80045509') && (
+              <button className="speechSettings" onClick={() => run(host('openSpeechSettings'))}>
+                Open Speech settings
+              </button>
+            )}
           </span>
           <button
-            className="autoReview"
-            role="switch"
-            aria-label="Auto-allow"
-            aria-checked={s.autoReview}
-            disabled={!s.online || s.changingReview || (s.busy && !s.turn)}
-            title="Automatic review for upcoming steps. Pending requests stay with their current reviewer. Sandbox limits still apply."
-            onClick={() => run(toggleReview())}
+            onClick={() => {
+              s.error = ''
+              refresh()
+            }}
           >
-            <i aria-hidden="true" />
-            Auto-allow {s.autoReview ? 'on' : 'off'}
+            <X />
           </button>
-          {s.usage?.modelContextWindow && (
-            <span>
-              {Math.round((s.usage.last.totalTokens / s.usage.modelContextWindow) * 100)}% context
-            </span>
-          )}
+        </div>
+      )}
+      {s.requests[0] && <Approval key={s.requests[0].id} x={s.requests[0]} />}
+      {(!s.requests.length || !!s.talkStage) && <Composer />}
+      <footer className="meta">
+        <span className="permissionLabel" title={s.policy || 'Codex permissions'}>
+          <ShieldCheck />
+          {s.policy || 'Codex permissions'}
+        </span>
+        <button
+          className="autoReview"
+          role="switch"
+          aria-label="Auto-allow"
+          aria-checked={s.autoReview}
+          disabled={!s.online || s.changingReview || (s.busy && !s.turn)}
+          title="Automatic review for upcoming steps. Pending requests stay with their current reviewer. Sandbox limits still apply."
+          onClick={() => run(toggleReview())}
+        >
+          <i aria-hidden="true" />
+          Auto-allow {s.autoReview ? 'on' : 'off'}
+        </button>
+        {s.usage?.modelContextWindow && (
           <span>
-            <CornerDownLeft />
-            {pref.sendEnter ? 'Enter' : 'Ctrl Enter'} to {s.busy ? 'steer' : 'send'}
+            {Math.round((s.usage.last.totalTokens / s.usage.modelContextWindow) * 100)}% context
           </span>
-        </footer>
-      </div>
-    </main>
+        )}
+        <span>
+          <CornerDownLeft />
+          {pref.sendEnter ? 'Enter' : 'Ctrl Enter'} to {s.busy ? 'steer' : 'send'}
+        </span>
+      </footer>
+    </div>
   )
 }

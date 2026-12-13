@@ -1,5 +1,5 @@
 import { renderers, noses, portraitDefaults } from './renderStyles'
-import { characterLine, workDirection, levels } from './tone'
+import { workDirection, levels } from './tone'
 import { download, style, NameFields } from './chat'
 import { checkedLine } from './filter'
 import { clothes, cuts } from './wardrobe'
@@ -96,6 +96,7 @@ function Voice() {
     <>
       <DictationSettings />
       <h3>Text to speech</h3>
+      <small>Japanese voices translate locally for speech. Subtitles stay in English.</small>
       <Select
         name="Engine"
         value={pref.engine}
@@ -103,6 +104,7 @@ function Voice() {
           ['Windows', 'Windows · SAPI'],
           ['Kokoro', 'Kokoro · local CPU'],
           ['Piper', 'Piper · local'],
+          ['Voicevox', 'VOICEVOX · local Japanese'],
         ]}
         set={(v) => {
           stop()
@@ -122,6 +124,9 @@ function Voice() {
             ['ely_rei', 'Rei · Ojou-sama'],
             ['af_heart', 'Heart · US'],
             ['af_bella', 'Bella · US'],
+            ...['jf_alpha', 'jf_gongitsune', 'jf_nezumi', 'jf_tebukuro', 'jm_kumo'].map(
+              (v): [string, string] => [v, v.slice(3) + ' · Japanese'],
+            ),
             ['af_alloy', 'Alloy · US'],
             ['af_aoede', 'Aoede · US'],
             ['af_jessica', 'Jessica · US'],
@@ -141,6 +146,22 @@ function Voice() {
             save({ kokoro })
           }}
         />
+      ) : pref.engine === 'Voicevox' ? (
+        <>
+          <label>
+            Speaker style ID
+            <input
+              type="number"
+              min="0"
+              value={pref.voicevox}
+              onChange={(e) => {
+                stop()
+                save({ voicevox: +e.target.value })
+              }}
+            />
+          </label>
+          <small>Start VOICEVOX locally on port 50021.</small>
+        </>
       ) : pref.engine === 'Windows' ? (
         <Select
           name="Voice"
@@ -259,7 +280,6 @@ function Personality() {
         options={Object.entries(personalities).map(([key, p]) => [key, p.title])}
         set={(personality) => save({ personality })}
       />
-      <div className="sampleLine">{persona(pref.personality).example || 'Original dialogue'}</div>
       <small>
         Local dialogue - {s.dialogueStatus}. Replay uses the displayed text. Neutral keeps the
         original.
@@ -477,7 +497,6 @@ function Studio() {
       const begin = performance.now()
       const p = persona(pref.personality)
       const text = await host('rewrite', {
-        ...p,
         style: style(pref.personality),
         text: source,
         context: workDirection(
@@ -489,26 +508,13 @@ function Studio() {
         ),
       })
       const validated = checkedLine(source, text || '')
-      const styled = characterLine(
-        source,
-        validated,
-        pref.personality,
-        pref.nickname || pref.name,
-        1,
-        pref.intensity,
-        pref.exaggeration,
-      )
       show(
         text
-          ? styled +
+          ? validated +
               ' · ' +
               Math.round(performance.now() - begin) +
               ' ms · ' +
-              (styled !== validated
-                ? 'Style assist'
-                : validated === source
-                  ? 'Original retained'
-                  : 'Accepted')
+              (validated === source ? 'Original retained' : 'Accepted')
           : s.dialogueStatus,
       )
     } catch (e) {
@@ -535,6 +541,11 @@ function Studio() {
         set={(autoPage) => save({ autoPage })}
       />
       <h3>Character voice</h3>
+      <Check
+        name="Share personality across Work and Chat"
+        value={pref.linkPersona}
+        set={(linkPersona) => save({ linkPersona })}
+      />
       <Select
         name="Chat character"
         value={pref.chatPersona}
@@ -545,7 +556,8 @@ function Studio() {
       <Range field="chatIntensity" name="Chat intensity" min={0} max={100} />
       <h3>Custom personality</h3>
       <small>
-        Select Custom in either mode. Describe the backstory, humor, mannerisms and example lines.
+        Select Custom in either mode. Describe the backstory, humor, mannerisms and emotional
+        reactions.
       </small>
       <textarea
         rows={4}
@@ -643,6 +655,26 @@ function Appearance() {
               set={(renderer) => save({ renderer })}
             />
             <small>Estimated rendering cost, lowest first</small>
+            <Select
+              name="Floating HUD"
+              value={pref.hud}
+              options={['Off', 'Orbit', 'Radar', 'Minimal'].map((v) => [v, v])}
+              set={(hud) => save({ hud })}
+            />
+            {pref.hud !== 'Off' && (
+              <>
+                <Range field="hudSpeed" name="HUD speed" min={10} max={200} />
+                <Range field="hudOpacity" name="HUD opacity" min={5} max={100} />
+                <label>
+                  HUD color
+                  <input
+                    type="color"
+                    value={pref.hudColor}
+                    onChange={(e) => save({ hudColor: e.target.value })}
+                  />
+                </label>
+              </>
+            )}
             <Select
               name="Face shape"
               value={pref.faceShape}

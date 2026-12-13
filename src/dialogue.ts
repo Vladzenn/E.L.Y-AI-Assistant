@@ -6,12 +6,10 @@ export async function renderDialogue(
   text: string,
   rewrite: (line: string, correction?: string) => Promise<string | null>,
   progress: (text: string) => void,
-  adapt?: (source: string, candidate: string, first: boolean) => string,
 ) {
   const output: string[] = []
   let fence = '',
     edits = 0,
-    styled = 0,
     rejected = 0
   for (const line of text.split(/\r?\n/)) {
     const marker = line.trimStart().match(/^(`{3,}|~{3,})/)?.[1]
@@ -61,11 +59,6 @@ export async function renderDialogue(
         result = checkedLine(source, clean)
         if (result !== source) break
       }
-      if (adapt) {
-        const rendered = adapt(source, result, edits === 0)
-        if (rendered !== result) styled++
-        result = rendered
-      }
       if (result !== source) edits++
       else rejected++
       pieces.push(result)
@@ -73,5 +66,5 @@ export async function renderDialogue(
     }
     output.push(prefix + pieces.join(' '))
   }
-  return { text: output.join('\n'), edits, rejected, styled }
+  return { text: output.join('\n'), edits, rejected }
 }

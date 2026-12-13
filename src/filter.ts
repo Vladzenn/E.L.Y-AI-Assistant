@@ -150,3 +150,15 @@ export function checkedLine(source: string, line: string) {
 export function pronounce(text: string) {
   return text.replace(/\bhm+p(?:h|f)\b/gi, 'humph')
 }
+
+export function subtitles(text: string) {
+  const lines = parts(text, 1)
+  const result: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i].trim()
+    if (line.length < 28 && lines[i + 1] && line.length + lines[i + 1].length <= 120)
+      line += ' ' + lines[++i].trim()
+    if (line) result.push(line)
+  }
+  return result
+}

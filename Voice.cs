@@ -9,6 +9,19 @@ namespace Ely;
 
 static class Voice
 {
+    static readonly System.Net.Http.HttpClient Japanese = new(new System.Net.Http.HttpClientHandler {AllowAutoRedirect=false,UseProxy=false}){BaseAddress=new Uri("http://127.0.0.1:50021/"),Timeout=TimeSpan.FromSeconds(45)};
+    public static async Task<string> Voicevox(JsonElement options){
+        int speaker=options.GetProperty("voicevox").GetInt32();
+        var text=Uri.EscapeDataString(options.GetProperty("text").GetString()!);
+        using var query=await Japanese.PostAsync($"audio_query?speaker={speaker}&text={text}",null);
+        query.EnsureSuccessStatusCode();
+        var settings=System.Text.Json.Nodes.JsonNode.Parse(await query.Content.ReadAsStringAsync())!;
+        settings["speedScale"]=Math.Pow(1.07,options.GetProperty("rate").GetInt32());
+        using var content=new StringContent(settings.ToJsonString(),Encoding.UTF8,"application/json");
+        using var audio=await Japanese.PostAsync($"synthesis?speaker={speaker}",content);
+        audio.EnsureSuccessStatusCode();
+        return Convert.ToBase64String(await audio.Content.ReadAsByteArrayAsync());
+    }
     static Process? current;
     static readonly Lock Gate = new();
     static Process? worker;

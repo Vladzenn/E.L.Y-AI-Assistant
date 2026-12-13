@@ -313,6 +313,78 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
   ])
   return (
     <div className="face">
+      {pref.hud !== 'Off' && state.visible && (
+        <svg
+          viewBox="0 0 500 400"
+          aria-hidden="true"
+          className="orbitHud"
+          style={{
+            color: /approval/i.test(phase)
+              ? '#ffc975'
+              : /error/i.test(phase)
+                ? '#ff8598'
+                : pref.hudColor,
+            opacity: pref.hudOpacity / 100,
+            animationDuration:
+              ((/execut|edit/i.test(phase)
+                ? 2
+                : /think|search/i.test(phase)
+                  ? 5
+                  : /speak|listen/i.test(phase)
+                    ? 3
+                    : 28) *
+                100) /
+                pref.hudSpeed +
+              's',
+          }}
+        >
+          {[0, 1].map((n) => (
+            <g key={n} transform={n ? 'translate(500 0) scale(-1 1)' : ''}>
+              <path d="M122 47h-22L50 97v28M45 276v22l42 42h43" fill="none" stroke="currentColor" />
+              <circle cx="53" cy="147" r="3" fill="currentColor" />
+              <circle cx="94" cy="348" r="2" fill="currentColor" />
+              {pref.hud !== 'Minimal' && (
+                <>
+                  <circle
+                    className="rotor"
+                    cx="250"
+                    cy="202"
+                    r="188"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeDasharray="80 8 12 6 3 1072"
+                  />
+                  <circle
+                    className="ticks"
+                    cx="250"
+                    cy="202"
+                    r="200"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={pref.hud === 'Radar' ? 9 : 4}
+                    strokeDasharray="1 6"
+                  />
+                </>
+              )}
+              <g transform="translate(28 190)">
+                {[4, 13, 23, 10, 17].map((h, k) => (
+                  <rect
+                    className={/speak|listen|think/i.test(phase) ? 'signal' : ''}
+                    key={k}
+                    x={k * 6}
+                    y={-h / 2}
+                    width="2"
+                    height={h}
+                    fill="currentColor"
+                    style={{ animationDelay: -k * 0.17 + 's' }}
+                  />
+                ))}
+              </g>
+            </g>
+          ))}
+        </svg>
+      )}
       <canvas data-renderer={renderer} ref={ref} aria-label={'E.L.Y · ' + phase} />
     </div>
   )

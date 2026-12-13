@@ -2,6 +2,14 @@
 
 A Windows x64 companion for Codex. The portable executable embeds React and TypeScript in a .NET 10 WinForms host using Microsoft Edge WebView2. The desktop host launches the official Codex app-server over private standard input and output. No separate API key, web server, or changes to the installed Codex application are required.
 
+## 2.1
+
+- The Work composer and approvals are beneath the dialogue. Use the top panel icons to hide either sidebar. Hiding both on a window at least 790 pixels wide shows time, date, CPU, busiest GPU engine, RAM and fixed drive space. Character Studio offers Orbit, Radar and Minimal HUDs with adjustable speed, color and opacity.
+- Chat reads replies aloud by default, including once on upgrade from 2.0. Global mute is preserved. Disable automatic Chat speech in Voice settings. Spoken subtitles follow each audio cue, even with timed page advance off. The log retains the full response. Work and Chat can share personality selections. Existing distinct selections remain separate.
+- Japanese Kokoro voices use local translation and keep English subtitles. To add their pronunciation support to an existing pack, run `uv pip install --python portable/kokoro/env/Scripts/python.exe misaki==0.9.4 fugashi jaconv mojimoji unidic-lite`. The optional VOICEVOX engine needs its own running local server on port 50021 and a valid style ID. Japanese speech needs the configured local language model. Translation quality varies.
+- Open Notebook and choose an Obsidian vault. Search Markdown filenames, edit, preview and save with Ctrl+S. Save before quitting. E.L.Y supports UTF-8 Markdown up to 4 MB and checks for changes before saving. Original versions are retained under %LOCALAPPDATA%/ELY/Notebook backups. Notes stay on disk and are excluded from AI requests.
+- Use the alarm clock for local one-time, daily or weekly reminders. Keep the app running in the tray. Overdue reminders fire when the app resumes. Snoozing adds a separate one-time alert.
+
 ## 2.0 companion preview
 
 Use the Work and Chat buttons at the top. Switching preserves the Work draft and running task. Work shows a pending approval indicator in Chat. Only Work sends Codex turns. A resumed task is a new Codex turn. Local chat and personality adaptation share a private llama-server process. Typed Chat needs no remote inference once the local model is installed.
@@ -15,7 +23,7 @@ Use the Work and Chat buttons at the top. Switching preserves the Work draft and
 ### Preview 3
 
 - Use the wand to edit your display name and nickname. Chat shares these fields. Under Appearance, adjust nose style, size, height, opacity and shadow. Rendering styles are grouped by estimated resource demand. Actual load depends on frame rate, window size and hardware.
-- Exaggeration ranges from 1 (Natural, the default) to 3 (Theatrical). It changes local instructions in both modes. Work keeps the original transcript on the right. Style assist indicates a local rule helped phrase the dialogue. Steering skips outdated spoken progress. Speech pronounces “hmph” as “humph” without changing the text.
+- Exaggeration ranges from 1 (Natural, the default) to 3 (Theatrical). It changes local instructions in both modes. Work keeps the original transcript on the right. Steering skips outdated spoken progress. Speech pronounces “hmph” as “humph” without changing the text.
 - In Work, click a generated image to enlarge it, click again to toggle actual size and press Escape to close. The folder icon reveals a saved result in Explorer. Preview needs inline image data or an accessible image in the Codex generated_images folder. A file ID alone cannot be displayed.
 
 ## Run
@@ -37,7 +45,7 @@ Click Cancel resume, send a new message, or switch chats to cancel. Keep the app
 
 The wand opens the character studio. The [wardrobe reference sheet](design/wardrobe.png) shows the necklines and layers used for the everyday outfits. Monochrome follows the avatar accent. Vector and ASCII modes share the same drawing and speech animation.
 
-The sparkle switch starts or stops a dedicated local process. While enabled, it starts when the app opens and exits on Quit. Closing to the tray keeps it running. The book opens a searchable log of loaded dialogue. The eye reveals the original for rewritten lines. The Work transcript always displays the original. Only the Dialogue panel, its history and speech use the personalized version. Local AI indicates a model rewrite. Style assist means local character rules helped when the model lost details or sounded neutral. Partial means some passages stayed unchanged. The eye shows the original. Approval audit notices stay in Work. Always check the original for important details. Recent successful rewrites are cached locally.
+The sparkle switch starts or stops a dedicated local process. While enabled, it starts when the app opens and exits on Quit. Closing to the tray keeps it running. The book opens a searchable log of loaded dialogue. The eye reveals the original for rewritten lines. The Work transcript always displays the original. Only the Dialogue panel, its history and speech use the personalized version. Local AI indicates a model rewrite. Partial means some passages stayed unchanged. The eye shows the original. Approval audit notices stay in Work. Always check the original for important details. Recent successful rewrites are cached locally.
 
 For optional local translation, install a trusted llama.cpp build and the Qwen2.5 1.5B Instruct Q4_K_M GGUF. Create a private file named dialogue.json under %LOCALAPPDATA%/ELY with absolute paths. The libraries field is optional for a self-contained server.
 

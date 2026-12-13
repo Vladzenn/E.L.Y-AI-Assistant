@@ -1237,7 +1237,7 @@ aside > .navScroll {
   }
 }
 
-.work > .usageCard {
+.companion > .usageCard {
   flex: none;
   flex-direction: row;
   align-items: center;
@@ -1245,15 +1245,15 @@ aside > .navScroll {
   gap: 6px 16px;
   padding: 8px 16px;
 }
-.work > .usageCard .usageLine {
+.companion > .usageCard .usageLine {
   flex: 1 1 150px;
   gap: 6px;
 }
-.work > .usageCard .usageLine span {
+.companion > .usageCard .usageLine span {
   width: auto;
 }
 @container (max-width: 530px) {
-  .work > .usageCard div:first-child {
+  .companion > .usageCard div:first-child {
     display: none;
   }
 }
@@ -1870,4 +1870,296 @@ aside > .navScroll {
   max-width: none;
   max-height: none;
   cursor: zoom-out;
+}
+
+.companion {
+  container-type: inline-size;
+  padding-bottom: 0;
+  min-width: 0;
+}
+.companion .dock {
+  margin: 0 auto;
+  max-width: 820px;
+  padding: 8px 0 0;
+  max-height: 72%;
+  overflow: auto;
+}
+.companion .dialogue {
+  flex-shrink: 0;
+}
+.companion .stage {
+  padding: 8px 0 12px;
+}
+.portrait .companion {
+  flex-basis: clamp(340px, var(--split), calc(100% - 155px));
+  padding: 0 3%;
+}
+.app .panels.solo .companion {
+  flex: 1;
+}
+.app .panels.requesting .companion {
+  min-height: min(80vh, 560px);
+}
+.app .panels.requesting .dock {
+  max-height: 85%;
+}
+.hiddenFace .companion .dialogue {
+  height: 130px;
+}
+.app.hiddenFace .companion {
+  flex-basis: 310px;
+}
+.orbitHud {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.orbitHud g {
+  animation-duration: inherit;
+}
+.orbitHud circle.rotor,
+.orbitHud circle.ticks {
+  transform-origin: 250px 202px;
+  animation: orbitTurn linear infinite;
+  animation-duration: inherit;
+}
+.orbitHud circle.ticks {
+  animation-direction: reverse;
+  opacity: 0.56;
+}
+.signal {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: levelPulse 0.48s ease-in-out infinite alternate;
+}
+@keyframes levelPulse {
+  to {
+    transform: scaleY(0.25);
+  }
+}
+@keyframes orbitTurn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .orbitHud * {
+    animation: none !important;
+  }
+}
+@media (max-height: 680px) {
+  .portrait .companion .stage {
+    padding: 0;
+  }
+  .portrait .companion .usageCard {
+    padding: 3px;
+  }
+  .portrait .companion .dock {
+    padding: 2px 0;
+  }
+  .portrait .phase {
+    display: none;
+  }
+}
+
+.portrait .panels:not(.solo) .companion {
+  flex-basis: clamp(min(505px, 73vh), calc(var(--split) + 135px), calc(100% - 145px));
+}
+.app.portrait .panels.requesting .companion {
+  min-height: min(81vh, 590px);
+}
+@media (max-height: 610px) {
+  .portrait .companion .stage {
+    display: none;
+  }
+  .portrait .panels:not(.solo) .companion {
+    flex-basis: 320px;
+  }
+  .portrait .panels.solo .stage {
+    display: flex;
+  }
+}
+.monitors {
+  pointer-events: none;
+  position: absolute;
+  inset: 13% 1% auto;
+  display: flex;
+  justify-content: space-between;
+  z-index: 1;
+  color: var(--accent);
+  font: 12px var(--mono);
+  letter-spacing: 1px;
+}
+.monitors > div {
+  width: clamp(130px, 16%, 240px);
+  padding: 14px;
+  border-top: 1px solid currentColor;
+  background: linear-gradient(#111e28ba, transparent);
+}
+.monitors strong {
+  display: block;
+  font-size: clamp(20px, 2.4vw, 39px);
+  letter-spacing: -1px;
+  margin-bottom: 6px;
+}
+.monitors section {
+  margin-top: 19px;
+}
+.monitors span {
+  float: right;
+  letter-spacing: 0;
+}
+.monitors meter {
+  width: 100%;
+  height: 8px;
+}
+.monitors meter::-webkit-meter-bar {
+  background: #24343f;
+  border: none;
+}
+.monitors meter::-webkit-meter-optimum-value {
+  background: var(--accent);
+}
+.solo .stage {
+  position: relative;
+}
+.alarms,
+.notebook {
+  color: #e0edf8;
+  background: #10161e;
+}
+.alarms {
+  width: min(500px, 94vw);
+  border: 1px solid #314256;
+  border-radius: 16px;
+  padding: 20px;
+}
+.alarms::backdrop {
+  background: #050a10b0;
+}
+.alarms section,
+.alarms form,
+.notebook header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-bottom: 1px solid #304354;
+}
+.alarms p,
+.notebook p {
+  font-size: 13px;
+  color: var(--accent);
+}
+.alarms input,
+.notebook input,
+.alarms select {
+  min-width: 0;
+  padding: 9px;
+  background: #192433;
+  border: 1px solid #344356;
+  color: inherit;
+  border-radius: 7px;
+}
+.alarms input:first-child {
+  width: 100%;
+}
+.alarms button,
+.notebook button {
+  color: var(--accent);
+}
+.notebook {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.notebook nav {
+  overflow: auto;
+  background: #0d1219;
+  width: min(30%, 320px);
+  padding: 12px;
+}
+.notebook nav > * {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  padding: 10px;
+  font-size: 13px;
+}
+.notebook button[aria-pressed='true'] {
+  background: #1d313e;
+}
+.notebook main {
+  padding: 0 4%;
+  overflow: auto;
+}
+.notebook header span {
+  overflow-wrap: anywhere;
+}
+.notebook textarea {
+  flex: 1;
+  margin-top: 20px;
+  font: 15px/1.7 var(--mono);
+}
+@media (max-width: 580px) {
+  .top {
+    gap: 2px;
+    padding: 0 4px;
+  }
+  .top .modes button {
+    padding: 4px;
+    font-size: 12px;
+  }
+  .top button {
+    padding: 4px;
+  }
+  .top .spacer {
+    min-width: 0;
+  }
+  .notebook {
+    flex-direction: column;
+  }
+  .notebook nav {
+    width: 100%;
+    max-height: 28%;
+  }
+}
+
+@media (max-height: 610px) {
+  .portrait .panels:not(.solo) .companion {
+    flex-basis: 365px;
+  }
+  .portrait .companion .stage {
+    display: flex;
+    min-height: 60px;
+  }
+  .portrait .companion .dialogue {
+    height: 81px;
+  }
+  .portrait .companion .dock {
+    flex-shrink: 1;
+  }
+  .portrait .companion .composer textarea {
+    min-height: 22px;
+  }
+  .portrait .companion .meta {
+    padding: 4px;
+  }
+  .portrait .companion .running {
+    position: absolute;
+    right: 9px;
+    top: 2px;
+  }
+  .portrait .companion .usageCard {
+    padding: 1px;
+  }
+  .portrait .requesting .stage {
+    display: none;
+  }
 }

@@ -1,10 +1,10 @@
-import { characterLine, workDirection } from './tone'
+import { workDirection } from './tone'
 import { useRef, useEffect } from 'react'
 import { renderDialogue } from './dialogue'
 import { persona } from './identity'
 import { host, lastLocal, type Row } from './client'
 import { pref, state as s, save, fail, refresh, now, run } from './store'
-import { normalize, parts, pronounce } from './filter'
+import { normalize, subtitles, pronounce } from './filter'
 let queue: Row[] = [],
   token = 0,
   last = '',
@@ -81,7 +81,7 @@ export function prepare(entry: Row): Promise<string> {
   const key = pref.personality
   const ticket = generation
   const signature = JSON.stringify([
-    5,
+    6,
     pref.exaggeration,
     key,
     pref.intensity,
@@ -98,7 +98,6 @@ export function prepare(entry: Row): Promise<string> {
     (entry.ticket === ticket || (!entry.pending && !!entry.spoken))
   )
     return entry.job
-  const { example } = persona(key)
   const style = key === 'Custom' ? pref.customStyle : persona(key).style
   const cache = 'ely.line.' + JSON.stringify([s.thread, entry.key])
   const saved = JSON.parse(localStorage.getItem(cache) || 'null')
@@ -137,7 +136,6 @@ export function prepare(entry: Row): Promise<string> {
       if (!valid()) throw Error('Stale dialogue')
       const result = await host('rewrite', {
         style,
-        example,
         text: source,
         context:
           context +
@@ -159,18 +157,6 @@ export function prepare(entry: Row): Promise<string> {
         refresh()
       }
     },
-    (source, candidate, first) =>
-      first
-        ? characterLine(
-            source,
-            candidate,
-            key,
-            pref.nickname || pref.name || 'Anon',
-            entry.variation,
-            pref.intensity,
-            pref.exaggeration,
-          )
-        : candidate,
   )
     .then((result) => {
       if (!valid()) return entry.text
@@ -179,7 +165,6 @@ export function prepare(entry: Row): Promise<string> {
         entry.notice = result.rejected ? 'Original · no reliable rewrite' : 'Original'
       if (result.edits) {
         if (result.rejected) entry.notice = 'Partial'
-        if (result.styled) entry.notice = 'Style assist'
         try {
           // Keep room for profiles and chat history in WebView storage.
           const index: string[] = JSON.parse(localStorage.getItem('ely.cacheIndex') || '[]').filter(
@@ -287,6 +272,7 @@ export function speechStart() {
     const translated = prepare(entry)
     if (
       s.chatMode ||
+      s.notebook ||
       s.talkStage ||
       !pref.auto ||
       (pref.focus && entry.kind === 'Progress') ||
@@ -307,7 +293,7 @@ export function replay(entry: Row, exact = false) {
   const clean = normalize(displayed(entry, exact))
   if (!clean) return
   stop()
-  queue.push({ ...entry, source: entry, clean })
+  queue.push({ ...entry, source: entry, clean, exact })
   void next()
 }
 export function stop() {
@@ -358,19 +344,35 @@ async function next() {
     const current = s.current
     const line = current.translated ? normalize(await current.translated) : current.clean
     if (id !== token) return
-    const chunks = parts(line, engine === 'Kokoro' ? 155 : 480)
+    const chunks = subtitles(line)
+    const caption = (text: string) =>
+      /E\. ?L\. ?Y|\bELY\b/i.test(current.source?.text || '')
+        ? text.replace(/\bEllie\b/g, 'E.L.Y')
+        : text
+    if (chunks.length) {
+      current.subtitle = caption(chunks[0])
+      refresh()
+    }
     // Synthesize at most one chunk ahead, while the current one plays.
+    const jp = engine === 'Voicevox' || (engine === 'Kokoro' && /^j[fm]_/.test(kokoro))
     const synth = (text: string) =>
-      host('speak', {
-        voice,
-        engine,
-        rate,
-        pitch,
-        piper,
-        onnx,
-        kokoro,
-        text: pronounce(text),
-      }).then(
+      (async () => {
+        const spoken = jp ? await host('translateVoice', text) : pronounce(text)
+        if (id !== token) return null
+        if (jp && !/[ぁ-んァ-ヶ一-龯]/.test(spoken))
+          throw Error('Japanese translation unavailable. Try again or select an English voice.')
+        return host('speak', {
+          voicevox: pref.voicevox,
+          voice,
+          engine,
+          rate,
+          pitch,
+          piper,
+          onnx,
+          kokoro,
+          text: spoken,
+        })
+      })().then(
         (wav) => ({ wav, error: null }),
         (error) => ({ wav: null, error }),
       )
@@ -392,6 +394,12 @@ async function next() {
       }
       await new Promise<void>((resolve, reject) => {
         done = resolve
+        a.onplaying = () => {
+          if (id !== token || a !== audio) return
+          current.lastCue = i === chunks.length - 1
+          current.subtitle = caption(chunks[i])
+          refresh()
+        }
         a.onended = () => resolve()
         a.onerror = () => reject(Error('The local voice produced unreadable audio.'))
         if (!s.paused) a.play().catch(reject)

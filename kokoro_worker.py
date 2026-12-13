@@ -37,6 +37,7 @@ def tighten(samples, rate):
     return samples[keep]
 
 
+japanese = None
 for line in sys.stdin:
     try:
         request = json.loads(line)
@@ -46,7 +47,14 @@ for line in sys.stdin:
         if voice in presets:
             voice, second, mix, pace, pitch = presets[voice]
             style = (1 - mix) * engine.get_voice_style(voice) + mix * engine.get_voice_style(second)
-        samples, rate = engine.create(request["text"], voice=style,
+        spoken = request["text"]
+        is_japanese = voice.startswith(("jf_", "jm_"))
+        if is_japanese:
+            if japanese is None:
+                from misaki.cutlet import Cutlet
+                japanese = Cutlet()
+            spoken, _ = japanese(spoken)
+        samples, rate = engine.create(spoken, voice=style, is_phonemes=is_japanese,
                                       speed=(1.07 ** request["rate"]) * pace / pitch,
                                       lang="en-gb" if voice.startswith("b") else "en-us")
         samples = tighten(samples, rate)

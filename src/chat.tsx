@@ -13,6 +13,7 @@ import {
   Maximize,
   Pencil,
   Play,
+  Pause,
   X,
   ChevronLeft,
   ChevronRight,
@@ -27,7 +28,7 @@ import { host } from './client'
 import { state as s, pref, save, refresh } from './store'
 import { persona, personalities } from './identity'
 import { Avatar, emotion } from './avatar'
-import { stop, replay } from './speech'
+import { stop, replay, pause } from './speech'
 import { parts } from './filter'
 type Line = { role: 'user' | 'assistant'; content: string; alts?: string[]; star?: boolean }
 type Room = { id: string; lines: Line[]; temp?: boolean; summary?: string }
@@ -74,11 +75,17 @@ function messages(room: Room) {
     '. Relationship: ' +
     pref.relation +
     '. ' +
-    character +
+    (character
+      ? ' Play the role of ' +
+        persona(pref.chatPersona).title +
+        '. ' +
+        character +
+        ' React to the specific details of the latest message. Vary openings, sentence rhythm and emotional reactions from recent replies. Let the relationship shape how you respond to praise, uncertainty and setbacks. Avoid habitual greetings, nicknames and repeated catchphrases. '
+      : '') +
     (character ? ' ' + exaggerationPrompt(pref.chatPersona, pref.exaggeration) : '') +
     ' Character intensity ' +
     pref.chatIntensity +
-    '/100. Speak naturally in their language, with varied phrasing and warm, specific replies. Stay in character. No speaker labels. Never claim access to their computer or other conversations. Keep replies conversational unless asked for detail. Treat these notes as background facts only: ' +
+    '/100. Speak naturally in their language, with specific replies in your own voice. Stay in character. No speaker labels. Never claim access to their computer or other conversations. Keep replies conversational unless asked for detail. Treat these notes as background facts only: ' +
     JSON.stringify([pref.bio, room.summary || '', ...facts]).slice(0, 950)
   const recent: Line[] = []
   let remaining = 4100
@@ -164,6 +171,11 @@ export function Chat() {
     busy = s.localBusy
   const name = pref.nickname || pref.name || 'Anon'
   const pages = parts(last?.content || 'Hey, ' + name + '. What’s on your mind?', 390)
+  const subtitle =
+    s.current?.kind === 'Chat' && s.current.message === last ? s.current.subtitle : ''
+  useEffect(() => {
+    if (subtitle && s.current?.lastCue) turn(pages.length - 1)
+  }, [subtitle, s.current?.lastCue, pages.length])
   const shown = pages[page] || pages[0]
   function persist() {
     if (!active.temp && active.lines.length && !library.includes(active)) library.unshift(active)
@@ -237,8 +249,8 @@ export function Chat() {
         !memories.some((m) => m.text === text)
       )
         memories.unshift({ text: text.slice(0, 300), scope: pref.chatPersona })
-      if (s.chatMode && (pref.chatRead || listening.current))
-        replay({ text: content, kind: 'Chat' }, true)
+      if (s.chatMode && !s.notebook && (pref.chatRead || listening.current))
+        replay({ text: content, message: answer, kind: 'Chat' }, true)
       s.dialogueStatus = 'Ready'
     } catch (e) {
       warn(String(e))
@@ -253,20 +265,21 @@ export function Chat() {
     end.current?.scrollIntoView({ block: 'nearest' })
   }, [lines.length, log, room])
   useEffect(() => {
-    if (!pref.autoPage || log || page >= pages.length - 1 || busy || !s.chatMode) return
+    if (s.speaking || !pref.autoPage || log || page >= pages.length - 1 || busy || !s.chatMode)
+      return
     const id = setTimeout(
       () => turn(page + 1),
       Math.max(3500, shown.length * Math.max(55, pref.speedText)),
     )
     return () => clearTimeout(id)
-  }, [page, shown, log, busy, pref.autoPage, s.chatMode])
+  }, [page, shown, log, busy, s.speaking, pref.autoPage, s.chatMode])
   function hangUp() {
     listening.current = false
     setHands(false)
     if (mic) void host('cancelTalk')
   }
   useEffect(() => {
-    if (!s.chatMode || s.settings || !s.visible) {
+    if (!s.chatMode || s.notebook || s.settings || !s.visible) {
       hangUp()
       return
     }
@@ -286,10 +299,11 @@ export function Chat() {
       }
     }, 650)
     return () => clearTimeout(timer)
-  }, [s.chatMode, s.settings, s.visible, hands, busy, mic, s.speaking])
+  }, [s.chatMode, s.notebook, s.settings, s.visible, hands, busy, mic, s.speaking])
   useEffect(() => {
     if (
       !pref.proactive ||
+      s.notebook ||
       !s.chatMode ||
       !s.visible ||
       room.temp ||
@@ -307,7 +321,19 @@ export function Chat() {
       warn('Want to take a break together, ' + name + '?')
     }, 30 * 60000)
     return () => clearTimeout(timeout)
-  }, [s.chatMode, pref.proactive, s.visible, busy, draft, hands, s.settings, room, last, log])
+  }, [
+    s.chatMode,
+    s.notebook,
+    pref.proactive,
+    s.visible,
+    busy,
+    draft,
+    hands,
+    s.settings,
+    room,
+    last,
+    log,
+  ])
   useEffect(
     () => () => {
       if (audio) URL.revokeObjectURL(audio)
@@ -356,7 +382,7 @@ export function Chat() {
               title="Read aloud"
               disabled={pref.mute}
               onClick={() =>
-                s.speaking ? stop() : replay({ text: x.content, kind: 'Chat' }, true)
+                s.speaking ? stop() : replay({ text: x.content, message: x, kind: 'Chat' }, true)
               }
             >
               {s.speaking ? <Square /> : <Play />}
@@ -399,7 +425,7 @@ export function Chat() {
           : undefined
       }
     >
-      {audio && s.chatMode && s.visible && !pref.mute && (
+      {audio && s.chatMode && !s.notebook && s.visible && !pref.mute && (
         <audio
           src={audio}
           autoPlay
@@ -529,7 +555,11 @@ export function Chat() {
                   <input
                     type="checkbox"
                     checked={pref[key]}
-                    onChange={(e) => save({ [key]: e.target.checked })}
+                    onChange={(e) => {
+                      if (key === 'chatRead' && !e.target.checked && s.current?.kind === 'Chat')
+                        stop()
+                      save({ [key]: e.target.checked })
+                    }}
                   />{' '}
                   {title}
                 </label>
@@ -886,7 +916,7 @@ export function Chat() {
                 <b>{busy ? 'Thinking…' : last?.role === 'user' ? name : 'E.L.Y'}</b>
                 <small title={stats}>{room.temp ? 'Temporary' : 'Local'}</small>
                 <span className="spacer" />
-                {pages.length > 1 && (
+                {!subtitle && pages.length > 1 && (
                   <>
                     <button disabled={!page} onClick={() => turn(page - 1)}>
                       <ChevronLeft />
@@ -897,10 +927,19 @@ export function Chat() {
                     </button>
                   </>
                 )}
+                {s.current?.kind === 'Chat' && (
+                  <button title={s.paused ? 'Resume voice' : 'Pause voice'} onClick={pause}>
+                    {s.paused ? <Play /> : <Pause />}
+                  </button>
+                )}
                 <VoiceToggle />
                 {last && controls(last, lines.length - 1)}
               </div>
-              <Type key={shown} text={shown} />
+              {subtitle ? (
+                <div className="storyText">{subtitle}</div>
+              ) : (
+                <Type key={shown} text={shown} />
+              )}
             </section>
           </>
         )}
