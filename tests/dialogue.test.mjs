@@ -99,3 +99,36 @@ test('Keep review events in Work and distinguish bland local paraphrases from ch
   assert.match(result, /keep the right side verbatim/)
   assert.equal(characterLine(source, source, 'Neutral', 'Anon', 1, 65), source)
 })
+
+import { workDirection, copiedPassage } from '../src/tone.ts'
+import { pronounce } from '../src/filter.ts'
+test('Three acting prompts and no pasted catchphrase or keyword-only matches', () => {
+  const source =
+    'I’ll use the same profile fields in Character Studio and Chat, so changing your name in either place updates both. The nose controls will sit beside the live preview. I’ll keep existing renderer selections and use Monochrome Anime for new profiles.'
+  const steer =
+    'I’d try a speech-only pronunciation fix before switching models. I’ll check Kokoro’s phoneme support and pronunciation references, then test “hmph” locally while keeping the written dialogue unchanged.'
+  const levels = [1, 2, 3]
+  assert.equal(
+    new Set(levels.map((level) => workDirection('Direct', 'Tsundere', 'Vlad', 65, level))).size,
+    3,
+  )
+  assert.equal(copiedPassage(source, source + ' Fine, fine.'), true)
+  const styled = levels.map((level) =>
+    characterLine(source, source + ' Fine, fine.', 'Direct', 'Vlad', 2, 65, level),
+  )
+  assert.equal(new Set(styled).size, 3)
+  for (const result of styled) {
+    assert.match(result, /Monochrome Anime/)
+    assert.doesNotMatch(result, /Fine, fine/)
+  }
+  assert.equal(
+    checkedLine('Both names will update.', 'Both names should update.'),
+    'Both names will update.',
+  )
+  const bland = steer.replace('I’d try', 'I’ll try')
+  assert.notEqual(characterLine(steer, bland, 'Direct', 'Vlad', 1, 65, 2), bland)
+  assert.equal(
+    pronounce('Hmph! hmmph, “HMPH” and hmpf. Humphrey SMTP.'),
+    'humph! humph, “humph” and humph. Humphrey SMTP.',
+  )
+})

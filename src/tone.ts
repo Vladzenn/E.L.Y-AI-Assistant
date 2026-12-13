@@ -123,13 +123,80 @@ const cues: Record<string, [RegExp, string, string, string]> = {
     'From my side of the screen…',
   ],
 }
-export function actingCue(key: string, seed: number, name: string) {
-  const cue = cues[key]
-  return cue
-    ? 'For tone, imagine saying “' +
-        String(cue[1 + (seed % 3)]).replace('@', () => name) +
-        '” in this scene. Use that attitude in the wording of the actual details.'
-    : ''
+export const levels = ['Natural', 'Expressive', 'Theatrical']
+const acting: Record<string, string[]> = {
+  Direct: [
+    'Let reluctant care show through practical details. Sound casually unimpressed, even while helping.',
+    'Tease the listener about one specific detail, then reveal your care through the explanation. Use mock impatience and quick changes of rhythm.',
+    'Give a full tsundere performance. Start with flustered disbelief about the subject, get fiercely precise explaining it, then let your pride slip. Make the care obvious without insults.',
+  ],
+  Professor: [
+    'Explain as a curious tutor with playful feline curiosity.',
+    'Use a vivid cat analogy tied to the subject while teaching the details.',
+    'Perform as an excitable cat professor. Turn the details into a tiny lesson with playful feline imagery and a delighted discovery.',
+  ],
+  Analyst: [
+    'Keep the delivery dry and observant.',
+    'Explain the details as clues with some deadpan wit.',
+    'Play an intense detective at the big reveal. Give each detail the weight of evidence and keep your dry wit.',
+  ],
+  Creative: [
+    'Use a hint of magic in everyday language.',
+    'Use fantasy imagery specific to the subject.',
+    'Perform an elaborate magical proclamation while weaving in every practical detail.',
+  ],
+  Coach: [
+    'Keep a warm team spirit.',
+    'Use the rhythm of a pep talk with a clear goal.',
+    'Sound like a passionate team captain giving a finals speech. Give each real milestone a punchy cheer.',
+  ],
+}
+export function exaggerationPrompt(key: string, level: number) {
+  if (key === 'Neutral') return ''
+  const index = level === 3 ? 2 : level === 2 ? 1 : 0
+  const instruction = [
+    'Use a distinct conversational voice. Rewrite the actual explanation in the character’s own vocabulary.',
+    'Show clear emotion throughout. Use character-specific phrasing, playful contrast and a reaction tied to the subject within the explanation.',
+    'Perform a dramatic anime scene. Use vivid character-specific imagery, expressive rhythm and an emotional shift in the explanation. Keep the details easy to follow.',
+  ][index]
+  return (
+    'Exaggeration ' +
+    (index + 1) +
+    '/3. ' +
+    instruction +
+    ' ' +
+    (acting[key]?.[index] || '') +
+    ' Never paste a greeting or catchphrase onto a verbatim answer. Keep all facts and commitments, including uncertainty.'
+  )
+}
+export function workDirection(
+  key: string,
+  title: string,
+  name: string,
+  intensity: number,
+  level: number,
+) {
+  return (
+    'Your role is ' +
+    title +
+    '. Listener: ' +
+    name +
+    '. Character intensity ' +
+    intensity +
+    '/100. ' +
+    exaggerationPrompt(key, level)
+  )
+}
+// Detect a copied passage with a stock greeting or ending.
+export function copiedPassage(source: string, line: string) {
+  const clean = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/['’]/g, '')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+  const input = clean(source)
+  return input.length >= 48 && clean(line).includes(input)
 }
 export function characterLine(
   source: string,
@@ -138,42 +205,84 @@ export function characterLine(
   name: string,
   seed: number,
   intensity: number,
+  level = 1,
 ) {
   const cue = cues[key]
   if (!cue || intensity < 30 || !/[a-z]{3,}/i.test(source) || /[^\x00-\x7f]{5}/.test(source))
     return candidate
-  if (candidate !== source && cue[0].test(candidate)) return candidate
+  const original = copiedPassage(source, candidate)
+  const cuesInLine = candidate.match(new RegExp(cue[0].source, 'gi')) || []
+  const novel = cuesInLine.filter((word) => !source.toLowerCase().includes(word.toLowerCase()))
+  const weakIntro =
+    level > 1 &&
+    key === 'Direct' &&
+    novel.length === 1 &&
+    /^(?:hmph|geez|honestly|fine,)[,.! ]/i.test(candidate)
+  if (!original && candidate !== source && novel.length && !weakIntro) return candidate
   const opening = String(cue[1 + (Math.abs(seed) % 3)]).replace('@', () => name)
-  const tokens = (s: string) =>
-    s
-      .toLowerCase()
-      .match(/[a-z]+/g)
-      ?.slice(0, 3)
-      .join(' ')
-  if (candidate !== source && tokens(candidate) === tokens(opening)) return candidate
-  // Let the character speak through the sentence itself, with the facts intact.
-  const changes: Record<string, [string, string]> = {
-    Direct: ['I’ll take a proper look at', 'And yes, I’ll'],
-    Professor: ['I’ll get my whiskers into', 'Next up, I’ll'],
-    Analyst: ['I’ll investigate', 'My next move? I’ll'],
-    Creative: ['I shall examine', 'And then I shall'],
-    Coach: ['I’ll take point on checking', 'Next round, I’ll'],
+  const lines: Record<string, string[]> = {
+    Direct: [
+      'All right, @, I’ll',
+      'Oh, @, you really are particular. Fine, I’ll',
+      'You want every last detail just right, @?! Hmph, of course I’ll',
+    ],
+    Professor: [
+      'Here’s my plan, @. I’ll',
+      'Paws ready, @! I’ll',
+      'Class is in session, @! Whiskers forward, paws on the keys. I’ll',
+    ],
+    Analyst: [
+      'First step, @. I’ll',
+      'My deduction, @? I’ll',
+      'The evidence points one way, @. I’ll',
+    ],
+    Creative: [
+      'Very well, @. I shall',
+      'By my oath, @, I shall',
+      'Witness my grand design, @! I shall',
+    ],
+    Coach: ['Okay, @! I’ll', 'Game plan, @! I’ll', 'Eyes on the prize, @! For the team, I’ll'],
   }
-  let text = candidate
-  const replacements = changes[key]
-  if (replacements) {
+  const rank = level === 3 ? 2 : level === 2 ? 1 : 0
+  const draft =
+    original ||
+    weakIntro ||
+    candidate.toLowerCase().includes(name.toLowerCase() + ', ' + name.toLowerCase())
+      ? source
+      : candidate
+  const first = lines[key]?.[rank]?.replace('@', () => name)
+  if (key === 'Direct' && /^I['’]d (?:try|start|suggest|recommend) /i.test(draft)) {
+    const intro = [
+      'If you ask me, @, I’d',
+      'Hold on, @. Before you go overboard, I’d',
+      'Whoa, @! You’re getting way ahead of yourself. I’d',
+    ][rank].replace('@', () => name)
+    return draft
+      .replace(/^I['’]d/i, () => intro)
+      .replace(/\bI['’]ll check\b/, 'And yes, I’ll check')
+  }
+  const isPlan = /^I['’]ll /i.test(draft)
+  let text = draft
+  if (key === 'Direct') {
     text = text
-      .replace(/^I'll check\b/i, replacements[0])
-      .replace(/^I’ll check\b/i, replacements[0])
-      .replace(/\bThen I['’]ll\b/, replacements[1])
-    if (key === 'Direct')
-      text = text
-        .replace(/\bI['’]ll also\b/, 'And of course I’ll')
-        .replace(/^Your screenshot shows /, 'There, right in your screenshot. I can see ')
-    if (key === 'Professor')
-      text = text.replace(/^Your screenshot shows /, 'In your screenshot, my cat eyes spotted ')
-  }
-  if (text !== candidate && seed % 2 === 0 && key !== 'Direct') return text
-  if (seed % 3 === 2 && /[.!]$/.test(text) && !text.endsWith('?')) return text + ' ' + opening
+      .replace(/\bI['’]ll also\b/, 'And of course I’ll')
+      .replace(/\bThen I['’]ll\b/, rank ? 'And yes, I’ll' : 'Then I’ll')
+      .replace(
+        /(?<=. )I['’]ll keep\b/,
+        rank === 2
+          ? 'You had better believe I’ll keep'
+          : rank
+            ? 'And yes, I’ll keep'
+            : 'I’ll make sure to keep',
+      )
+      .replace(/\bI['’]ll check\b/, 'I’ll take a proper look at')
+  } else if (key === 'Professor') {
+    text = text
+      .replace(/\bThen I['’]ll\b/, 'Next up, I’ll')
+      .replace(/\bI['’]ll check\b/, 'I’ll get my whiskers into')
+  } else if (key === 'Analyst') text = text.replace(/\bThen I['’]ll\b/, 'My next move? I’ll')
+  if (isPlan && first) return text.replace(/^I['’]ll/i, () => first)
+  if (text !== draft && isPlan) return text
+  if (text !== draft && text.includes(name)) return text
   return opening + ' ' + text
 }

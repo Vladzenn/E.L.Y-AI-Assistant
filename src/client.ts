@@ -58,15 +58,27 @@ export function listen(onEvent: (x: Row) => void) {
     } else onEvent(data)
   })
 }
+let imageRoot = ''
+export function isGeneratedPath(path: string) {
+  const normalized = path.replaceAll('\\', '/').toLowerCase()
+  return (
+    !!imageRoot &&
+    normalized.startsWith(imageRoot) &&
+    /^(?:[\w-]+\/)*[\w-]+\.(?:png|webp|jpe?g)$/.test(normalized.slice(imageRoot.length))
+  )
+}
 export async function initialize() {
   await host('connect')
-  await rpc('initialize', {
+  const init = await rpc('initialize', {
     clientInfo: { name: 'ely_desktop', title: 'E.L.Y', version: '1.0.0' },
     capabilities: {
       experimentalApi: true,
       optOutNotificationMethods: ['item/reasoning/textDelta'],
     },
   })
+  imageRoot = init?.codexHome
+    ? init.codexHome.replaceAll('\\', '/').replace(/\/$/, '').toLowerCase() + '/generated_images/'
+    : ''
   post({ method: 'initialized' })
   const { account } = await rpc('account/read')
   if (account?.type !== 'chatgpt')

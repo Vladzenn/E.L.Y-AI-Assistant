@@ -1,10 +1,10 @@
-import { characterLine, actingCue } from './tone'
+import { characterLine, workDirection } from './tone'
 import { useRef, useEffect } from 'react'
 import { renderDialogue } from './dialogue'
 import { persona } from './identity'
 import { host, lastLocal, type Row } from './client'
 import { pref, state as s, save, fail, refresh, now, run } from './store'
-import { normalize, parts } from './filter'
+import { normalize, parts, pronounce } from './filter'
 let queue: Row[] = [],
   token = 0,
   last = '',
@@ -59,7 +59,16 @@ export function useVisibleDialogue(entry?: Row) {
     })
     observer.observe(ref.current)
     return () => observer.disconnect()
-  }, [entry, pref.translateDialogue, pref.personality, pref.intensity, pref.customStyle, pref.name])
+  }, [
+    entry,
+    pref.translateDialogue,
+    pref.personality,
+    pref.intensity,
+    pref.customStyle,
+    pref.name,
+    pref.nickname,
+    pref.exaggeration,
+  ])
   return ref
 }
 export function displayed(entry: Row, raw = false) {
@@ -72,7 +81,8 @@ export function prepare(entry: Row): Promise<string> {
   const key = pref.personality
   const ticket = generation
   const signature = JSON.stringify([
-    4,
+    5,
+    pref.exaggeration,
     key,
     pref.intensity,
     key === 'Custom' ? pref.customStyle : '',
@@ -105,14 +115,13 @@ export function prepare(entry: Row): Promise<string> {
   }
   entry.variation = (entry.variation ?? s.history.indexOf(entry)) + (entry.retry ? 1 : 0)
   entry.retry = false
-  const context =
-    'Your role is ' +
-    persona(key).title +
-    '. Listener: ' +
-    (pref.nickname || pref.name) +
-    '. Character intensity ' +
-    pref.intensity +
-    '/100. Use the character’s mannerisms naturally. Do not repeat the sample content.'
+  const context = workDirection(
+    key,
+    persona(key).title,
+    pref.nickname || pref.name || 'Anon',
+    pref.intensity,
+    pref.exaggeration,
+  )
   const request = Symbol()
   Object.assign(entry, { request, voiceKey: key, ticket, pending: true, spoken: '', notice: '' })
   const valid = () =>
@@ -134,7 +143,7 @@ export function prepare(entry: Row): Promise<string> {
           context +
           ' ' +
           (section === 0
-            ? actingCue(key, entry.variation, pref.nickname || pref.name || 'Anon')
+            ? 'Weave the character into the first sentence.'
             : 'Continue in character without another greeting.') +
           ' ' +
           (correction || ''),
@@ -159,6 +168,7 @@ export function prepare(entry: Row): Promise<string> {
             pref.nickname || pref.name || 'Anon',
             entry.variation,
             pref.intensity,
+            pref.exaggeration,
           )
         : candidate,
   )
@@ -257,6 +267,16 @@ export function speechStart() {
     stop()
     last = ''
   })
+  window.addEventListener('steered', (event) => {
+    const before = (event as CustomEvent).detail
+    const cutoff = s.history.indexOf(before)
+    if (cutoff < 0) return
+    const stale = (line: Row) =>
+      line.kind === 'Progress' && s.history.indexOf(line.source) <= cutoff
+    queue = queue.filter((line) => !stale(line))
+    if (s.current && stale(s.current)) skip()
+    last = ''
+  })
   window.addEventListener('newTurn', () => {
     last = ''
     queue = queue.filter((x) => x.kind !== 'Progress')
@@ -341,7 +361,16 @@ async function next() {
     const chunks = parts(line, engine === 'Kokoro' ? 155 : 480)
     // Synthesize at most one chunk ahead, while the current one plays.
     const synth = (text: string) =>
-      host('speak', { voice, engine, rate, pitch, piper, onnx, kokoro, text }).then(
+      host('speak', {
+        voice,
+        engine,
+        rate,
+        pitch,
+        piper,
+        onnx,
+        kokoro,
+        text: pronounce(text),
+      }).then(
         (wav) => ({ wav, error: null }),
         (error) => ({ wav: null, error }),
       )

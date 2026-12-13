@@ -1,3 +1,4 @@
+import { paintNose } from './renderStyles'
 import { dress } from './wardrobe'
 // Cache fixed outlines. Moving features have per-frame coordinates.
 const outlines = new Map<string, Path2D>()
@@ -7,22 +8,9 @@ export function sketch(
   t: number,
   level: number,
   elapsed: number,
-  {
-    hair,
-    ahoge,
-    bangs,
-    locks,
-    faceShape,
-    iris,
-    expression,
-    glasses,
-    outfit,
-    pin,
-    trim,
-    charm,
-    earrings,
-  }: Pick<
+  look: Pick<
     import('./store').Settings,
+    | keyof typeof import('./renderStyles').portraitDefaults
     | 'expression'
     | 'faceShape'
     | 'iris'
@@ -40,6 +28,28 @@ export function sketch(
   tilt: number,
   colors?: string[],
 ) {
+  const {
+    renderer,
+    hair,
+    ahoge,
+    bangs,
+    locks,
+    faceShape,
+    iris,
+    expression,
+    glasses,
+    outfit,
+    pin,
+    trim,
+    charm,
+    earrings,
+  } = look
+  const full = renderer === 'Full Color'
+  const cel = full || renderer === 'Anime Cel' || renderer === 'Monochrome Anime'
+  const chibi = renderer === 'Chibi'
+  const silhouette = renderer === 'Silhouette'
+  const neon = renderer === 'Neon'
+  let face = false
   const sad = expression === 'Concern' || phase === 'Error' || phase === 'Disconnected'
   const ask = expression === 'Curious' || phase === 'Awaiting approval' || phase === 'Listening'
   const happy = expression === 'Joy' || phase === 'Completed'
@@ -59,25 +69,40 @@ export function sketch(
   const down = phase === 'Thinking' ? -5 : phase === 'Editing' || phase === 'Executing' ? 6 : 0
   const color = (v: number) => colors?.[v] ?? 'rgb(' + v + ',' + v + ',' + v + ')'
   function path(d: string, fill: number | null, stroke = 0, w = 3) {
+    if (silhouette && !face && fill === null) return
     let p = outlines.get(d)
     if (!p) {
       p = new Path2D(d)
       if (!d.includes('.') && outlines.size < 256) outlines.set(d, p)
     }
     if (fill !== null) {
-      c.fillStyle = color(fill)
+      c.fillStyle = silhouette && !face ? '#101829' : neon && !face ? color(15) : color(fill)
       c.fill(p)
     }
     if (stroke) {
-      c.strokeStyle = color(stroke)
-      c.lineWidth = w
+      c.strokeStyle =
+        silhouette && !face
+          ? color(74)
+          : neon
+            ? color(225)
+            : full && fill !== null && stroke >= 170
+              ? '#221f3f'
+              : color(stroke)
+      c.lineWidth = w * (renderer === 'Sketch' ? 0.55 : neon ? 0.72 : cel ? 0.83 : 1)
+      if (renderer === 'Sketch') {
+        c.save()
+        c.globalAlpha *= 0.45
+        c.translate(1.6, -1.25)
+        c.stroke(p)
+        c.restore()
+      }
       c.stroke(p)
     }
   }
   function oval(x: number, y: number, a: number, b: number, v: number) {
     c.beginPath()
     c.ellipse(x, y, a, b, 0, 0, Math.PI * 2)
-    c.fillStyle = color(v)
+    c.fillStyle = silhouette && !face ? color(68) : color(v)
     c.fill()
   }
   if (!colors) {
@@ -86,6 +111,11 @@ export function sketch(
   }
   c.lineJoin = 'round'
   c.lineCap = 'round'
+  if (chibi) {
+    c.translate(250, 0)
+    c.scale(1.2, 1.2)
+    c.translate(-250, 0)
+  }
   const body = c.getTransform()
   c.save()
   c.translate(250, 362)
@@ -207,9 +237,14 @@ export function sketch(
   // Anchor the neck to the shoulders. The jaw moves over its upper edge.
   c.save()
   c.setTransform(body)
+  if (chibi) {
+    c.translate(250, 350)
+    c.scale(0.74, 0.77)
+    c.translate(-250, -350)
+  }
   path(
     'M210 310 C211 366 213 374 183 383 L117 409 Q248 535 383 409 L317 383 C287 374 289 366 290 310Z',
-    168,
+    full ? 258 : 168,
     195,
     3,
   )
@@ -255,7 +290,8 @@ export function sketch(
     ' 307 ' +
     edge(-cheek) +
     ' 257Z'
-  path(contour, 203, 231, 3)
+  face = true
+  path(contour, full ? 259 : silhouette || neon ? 19 : 203, silhouette ? 105 : 231, 3)
   c.save()
   c.clip(outlines.get(contour) ?? new Path2D(contour))
   path(
@@ -266,16 +302,31 @@ export function sketch(
       ' 301 245 ' +
       chin +
       ' L115 346Z',
-    129,
+    full ? 258 : silhouette || neon ? 23 : 129,
   )
+  if (cel) {
+    path(
+      'M120 129 L240 65 L376 125 L372 208 Q333 158 303 156 L323 191 Q294 173 276 146 L255 204 Q215 168 211 147 Q180 186 151 191 L179 152 L126 212Z',
+      full ? 258 : 173,
+    )
+    c.save()
+    c.globalAlpha *= 0.2
+    oval(173, 252, 25, 9, full ? 260 : bright)
+    oval(327, 252, 25, 9, full ? 260 : bright)
+    c.restore()
+  }
   c.restore()
-  path('M239 249 L237 268 L251 270', null, 105, 2)
-  path('M243 273 L249 274', null, 117, 2)
+  paintNose(c, look, full ? '#9c505a' : color(silhouette || neon ? 208 : 51), color(255))
   if (chin > 350) path('M242 325 L257 324', null, 124, 2)
   for (const side of [-1, 1]) {
     c.save()
     c.translate(250, 0)
     c.scale(side, 1)
+    if (chibi) {
+      c.translate(60, 220)
+      c.scale(1.09, 1.34)
+      c.translate(-60, -220)
+    }
     const lift = expression === 'Smug' && side === 1 ? -12 : ask && side === 1 ? -10 : sad ? 5 : 0
     path(
       'M23 ' +
@@ -287,7 +338,7 @@ export function sketch(
         ' 29 ' +
         (196 + lift) +
         'Z',
-      42,
+      silhouette || neon ? 200 : 42,
     )
     if (expression === 'Blush') {
       c.save()
@@ -346,16 +397,17 @@ export function sketch(
         (phase === 'Speaking' ? ' 266 ' : ' 275 ') +
         (300 - smile),
       null,
-      32,
+      silhouette || neon ? 216 : 32,
       3,
     )
   for (const side of [-1, 1]) {
     c.save()
     c.translate(250, 0)
     c.scale(side, 1)
-    path('M106 211 Q152 179 127 252 L108 275', 39, 177, 4)
+    path('M106 211 Q152 179 127 252 L108 275', full ? 258 : 39, 177, 4)
     c.restore()
   }
+  face = false
   const fringe =
     bangs === 'Natural'
       ? hair === 'Bob'
@@ -453,6 +505,11 @@ export function sketch(
   else if (pin !== 'None') badge(pin, 133, 138, 22)
   c.restore()
   c.save()
+  if (chibi) {
+    c.translate(250, 350)
+    c.scale(0.74, 0.77)
+    c.translate(-250, -350)
+  }
   c.translate(0, 3 * Math.sin(t * 1.7))
   function mirror(draw: () => void) {
     for (const side of [-1, 1]) {

@@ -1,3 +1,4 @@
+import { stylePalette, texture } from './renderStyles'
 import { useEffect, useRef } from 'react'
 import { sketch } from './portrait'
 import { amplitude } from './speech'
@@ -26,6 +27,11 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     bangs,
     locks,
     fps,
+    nose,
+    noseY,
+    noseSize,
+    noseOpacity,
+    noseShadow,
     faceShape,
     iris,
     expression,
@@ -40,12 +46,14 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     if (!state.visible || !avatar) return
     const canvas = ref.current!,
       g = canvas.getContext('2d')!
-    const vector = renderer === 'Vector'
-    const height = 603 + (ahoge === 'None' ? 0 : 39)
+    const vector = renderer !== 'ASCII'
+    const pixel = renderer === 'Pixel Art'
+    const screen = texture(g, renderer)
+    const height = (renderer === 'Chibi' ? 658 : 603) + (ahoge === 'None' ? 0 : 39)
     const map = document.createElement('canvas')
     const c = map.getContext('2d', { willReadFrequently: true })!
-    const cols = 160,
-      rows = 100
+    const cols = pixel ? 144 : 160,
+      rows = pixel ? 144 : 100
     map.width = cols
     map.height = rows
     c.scale(cols / height, rows / height)
@@ -105,6 +113,8 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
       Honey: ['#ffd580', '#ad5923'],
     }
     colors.push(...(trims[trim] ?? [colors[223], colors[110]]))
+    const inks = stylePalette(renderer, colors)
+    inks.push('#efab9a', '#ffe3ce', '#f87584')
     const started = performance.now()
     const from = tilt.current
     const target =
@@ -135,6 +145,12 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
         top = (h - size) / 2
       g.clearRect(0, 0, w, h)
       const look = {
+        renderer,
+        nose,
+        noseY,
+        noseSize,
+        noseOpacity,
+        noseShadow,
         faceShape,
         iris,
         expression: expression === 'Auto' ? mood : expression,
@@ -150,18 +166,54 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
         earrings,
       }
       if (vector) {
-        g.save()
-        g.translate(left, top)
-        g.scale(size / height, size / height)
-        g.translate((height - 500) / 2, ahoge === 'None' ? 0 : 39)
-        sketch(g, phase, t, volume, elapsed, look, tilt.current, colors)
-        g.globalCompositeOperation = 'destination-out'
-        const fade = g.createLinearGradient(0, 546, 0, 600)
+        const target = pixel ? c : g
+        target.save()
+        if (pixel) c.clearRect(-100, -55, 700, 710)
+        else {
+          g.translate(left, top)
+          g.scale(size / height, size / height)
+          g.translate((height - 500) / 2, ahoge === 'None' ? 0 : 39)
+        }
+        target.save()
+        sketch(target, phase, t, volume, elapsed, look, tilt.current, inks)
+        target.restore()
+        const hem = renderer === 'Chibi' ? 652 : 600
+        target.globalCompositeOperation = 'destination-out'
+        const fade = target.createLinearGradient(0, hem - 54, 0, hem)
         fade.addColorStop(0, 'transparent')
         fade.addColorStop(1, '#fff')
-        g.fillStyle = fade
-        g.fillRect(-50, 542, 600, 150)
-        g.restore()
+        target.fillStyle = fade
+        target.fillRect(-100, hem - 58, 700, 150)
+        target.restore()
+        if (pixel) {
+          g.imageSmoothingEnabled = false
+          g.drawImage(map, Math.round(left), Math.round(top), Math.round(size), Math.round(size))
+        }
+        if (screen) {
+          g.save()
+          g.globalCompositeOperation = 'source-atop'
+          g.fillStyle = screen
+          g.fillRect(0, 0, w, h)
+          if (renderer === 'Hologram') {
+            const y = (((t * 0.24) % 1.4) - 0.2) * size + top
+            const scan = g.createLinearGradient(0, y - size * 0.16, 0, y + size * 0.13)
+            scan.addColorStop(0, 'transparent')
+            scan.addColorStop(0.56, '#affaff88')
+            scan.addColorStop(0.58, '#caffffcc')
+            scan.addColorStop(1, 'transparent')
+            g.fillStyle = scan
+            g.fillRect(0, 0, w, h)
+          }
+          g.restore()
+        }
+        if (renderer === 'Neon') {
+          g.save()
+          g.globalCompositeOperation = 'lighter'
+          g.globalAlpha = 0.58
+          g.filter = 'blur(' + Math.max(2, Math.round(size * 0.009)) + 'px)'
+          g.drawImage(canvas, 0, 0)
+          g.restore()
+        }
         return
       }
       c.clearRect(-100, -55, 700, 710)
@@ -208,7 +260,7 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     const observer = new ResizeObserver(() => {
       const ratio = Math.min(
         Math.max(vector ? 1 : 1.5, devicePixelRatio),
-        (vector ? 1440 : 2400) / Math.max(1, canvas.clientWidth, canvas.clientHeight),
+        (pixel ? 840 : vector ? 1440 : 2400) / Math.max(1, canvas.clientWidth, canvas.clientHeight),
       )
       canvas.width = Math.ceil(canvas.clientWidth * ratio)
       canvas.height = Math.ceil(canvas.clientHeight * ratio)
@@ -245,6 +297,11 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     trim,
     earrings,
     mood,
+    nose,
+    noseY,
+    noseSize,
+    noseOpacity,
+    noseShadow,
     faceShape,
     iris,
     expression,
@@ -256,7 +313,7 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
   ])
   return (
     <div className="face">
-      <canvas ref={ref} aria-label={'E.L.Y · ' + phase} />
+      <canvas data-renderer={renderer} ref={ref} aria-label={'E.L.Y · ' + phase} />
     </div>
   )
 }

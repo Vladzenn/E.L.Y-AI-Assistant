@@ -1,5 +1,6 @@
-import { characterLine, actingCue } from './tone'
-import { download, style } from './chat'
+import { renderers, noses, portraitDefaults } from './renderStyles'
+import { characterLine, workDirection, levels } from './tone'
+import { download, style, NameFields } from './chat'
 import { checkedLine } from './filter'
 import { clothes, cuts } from './wardrobe'
 import { personalities, persona } from './identity'
@@ -267,6 +268,8 @@ function Personality() {
   )
 }
 const outfitKeys = [
+  ...(Object.keys(portraitDefaults) as (keyof typeof portraitDefaults)[]),
+  'exaggeration',
   'faceShape',
   'iris',
   'expression',
@@ -412,10 +415,25 @@ function Cards() {
             const f = e.target.files?.[0]
             if (!f) return
             try {
-              const data = { faceShape: 'Classic', ...JSON.parse(await f.text()) }
+              const data = {
+                faceShape: 'Classic',
+                exaggeration: 1,
+                ...portraitDefaults,
+                ...JSON.parse(await f.text()),
+              }
               if (
                 !outfitKeys.every((k) => typeof data[k] === typeof pref[k]) ||
-                !/^#[0-9a-f]{6}$/i.test(data.accent)
+                !/^#[0-9a-f]{6}$/i.test(data.accent) ||
+                ![1, 2, 3].includes(data.exaggeration) ||
+                !noses.includes(data.nose) ||
+                !renderers.some(([key]) => key === data.renderer) ||
+                data.noseSize < 50 ||
+                data.noseSize > 160 ||
+                Math.abs(data.noseY) > 12 ||
+                data.noseOpacity < 0 ||
+                data.noseOpacity > 100 ||
+                data.noseShadow < 0 ||
+                data.noseShadow > 100
               )
                 throw Error()
               change(Object.fromEntries(outfitKeys.map((k) => [k, data[k]])))
@@ -462,15 +480,13 @@ function Studio() {
         ...p,
         style: style(pref.personality),
         text: source,
-        context:
-          'Your role is ' +
-          p.title +
-          '. Listener: ' +
-          pref.name +
-          '. Character intensity ' +
-          pref.intensity +
-          '/100. ' +
-          actingCue(pref.personality, 1, pref.name),
+        context: workDirection(
+          pref.personality,
+          p.title,
+          pref.nickname || pref.name || 'Anon',
+          pref.intensity,
+          pref.exaggeration,
+        ),
       })
       const validated = checkedLine(source, text || '')
       const styled = characterLine(
@@ -480,6 +496,7 @@ function Studio() {
         pref.nickname || pref.name,
         1,
         pref.intensity,
+        pref.exaggeration,
       )
       show(
         text
@@ -608,6 +625,10 @@ function Studio() {
 function Appearance() {
   return (
     <>
+      <div className="studioNames">
+        <NameFields />
+      </div>
+      <small>Nickname takes priority in dialogue. Names stay out of exported cards.</small>
       <Cards /> <Check name="Show avatar" value={pref.avatar} set={(avatar) => save({ avatar })} />
       {pref.avatar && (
         <div className="wardrobe">
@@ -616,11 +637,40 @@ function Appearance() {
           </div>
           <div>
             <Select
+              name="Renderer"
+              value={pref.renderer}
+              options={renderers.map(([style, tier]) => [style, style + ' · ' + tier])}
+              set={(renderer) => save({ renderer })}
+            />
+            <small>Estimated rendering cost, lowest first</small>
+            <Select
               name="Face shape"
               value={pref.faceShape}
               options={['Classic', 'Round', 'Heart', 'Oval', 'Angular', 'Petite'].map((x) => [x])}
               set={(faceShape) => save({ faceShape })}
             />
+            <Select
+              name="Nose"
+              value={pref.nose}
+              options={noses.map((n) => [n])}
+              set={(nose) => save({ nose })}
+            />
+            {pref.nose !== 'None' && (
+              <details className="noseTools">
+                <summary>Adjust nose</summary>
+                <Range name="Size (%)" field="noseSize" min={50} max={160} />
+                <Range name="Height" field="noseY" min={-12} max={12} />
+                <Range name="Opacity (%)" field="noseOpacity" min={0} max={100} />
+                {['Soft shadow', 'Triangle', 'Short bridge', 'Highlight', 'Defined'].includes(
+                  pref.nose,
+                ) && <Range name="Shadow (%)" field="noseShadow" min={0} max={100} />}
+                <button
+                  onClick={() => save({ noseSize: 100, noseY: 0, noseOpacity: 85, noseShadow: 55 })}
+                >
+                  Reset adjustments
+                </button>
+              </details>
+            )}
             <Select
               name="Hair"
               value={pref.hair}
@@ -700,6 +750,27 @@ function Appearance() {
         </div>
       )}
       <Personality />
+      <label className="actingLevel">
+        Exaggeration
+        <span>
+          <input
+            type="range"
+            min={1}
+            max={3}
+            step={1}
+            aria-label="Exaggeration"
+            value={pref.exaggeration}
+            aria-valuetext={levels[pref.exaggeration - 1]}
+            onChange={(e) => save({ exaggeration: +e.target.value })}
+          />
+          <output>
+            {pref.exaggeration} · {levels[pref.exaggeration - 1]}
+          </output>
+        </span>
+      </label>
+      <small>
+        Sets the acting direction for both Work and Chat. Higher levels use more expressive wording.
+      </small>
       <Studio />
       <h3>Animation and display</h3>
       <Select
@@ -707,12 +778,6 @@ function Appearance() {
         value={String(pref.fps)}
         options={[['15'], ['30'], ['60']]}
         set={(fps) => save({ fps: +fps })}
-      />
-      <Select
-        name="Renderer"
-        value={pref.renderer}
-        options={[['Vector'], ['ASCII']]}
-        set={(renderer) => save({ renderer })}
       />
       <Range field="zoom" name="Avatar size (%)" min={55} max={115} />
       <Range field="motion" name="Animation · 0 for still" min={0} max={100} />

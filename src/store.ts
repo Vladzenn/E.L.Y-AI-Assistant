@@ -1,3 +1,4 @@
+import { portraitDefaults } from './renderStyles'
 import { quotaError, resetTime } from './usage'
 import { instructions } from './identity'
 import { projects, belongs, ordered, type Project } from './projects'
@@ -23,6 +24,7 @@ export const defaults = {
   bio: '',
   chatPersona: 'Direct',
   intensity: 65,
+  exaggeration: 1,
   chatIntensity: 90,
   ahoge: 'Curl',
   bangs: 'Natural',
@@ -69,7 +71,7 @@ export const defaults = {
   kokoro: 'af_heart',
   personality: 'Professor',
   translateDialogue: true,
-  renderer: 'Vector',
+  ...portraitDefaults,
   focus: false,
   piper: '',
   onnx: '',
@@ -526,11 +528,15 @@ export async function send(spoken?: string) {
     state.error = ''
     refresh()
     try {
+      const previous = state.history.at(-1)
+      const steeredThread = state.thread
       await rpc('turn/steer', {
         threadId: state.thread,
         expectedTurnId: state.turn,
         input: inputs(text, files, selected()?.inputModalities?.includes('image') ?? true),
       })
+      if (steeredThread === state.thread)
+        window.dispatchEvent(new CustomEvent('steered', { detail: previous }))
       if (spoken === undefined) {
         state.draft = ''
         state.files = []

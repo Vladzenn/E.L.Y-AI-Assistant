@@ -21,6 +21,8 @@ try {
     const incoming = (window.incoming = (data) => receive({ data }))
     const rpc = (m) =>
       ({
+        initialize: { codexHome: 'R:/Tests' },
+        'fs/readFile': { dataBase64: window.png },
         'config/read': { config: { developer_instructions: 'Keep project guidance.' } },
         'account/read': { account: { type: 'chatgpt', planType: 'plus' } },
         'model/list': {
@@ -92,6 +94,7 @@ try {
     Object.defineProperty(window.chrome, 'webview', {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
+          if (op === 'rewrite') window.rewriteRequest = data
           if (op === 'dialogueStatus' || op === 'rewrite') {
             const line =
               op === 'dialogueStatus'
@@ -328,7 +331,7 @@ try {
   const hotkey = page.getByLabel('Shortcut key')
   const engine = page.getByLabel('Engine', { exact: true })
   await engine.selectOption('Kokoro')
-  await page.locator('option[value=ely_rin]').waitFor({state:'attached'})
+  await page.locator('option[value=ely_rin]').waitFor({ state: 'attached' })
   assert.equal(await page.getByLabel('Voice', { exact: true }).locator('option').count(), 21)
   await page.getByLabel('Voice', { exact: true }).selectOption('ely_rin')
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
@@ -368,7 +371,37 @@ try {
   assert.equal(await page.getByLabel('Hair', { exact: true }).locator('option').count(), 12)
   assert.equal(await page.getByLabel('Clothing', { exact: true }).locator('option').count(), 23)
   await page.getByText('Case update. I found the bug. Time to try a fix.').waitFor()
+  const studio = page.getByRole('dialog')
+  const nameField = studio.getByLabel('Display name')
+  assert.equal(await nameField.inputValue(), 'Anon')
+  await nameField.fill('Yuna')
+  await studio.getByLabel('Nickname').fill('Yu')
+  const exaggeration = studio.getByLabel('Exaggeration', { exact: true })
+  assert.equal(await exaggeration.inputValue(), '1')
+  await exaggeration.fill('3')
   await page.screenshot({ path: '.test/studio.png' })
+  const render = studio.getByLabel('Renderer', { exact: true })
+  const styles = await render.locator('option').evaluateAll((list) => list.map((o) => o.value))
+  const costs = await render
+    .locator('option')
+    .evaluateAll((list) =>
+      list.map((o) => ['Low', 'Medium', 'High'].indexOf(o.text.split(' · ')[1])),
+    )
+  assert.equal(styles.length, 13)
+  assert.equal(costs.includes(-1), false)
+  assert.deepEqual(costs, [...costs].sort())
+  const nose = studio.getByLabel('Nose', { exact: true })
+  assert.equal(await nose.inputValue(), 'Minimal')
+  assert.equal(await nose.locator('option').count(), 10)
+  for (const [i, style] of styles.entries()) {
+    await render.selectOption(style)
+    await nose.selectOption({ index: i % 10 })
+    await page.locator('.avatarPreview canvas[data-renderer="' + style + '"]').waitFor()
+    await page.waitForTimeout(100)
+    await page.locator('.avatarPreview').screenshot({ path: '.test/render-' + style + '.png' })
+  }
+  await render.selectOption('Monochrome Anime')
+  await nose.selectOption('Minimal')
   for (const [shape, outfit] of Object.entries({
     Classic: 'Ribbon blazer',
     Round: 'Ribbed pullover',
@@ -506,6 +539,22 @@ try {
   await page.getByText('Steer rejected').waitFor()
   assert.equal(await draft.inputValue(), 'Try again')
   await phase('Thinking')
+  await page.evaluate(() =>
+    window.incoming({
+      method: 'item/completed',
+      params: {
+        threadId: 'test',
+        turnId: 'turn',
+        item: {
+          type: 'agentMessage',
+          text: 'I am working on the earlier request.',
+          id: 'presteer',
+          phase: 'commentary',
+        },
+      },
+    }),
+  )
+  await phase('Speaking')
   await draft.fill('Use the updated file')
   await draft.press('Enter')
   await page.waitForFunction(
@@ -529,6 +578,48 @@ try {
         window.incoming({ method, params: { threadId: 'test', turnId: 'turn', ...p } }),
       [method, p],
     )
+  await phase('Thinking')
+  await emit('item/completed', {
+    item: {
+      type: 'agentMessage',
+      id: 'poststeer',
+      text: 'I will test “hmph” with the active speaker.',
+      phase: 'commentary',
+    },
+  })
+  await page.waitForFunction(() => window.played.at(-1)?.includes('humph'))
+  await page.locator('.quote').filter({ hasText: 'hmph' }).waitFor()
+  assert.match(await page.locator('.quote').innerText(), /hmph/)
+  assert.notEqual(
+    await page.locator('.quote').innerText(),
+    'I will test “hmph” with the active speaker.',
+  )
+  assert.match(await page.evaluate(() => window.rewriteRequest.context), /Exaggeration 3/)
+  await page.getByTitle('Stop speech').click()
+
+  const sampleImage = await page.evaluate(
+    () => (window.png = document.createElement('canvas').toDataURL().split(',')[1]),
+  )
+  for (const [id, data] of [
+    ['inline', { result: sampleImage }],
+    ['saved', { savedPath: 'R:/Tests/generated_images/thread/test.png' }],
+  ]) {
+    await emit('item/completed', {
+      item: { type: 'imageGeneration', id, status: 'completed', ...data },
+    })
+    const thumb = page.locator('.generated .thumbnail').last()
+    await page.waitForFunction(
+      (n) =>
+        [...document.querySelectorAll('.thumbnail img')].filter((x) => x.naturalWidth).length === n,
+      id === 'inline' ? 1 : 2,
+    )
+    await thumb.click()
+    await page.locator('.imageViewer[open] img').click()
+    assert.equal(await page.locator('.imageViewer[open] img.zoom').count(), 1)
+    await page.keyboard.press('Escape')
+    await page.locator('.imageViewer[open]').waitFor({ state: 'hidden' })
+  }
+  await page.evaluate(() => (window.played = []))
   for (const [type, name] of [
     ['commandExecution', 'Executing'],
     ['fileChange', 'Editing'],
@@ -718,9 +809,11 @@ try {
   await page.getByRole('button', { name: 'Chat', exact: true }).click()
   await page.locator('.story [title="Unmute voice"]').click()
   await page.locator('.story [title="Mute voice"]').waitFor()
+  await page.getByRole('button', { name: 'Yu', exact: true }).waitFor()
   await page.getByLabel('Local message').fill('How was your day?')
   await page.getByTitle('Send locally').click()
   await page.getByText('Local reply!', { exact: true }).waitFor()
+  assert.match(await page.evaluate(() => window.localRequest.messages[0].content), /Exaggeration 3/)
   await page.getByTitle('Character studio', { exact: true }).click()
   await page.getByRole('button', { name: 'Moonlight', exact: true }).click()
   await page.keyboard.press('Escape')

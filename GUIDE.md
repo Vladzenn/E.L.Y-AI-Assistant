@@ -12,6 +12,12 @@ Use the Work and Chat buttons at the top. Switching preserves the Work draft and
 - The dialogue speaker mutes both modes. Settings → Voice controls automatic Work playback and Chat read-aloud independently. Chat Call and the microphone use Windows online speech recognition. Microsoft processes speech. Call sends recognized phrases to local Chat until stopped. A microphone tap requests permission for this session before the first hold.
 - Choose GGUF in Appearance switches the local model for this session. Eco uses two CPU threads, Balanced three, Quality six. CPU disables GPU layers. The configured default returns on restart. Idle unload defaults to ten minutes. If using a compatible vision model and server, add an absolute matching projector path under mmproj in dialogue.json. Only the current turn receives the image. The default text model cannot interpret images.
 
+### Preview 3
+
+- Use the wand to edit your display name and nickname. Chat shares these fields. Under Appearance, adjust nose style, size, height, opacity and shadow. Rendering styles are grouped by estimated resource demand. Actual load depends on frame rate, window size and hardware.
+- Exaggeration ranges from 1 (Natural, the default) to 3 (Theatrical). It changes local instructions in both modes. Work keeps the original transcript on the right. Style assist indicates a local rule helped phrase the dialogue. Steering skips outdated spoken progress. Speech pronounces “hmph” as “humph” without changing the text.
+- In Work, click a generated image to enlarge it, click again to toggle actual size and press Escape to close. The folder icon reveals a saved result in Explorer. Preview needs inline image data or an accessible image in the Codex generated_images folder. A file ID alone cannot be displayed.
+
 ## Run
 
 1. Install the Microsoft Edge WebView2 Runtime and the official Codex CLI with `npm install -g @openai/codex@latest`. This build was tested with codex-cli 0.177.3 and ChatGPT Plus.

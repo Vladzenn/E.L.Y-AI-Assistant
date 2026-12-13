@@ -422,12 +422,22 @@ function Companion() {
   const [log, openLog] = useState(false)
   const [original, showOriginal] = useState('')
   const [index, set] = useState(-1)
+  useEffect(() => {
+    const follow = () => {
+      set(-1)
+      showOriginal('')
+    }
+    window.addEventListener('steered', follow)
+    return () => window.removeEventListener('steered', follow)
+  }, [])
   const all = s.history
   const entry = all[index] || s.current?.source || all.at(-1)
   const raw = !!entry && (original === entry.key || !pref.translateDialogue)
   useEffect(() => {
-    if (entry) void prepare(entry)
+    if (entry && !s.settings && !s.chatMode) void prepare(entry)
   }, [
+    s.settings,
+    s.chatMode,
     entry,
     pref.personality,
     pref.translateDialogue,
@@ -435,6 +445,7 @@ function Companion() {
     pref.customStyle,
     pref.name,
     pref.nickname,
+    pref.exaggeration,
   ])
   const shown = entry ? displayed(entry, raw) : ''
   const [page, flip] = useState(0)

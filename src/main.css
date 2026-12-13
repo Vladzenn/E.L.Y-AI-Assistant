@@ -1780,3 +1780,94 @@ aside > .navScroll {
   background: var(--surface);
   float: right;
 }
+
+.studioNames {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+  gap: 0 16px;
+}
+.studioNames input {
+  min-width: 0;
+  width: 58%;
+}
+.wardrobe {
+  align-items: start;
+}
+.wardrobe .avatarPreview {
+  position: sticky;
+  top: 12px;
+}
+.noseTools label span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.noseTools input[type='range'] {
+  width: 110px;
+}
+.noseTools output {
+  min-width: 26px;
+}
+@media (max-width: 620px) {
+  .wardrobe .avatarPreview {
+    top: 0;
+  }
+  .wardrobe .avatarPreview .face {
+    height: clamp(108px, 23vh, 175px);
+  }
+}
+
+.actingLevel output {
+  width: 132px;
+}
+.actingLevel input[type='range'] {
+  width: clamp(84px, 22vw, 180px);
+}
+@media (max-width: 530px) {
+  .options .actingLevel {
+    flex-wrap: wrap;
+  }
+}
+
+.generated .thumbnail {
+  width: 100%;
+  height: auto;
+  padding: 0;
+  cursor: zoom-in;
+}
+.thumbnail img {
+  max-width: 100%;
+  max-height: 50vh;
+  border-radius: 10px;
+  object-fit: contain;
+}
+.imageViewer {
+  background: #0b1017;
+  border: 1px solid #344352;
+  padding: 0;
+  border-radius: 12px;
+  max-width: 96vw;
+  max-height: 94vh;
+}
+.imageViewer::backdrop {
+  background: #030609dc;
+}
+.imageViewer button {
+  position: fixed;
+  top: 3vh;
+  right: 3vw;
+  background: #101820;
+  color: white;
+  z-index: 1;
+}
+.imageViewer img {
+  display: block;
+  max-width: 95vw;
+  max-height: 93vh;
+  cursor: zoom-in;
+}
+.imageViewer img.zoom {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}

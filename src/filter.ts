@@ -82,6 +82,8 @@ export function checkedLine(source: string, line: string) {
   )
     return source
   if (/\b(?:I['’]ll|I will) make sure\b/i.test(line) && !/make sure/i.test(source)) return source
+  const tentative = /\b(?:should|might|probably|maybe|perhaps)\b/i
+  if (tentative.test(line) && !tentative.test(source)) return source
   const unchanged = /\b(?:unchanged|untouched|as (?:it is|is)|alone|no (?:edits|changes))\b/i
   if (unchanged.test(source) && !unchanged.test(line)) return source
   const actions =
@@ -142,4 +144,9 @@ export function checkedLine(source: string, line: string) {
       return source
   }
   return line
+}
+
+// Only change the text sent to speech engines. eSpeak spells HM(P)H as letters.
+export function pronounce(text: string) {
+  return text.replace(/\bhm+p(?:h|f)\b/gi, 'humph')
 }

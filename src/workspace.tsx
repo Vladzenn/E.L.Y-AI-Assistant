@@ -27,7 +27,7 @@ import {
   File,
   CornerDownLeft,
 } from 'lucide-react'
-import { host, type Row } from './client'
+import { host, rpc, isGeneratedPath, type Row } from './client'
 import {
   state as s,
   pref,
@@ -127,7 +127,98 @@ function Diff({ text }: { text: string }) {
   )
 }
 const json = (x: any) => JSON.stringify(x, null, 2)
+
+function imageUrl(data: string) {
+  const bytes = data.replace(/^data:image\/(?:png|jpeg|webp);base64,/i, '')
+  const format = bytes.startsWith('iVBORw0KGgo')
+    ? 'png'
+    : bytes.startsWith('/9j/')
+      ? 'jpeg'
+      : bytes.startsWith('UklGR')
+        ? 'webp'
+        : ''
+  return format ? 'data:image/' + format + ';base64,' + bytes : ''
+}
+function GeneratedImage({ i }: { i: Row }) {
+  const viewer = useRef<HTMLDialogElement>(null)
+  const [src, setSrc] = useState('')
+  const [error, setError] = useState(false)
+  const path = typeof i.savedPath === 'string' && isGeneratedPath(i.savedPath) ? i.savedPath : ''
+  useEffect(() => {
+    let active = true
+    setError(false)
+    setSrc('')
+    if (!i.completed) return
+    const inline = typeof i.result === 'string' && imageUrl(i.result)
+    if (inline) setSrc(inline)
+    else if (path)
+      rpc('fs/readFile', { path })
+        .then(({ dataBase64 }) => {
+          if (!active) return
+          const url = imageUrl(dataBase64)
+          if (url) setSrc(url)
+          else setError(true)
+        })
+        .catch(() => {
+          if (active) setError(true)
+        })
+    else setError(true)
+    return () => {
+      active = false
+    }
+  }, [i.completed, i.result, path])
+  return (
+    <article className="agent generated">
+      <header>
+        Generated image
+        {path && (
+          <button
+            title="Show generated image in Explorer"
+            onClick={() => run(host('openLink', path))}
+          >
+            <FolderOpen />
+          </button>
+        )}
+      </header>
+      {i.failure || i.status === 'failed' ? (
+        <small>Image generation failed. {i.failure?.message}</small>
+      ) : error ? (
+        <small>Image preview unavailable. The image data or saved file is missing.</small>
+      ) : src ? (
+        <>
+          <button
+            className="thumbnail"
+            title="Enlarge generated image"
+            onClick={() => viewer.current?.showModal()}
+          >
+            <img alt="Generated image" src={src} onError={() => setError(true)} />
+          </button>
+          <dialog
+            ref={viewer}
+            className="imageViewer"
+            aria-label="Generated image"
+            onClick={(e) => {
+              if (e.target === viewer.current) viewer.current.close()
+            }}
+          >
+            <button title="Close image" onClick={() => viewer.current?.close()}>
+              <X />
+            </button>
+            <img
+              alt="Full size generated image"
+              src={src}
+              onClick={(e) => e.currentTarget.classList.toggle('zoom')}
+            />
+          </dialog>
+        </>
+      ) : (
+        <small>{i.completed ? 'Loading image…' : 'Generating image…'}</small>
+      )}
+    </article>
+  )
+}
 function Entry({ i }: { i: Row }) {
+  if (i.type === 'imageGeneration') return <GeneratedImage i={i} />
   const user = i.type === 'userMessage'
   if (user || i.type === 'agentMessage') {
     const text = user

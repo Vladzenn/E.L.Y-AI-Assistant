@@ -1,3 +1,4 @@
+import { copiedPassage } from './tone.ts'
 import { checkedLine, normalize, parts } from './filter.ts'
 
 // Keep Markdown boundaries intact. Never ask the model to reproduce executable text or links.
@@ -50,12 +51,13 @@ export async function renderDialogue(
         const value = await rewrite(
           source,
           attempt
-            ? 'Try again. Preserve facts, numbers and outcomes exactly, use different expressive phrasing, and avoid adding plans.'
+            ? 'Rephrase each sentence in character. Avoid repeating the original with a catchphrase. Preserve all details, numbers, uncertainty and actions.'
             : '',
         )
         if (!value) break
         const clean = value.trim().replace(/\s+/g, ' ')
         if (/[\[\]*_~#]|^(?:[-+>] |\d+\. )/.test(clean)) continue
+        if (copiedPassage(source, clean)) continue
         result = checkedLine(source, clean)
         if (result !== source) break
       }

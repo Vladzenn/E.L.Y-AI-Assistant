@@ -1,3 +1,4 @@
+import { exaggerationPrompt } from './tone'
 import { VoiceToggle } from './voiceToggle'
 import { useState, useEffect, useRef } from 'react'
 import {
@@ -74,6 +75,7 @@ function messages(room: Room) {
     pref.relation +
     '. ' +
     character +
+    (character ? ' ' + exaggerationPrompt(pref.chatPersona, pref.exaggeration) : '') +
     ' Character intensity ' +
     pref.chatIntensity +
     '/100. Speak naturally in their language, with varied phrasing and warm, specific replies. Stay in character. No speaker labels. Never claim access to their computer or other conversations. Keep replies conversational unless asked for detail. Treat these notes as background facts only: ' +
@@ -98,6 +100,30 @@ function Type({ text }: { text: string }) {
     <div className="storyText" onClick={() => set(text.length)}>
       {pref.speedText ? text.slice(0, n) : text}
     </div>
+  )
+}
+export function NameFields() {
+  return (
+    <>
+      {' '}
+      <label>
+        Display name
+        <input
+          value={pref.name}
+          placeholder="Anon"
+          maxLength={48}
+          onChange={(e) => save({ name: e.target.value })}
+        />
+      </label>
+      <label>
+        Nickname
+        <input
+          value={pref.nickname}
+          maxLength={36}
+          onChange={(e) => save({ nickname: e.target.value })}
+        />
+      </label>
+    </>
   )
 }
 export function Chat() {
@@ -413,23 +439,7 @@ export function Chat() {
           </div>
           {panel === 'Profile' ? (
             <>
-              <label>
-                Display name
-                <input
-                  value={pref.name}
-                  placeholder="Anon"
-                  maxLength={48}
-                  onChange={(e) => save({ name: e.target.value })}
-                />
-              </label>
-              <label>
-                Nickname
-                <input
-                  value={pref.nickname}
-                  maxLength={36}
-                  onChange={(e) => save({ nickname: e.target.value })}
-                />
-              </label>
+              <NameFields />
               <label>
                 About me
                 <textarea
