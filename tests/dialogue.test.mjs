@@ -97,7 +97,7 @@ test('Keep review events in Work and distinguish bland local paraphrases from ch
 })
 
 import { workDirection, copiedPassage } from '../src/tone.ts'
-import { pronounce } from '../src/filter.ts'
+import { pronounce, japaneseSpeech } from '../src/filter.ts'
 test('Three acting prompts and no pasted catchphrase or keyword-only matches', () => {
   const source =
     'I’ll use the same profile fields in Character Studio and Chat, so changing your name in either place updates both. The nose controls will sit beside the live preview. I’ll keep existing renderer selections and use Monochrome Anime for new profiles.'
@@ -127,4 +127,43 @@ test('Audio cues group at most two short sentences without altering the screen t
     'Here is the next sentence in the reply.',
     'Next.',
   ])
+})
+
+test('Reject a rewrite that loses the subject of an update', () => {
+  const original = 'The dashboard is ready. I’ll check the smaller layout next.'
+  assert.equal(checkedLine(original, 'I’m all set. Next up, the smaller layout.'), original)
+})
+
+test('Japanese name uses two short morae in speech only', () => {
+  assert.equal(
+    japaneseSpeech('E.L.Yです。Ely、Ellie、エリー！ likely, Kelly, エリート'),
+    'エリです。エリ、エリ、エリ！ likely, Kelly, エリート',
+  )
+})
+
+import { cue } from '../src/sounds.ts'
+test('Quiet transitions and independent completion', () => {
+  assert.equal(cue('Off', 'Completed', 18, false), false)
+  assert.equal(cue('Completion', 'Thinking', 18, false), false)
+  assert.equal(cue('All', 'Thinking', 18, false, 0), true)
+  assert.equal(cue('All', 'Executing', 18, false, 600), false)
+  assert.equal(cue('All', 'Completed', 18, false, 700), true)
+  assert.equal(cue('All', 'Executing', 18, false, 9000), true)
+  assert.equal(cue('All', 'Completed', 18, true), false)
+})
+test('Flat Tsundere progress can be inflected without changing the work', async () => {
+  const line = 'I’ll check the Japanese voice controls and run 12 tests.'
+  const outputs = new Set()
+  for (let level = 1; level <= 3; level++) {
+    const out = await renderDialogue(
+      line,
+      async (s) => s,
+      () => {},
+      { key: 'Direct', level, seed: 1 },
+    )
+    assert.ok(out.adapted)
+    assert.ok(out.text.endsWith('check the Japanese voice controls and run 12 tests.'))
+    outputs.add(out.text)
+  }
+  assert.equal(outputs.size, 3)
 })

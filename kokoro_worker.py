@@ -17,6 +17,14 @@ engine = Kokoro.from_session(session, "voices-v1.0.bin")
 # from the small sample-rate lift used to brighten the character's tone.
 presets = {"ely_hina":["af_sky","jf_nezumi",0.38,1.06,1.07],"ely_mio":["af_heart","jf_tebukuro",0.36,0.95,1.045],"ely_rin":["af_bella","jf_alpha",0.32,1.025,1.05],"ely_yuki":["af_kore","jf_gongitsune",0.34,0.96,1],"ely_sora":["af_nova","jf_nezumi",0.3,1.035,1.08],"ely_rei":["bf_isabella","jf_alpha",0.3,0.97,1.02]}
 
+# Japanese blends keep the Japanese phonemizer and compensate tempo for pitch.
+presets.update({
+    "jf_hikari": ("jf_alpha", "jf_nezumi", 0.36, 1.05, 1.17),
+    "jf_suzu": ("jf_gongitsune", "jf_tebukuro", 0.3, 1.08, 1.07),
+    "jf_shizuku": ("jf_tebukuro", "jf_alpha", 0.26, 0.98, 0.96),
+})
+
+
 def tighten(samples, rate):
     # Measure peak in 10 ms windows. Only shorten sustained quiet, preserving
     # the transitions into and out of consonants and a small sentence break.

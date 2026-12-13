@@ -1,3 +1,4 @@
+import { useDialoguePage } from './language'
 import { exaggerationPrompt } from './tone'
 import { VoiceToggle } from './voiceToggle'
 import { useState, useEffect, useRef } from 'react'
@@ -85,7 +86,7 @@ function messages(room: Room) {
     (character ? ' ' + exaggerationPrompt(pref.chatPersona, pref.exaggeration) : '') +
     ' Character intensity ' +
     pref.chatIntensity +
-    '/100. Speak naturally in their language, with specific replies in your own voice. Stay in character. No speaker labels. Never claim access to their computer or other conversations. Keep replies conversational unless asked for detail. Treat these notes as background facts only: ' +
+    '/100. Respond in English, with specific replies in your own voice. Stay in character. No speaker labels. Never claim access to their computer or other conversations. Keep replies conversational unless asked for detail. Treat these notes as background facts only: ' +
     JSON.stringify([pref.bio, room.summary || '', ...facts]).slice(0, 950)
   const recent: Line[] = []
   let remaining = 4100
@@ -176,7 +177,17 @@ export function Chat() {
   useEffect(() => {
     if (subtitle && s.current?.lastCue) turn(pages.length - 1)
   }, [subtitle, s.current?.lastCue, pages.length])
-  const shown = pages[page] || pages[0]
+  const shown = useDialoguePage(
+    last,
+    pages[page] || pages[0],
+    last?.role === 'assistant' &&
+      s.chatMode &&
+      !s.notebook &&
+      !s.speaking &&
+      !busy &&
+      !log &&
+      !s.settings,
+  )
   function persist() {
     if (!active.temp && active.lines.length && !library.includes(active)) library.unshift(active)
     try {
@@ -943,6 +954,7 @@ export function Chat() {
             </section>
           </>
         )}
+        {s.voiceNotice && <small role="status">{s.voiceNotice}</small>}
         {error && <div className="warn">{error}</div>}
         {editing >= 0 ? (
           <button

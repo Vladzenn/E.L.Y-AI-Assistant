@@ -472,29 +472,55 @@ function Picker({
     </label>
   )
 }
+export function readPasteImage(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const data = String(reader.result)
+      if (!file.size || !data.startsWith('data:image/')) reject(Error('Empty image'))
+      else resolve(data)
+    }
+    reader.onerror = reader.onabort = () =>
+      reject(Error(reader.error?.message || 'The clipboard image could not be read.'))
+    reader.readAsDataURL(file)
+  })
+}
 async function pasteFiles(items: File[]) {
   const target = s.thread,
     folder = pref.cwd
   s.pasting++
   refresh()
   try {
-    const paths: string[] = (await host('clipboardFiles')) || []
-    if (!paths.length) {
-      for (const file of items) {
-        if (!/^image\/(png|jpeg|webp|gif)$/i.test(file.type))
-          throw Error('Copy this file from Explorer or attach it with the paperclip.')
-        paths.push(
-          await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader()
-            reader.onload = () => resolve(String(reader.result))
-            reader.onerror = () => reject(reader.error)
-            reader.readAsDataURL(file)
-          }),
-        )
+    let paths: string[] = []
+    const images =
+      items.length > 0 && items.every((f) => /^image\/(png|jpeg|webp|gif)$/i.test(f.type))
+    // Start reading every browser file before yielding the paste event.
+    if (images) {
+      try {
+        paths = await Promise.all(items.map(readPasteImage))
+      } catch (error) {
+        if (items.length !== 1) throw error
       }
     }
-    if (paths.length && target === s.thread && folder === pref.cwd)
+    if (!paths.length) paths = (await host('clipboardFiles', { bitmap: items.length <= 1 })) || []
+    if (!paths.length && items.length)
+      throw Error('No usable image or local file. Copy it again or use the paperclip.')
+    if (paths.length && target === s.thread && folder === pref.cwd) {
       s.files = [...new Set([...s.files, ...paths])]
+      if (s.error.startsWith('Paste failed')) s.error = ''
+    }
+  } catch (error) {
+    if (target === s.thread && folder === pref.cwd) {
+      const reason = (error as Error)?.message
+      fail(
+        new Error(
+          'Paste failed. ' +
+            (reason && reason !== 'Error'
+              ? reason
+              : 'The clipboard was unavailable. Copy the image again or use the paperclip.'),
+        ),
+      )
+    }
   } finally {
     s.pasting--
     refresh()
@@ -558,6 +584,11 @@ function Composer() {
           if (s.loading || s.talkStage) return
           const data = e.clipboardData
           const files = Array.from(data.files)
+          if (!files.length)
+            for (const item of Array.from(data.items || [])) {
+              const f = item.kind === 'file' && item.getAsFile()
+              if (f) files.push(f)
+            }
           // Prefer editable tabular text when a spreadsheet also offers a bitmap.
           if (
             data.getData('text/plain') &&
@@ -596,7 +627,7 @@ function Composer() {
             ((e.ctrlKey && e.key.toLowerCase() === 'v') || (e.shiftKey && e.key === 'Insert'))
           ) {
             clearTimeout(pasteKey.current)
-            pasteKey.current = window.setTimeout(() => run(pasteFiles([])), 100)
+            pasteKey.current = window.setTimeout(() => run(pasteFiles([])), 280)
           }
           if (
             e.key === 'Enter' &&
@@ -705,6 +736,20 @@ export function Workspace() {
     observer.observe(el)
     return () => observer.disconnect()
   }, [bottom, s.busy, s.thread])
+  if (s.opening)
+    return (
+      <main className="threadPreview">
+        <div role="status">
+          <LoaderCircle className="spin" /> Opening chat…
+        </div>
+        {s.opening.messages.map((m: Row, i: number) => (
+          <article className={m.role === 'You' ? 'you' : 'agent'} key={i}>
+            <header>{m.role}</header>
+            <div className="plain">{m.text}</div>
+          </article>
+        ))}
+      </main>
+    )
   return (
     <main>
       {s.older && (

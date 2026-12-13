@@ -1797,17 +1797,6 @@ aside > .navScroll {
   position: sticky;
   top: 12px;
 }
-.noseTools label span {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.noseTools input[type='range'] {
-  width: 110px;
-}
-.noseTools output {
-  min-width: 26px;
-}
 @media (max-width: 620px) {
   .wardrobe .avatarPreview {
     top: 0;
@@ -2162,4 +2151,188 @@ aside > .navScroll {
   .portrait .requesting .stage {
     display: none;
   }
+}
+
+/* The face is the sizing container for both the preview and the two modes. */
+.face {
+  container-type: size;
+  isolation: isolate;
+  overflow: hidden;
+}
+.face canvas {
+  z-index: 2;
+}
+.orbitHud,
+.flairs {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+.orbitHud {
+  mask-image: radial-gradient(
+    ellipse calc(var(--portrait-size) * 0.245) calc(var(--portrait-size) * 0.27) at 50% 40%,
+    transparent 94%,
+    black 100%
+  );
+}
+.flairs {
+  z-index: 1;
+  --boundary: 50cqw;
+  --clear: calc(var(--portrait-size) * 0.255);
+  --room: max(0px, calc(var(--boundary) - var(--clear) - 3px));
+  --width: min(var(--room), calc(37cqh * var(--scale)), calc(30cqw * var(--scale)));
+  --inset: calc(var(--clear) + (var(--room) - var(--width)) * var(--space));
+}
+.stage:has(.monitors) .flairs {
+  --boundary: 31cqw;
+}
+.readout {
+  position: absolute;
+  top: var(--lift);
+  width: var(--width);
+  transform: translateY(-50%);
+  opacity: var(--panel-opacity);
+}
+.west {
+  right: calc(50% + var(--inset));
+}
+.east {
+  left: calc(50% + var(--inset));
+}
+.readout svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  transform: skewY(6deg);
+  transform-origin: right center;
+  animation: hoverPane 6s ease-in-out infinite alternate;
+}
+.east svg {
+  transform: skewY(-6deg);
+  transform-origin: left center;
+  animation-delay: -4s;
+}
+.readout text {
+  font: 600 11px var(--mono);
+  letter-spacing: 1px;
+  stroke: none;
+}
+.glass {
+  opacity: var(--glass);
+}
+.sweep {
+  animation: orbitTurn var(--sweep) linear infinite;
+}
+.probe {
+  animation: probe var(--sweep) ease-in-out alternate infinite;
+}
+@keyframes probe {
+  to {
+    transform: translateX(136px);
+  }
+}
+@keyframes hoverPane {
+  from {
+    translate: 0 -2%;
+  }
+  to {
+    translate: 0 3%;
+  }
+}
+.face[data-look='west'] .east,
+.face[data-look='east'] .west {
+  opacity: calc(var(--panel-opacity) * 0.52);
+}
+.face[data-look] .readout {
+  transition: opacity 0.18s;
+}
+.face.still :is(.flairs, .orbitHud) * {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flairs * {
+    animation: none !important;
+  }
+}
+.hudEditor .avatarPreview {
+  background: radial-gradient(ellipse at center, #162432, #0b0f16 75%);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  overflow: hidden;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.hudEditor .face {
+  height: clamp(170px, 34vh, 355px);
+}
+.hudEditor .controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+}
+.hudEditor label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.hudEditor label span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.hudEditor input[type='range'] {
+  width: clamp(80px, 12vw, 125px);
+}
+.hudEditor output {
+  min-width: 26px;
+}
+.hudEditor select {
+  width: auto;
+  max-width: 55%;
+}
+@media (max-width: 710px) {
+  .hudEditor .controls {
+    display: block;
+  }
+  .hudEditor .face {
+    height: clamp(100px, 26vh, 220px);
+  }
+  .settings nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .settings nav button {
+    white-space: nowrap;
+    flex: none;
+  }
+}
+
+.companion > .usageCard {
+  width: 100%;
+  max-width: 820px;
+  align-self: center;
+  justify-content: center;
+}
+.companion > .usageCard div:first-child {
+  gap: 7px;
+}
+
+.threadPreview {
+  overflow: auto;
+  padding: 18px 5%;
+}
+.threadPreview [role='status'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.threadPreview .plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

@@ -86,6 +86,13 @@ export function checkedLine(source: string, line: string) {
   if (tentative.test(line) && !tentative.test(source)) return source
   const unchanged = /\b(?:unchanged|untouched|as (?:it is|is)|alone|no (?:edits|changes))\b/i
   if (unchanged.test(source) && !unchanged.test(line)) return source
+  // A fluent paraphrase can still drop the feature being discussed.
+  const subjects =
+    /\b(?:dashboard|build|hud|tts|kokoro|english|japanese|subtitles?|notebook|renderer|transcript|cpu|gpu)\b/gi
+  for (const match of source.matchAll(subjects)) {
+    const word = match[0].toLowerCase().replace(/subtitles$/, 'subtitle')
+    if (!line.toLowerCase().includes(word)) return source
+  }
   const actions =
     /\b(?:deploy|publish|delete|push|submit|install|approve|fix|run|retry|edit)\w*\b/gi
   for (const match of line.matchAll(actions)) {
@@ -113,6 +120,18 @@ export function checkedLine(source: string, line: string) {
     /\b(?:as a voice actor|source passage|rewrite the|roleplay)\b/i,
   ]) {
     if (pattern.test(line) && !pattern.test(source)) return source
+  }
+  // A changed direction can invert a commitment even when almost every word matches.
+  for (const pair of [
+    [/\bopen\w*\b/i, /\bclos(?:e|ed|ing)\b/i],
+    [/\benabl\w*\b/i, /\bdisabl\w*\b/i],
+    [/\bbefore\b/i, /\bafter\b/i],
+  ]) {
+    if (
+      pair.some((term) => term.test(source)) &&
+      pair.some((term) => term.test(source) !== term.test(line))
+    )
+      return source
   }
   // A rewrite must carry content from the source, not just a similarly long quip.
   const words = source.toLowerCase().match(/[a-z]{5,}/g) ?? []
@@ -161,4 +180,12 @@ export function subtitles(text: string) {
     if (line) result.push(line)
   }
   return result
+}
+
+// Short Japanese name reading for audio only. Leave English words like "likely" alone.
+export function japaneseSpeech(text: string) {
+  return text.replace(
+    /(?<![a-z])(?:e\.?\s?l\.?\s?y|ellie)(?![a-z])|エリー(?![ァ-ヶ])|えりー/gi,
+    'エリ',
+  )
 }

@@ -1,3 +1,4 @@
+import { cue, chime } from './sounds'
 import { portraitDefaults } from './renderStyles'
 import { quotaError, resetTime } from './usage'
 import { instructions } from './identity'
@@ -17,7 +18,14 @@ export const defaults = {
   transcript: true,
   voicevox: 3,
   hud: 'Off',
-  hudOpacity: 55,
+  hudOpacity: 35,
+  hudPanels: 'Mixed',
+  hudPanelOpacity: 88,
+  hudGlass: 12,
+  hudSpacing: 42,
+  hudScale: 100,
+  hudLift: 44,
+  hudGaze: true,
   hudSpeed: 100,
   hudColor: '#94efff',
   side: innerWidth >= 1120 && innerWidth > innerHeight,
@@ -72,11 +80,20 @@ export const defaults = {
   auto: true,
   mute: false,
   volume: 80,
+  voiceFilter: 'Off',
+  filterStrength: 65,
+  effects: 'Off',
+  effectVolume: 18,
+  notifyTasks: true,
   pitch: 0,
   rate: 0,
   voice: '',
   engine: 'Windows',
   kokoro: 'af_heart',
+  dialogueLanguage: 'English',
+  englishVoice: 'af_heart',
+  japaneseVoice: 'jf_alpha',
+  englishEngine: 'Kokoro',
   personality: 'Professor',
   translateDialogue: true,
   ...portraitDefaults,
@@ -117,6 +134,9 @@ export const state = {
   plan: '',
   models: rows(),
   threads: rows(),
+  listError: '',
+  listing: false,
+  opening: null as Row | null,
   nativeProjects: rows(),
   groups: new Map<string, Row>(),
   projectError: '',
@@ -146,6 +166,7 @@ export const state = {
   pasting: 0,
   settings: false,
   voices: rows(),
+  voiceNotice: '',
   speaking: false,
   paused: false,
   binding: false,
@@ -221,6 +242,8 @@ export async function connect() {
   refresh()
   try {
     const { account, models } = await initialize()
+    await restoreRecents(account)
+    state.listing = false
     state.models = models
     state.plan = account.planType
     state.online = true
@@ -276,9 +299,7 @@ export async function loadGroup(p: Project, more = false) {
   refresh()
   try {
     const fetch = (filter: Row, cursor?: string | null) =>
-      cursor === null
-        ? { data: [], nextCursor: null }
-        : rpc('thread/list', { ...query, ...filter, cursor, limit: 20 })
+      cursor === null ? { data: [], nextCursor: null } : fetchThreads(filter, cursor)
     const [folders, assigned] = await Promise.all([
       fetch({ cwd: p.roots }, page.folder),
       p.id ? fetch({ projectId: p.id }, page.assigned) : { data: [] },
@@ -406,18 +427,83 @@ export async function loadProjects() {
   }
   refresh()
 }
+const fetching = new Map<string, Promise<Row>>()
+function fetchThreads(filter: Row = {}, cursor?: string) {
+  const key = JSON.stringify([filter, cursor])
+  const pending = fetching.get(key)
+  if (pending) return pending
+  const request = (limit: number) =>
+    rpc('thread/list', { ...query, ...filter, useStateDbOnly: true, limit, cursor })
+  const job = request(10)
+    .catch((error) => {
+      if (state.online && /timed out/i.test(error.message)) return request(5)
+      throw error
+    })
+    .finally(() => {
+      if (fetching.get(key) === job) fetching.delete(key)
+    })
+  fetching.set(key, job)
+  return job
+}
+let recentKey = ''
+const previews = new Map<string, Row[]>()
+async function restoreRecents(account: Row) {
+  sequence++
+  fetching.clear()
+  previews.clear()
+  state.groups = new Map()
+  state.cursor = null
+  state.threads = []
+  recentKey = ''
+  if (!account.email || !crypto.subtle) return
+  try {
+    const identity = JSON.stringify([account.email, account.workspaceName, account.planType])
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
+    recentKey =
+      'ely.recents.' +
+      Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, '0')).join('')
+    const cached = JSON.parse(localStorage.getItem(recentKey) || '[]')
+    if (Array.isArray(cached))
+      state.threads = cached.filter((t) => typeof t?.id === 'string' && typeof t?.name === 'string')
+  } catch {}
+}
 export async function list(more = false) {
+  if (state.listing) return
   const seq = ++sequence
-  const r = await rpc('thread/list', {
-    ...query,
-    limit: 40,
-    cursor: more ? state.cursor : undefined,
-  })
-  if (seq !== sequence) return
-  state.threads = ordered(more ? [...state.threads, ...r.data] : r.data)
-  state.cursor = r.nextCursor
-  if (!more) state.groups = new Map()
+  state.listing = true
+  state.listError = ''
   refresh()
+  try {
+    const r = await fetchThreads({}, more ? state.cursor : undefined)
+    if (seq !== sequence) return
+    state.threads = ordered(more ? [...state.threads, ...r.data] : r.data)
+    state.cursor = r.nextCursor
+    if (!more) {
+      state.groups = new Map()
+      if (recentKey)
+        try {
+          const compact = state.threads
+            .slice(0, 10)
+            .map(({ id, name, cwd, projectId, updatedAt, recencyAt }) => ({
+              id,
+              name: name || 'Untitled',
+              cwd,
+              projectId,
+              updatedAt,
+              recencyAt,
+            }))
+          localStorage.setItem(recentKey, JSON.stringify(compact))
+        } catch {}
+    }
+  } catch (e) {
+    if (seq === sequence)
+      state.listError = 'Could not refresh chats. ' + String((e as Error).message)
+  } finally {
+    if (seq === sequence) {
+      state.listing = false
+      refresh()
+    }
+  }
 }
 export function sync() {
   if (!state.online) return
@@ -431,7 +517,7 @@ export function fresh(cwd = pref.cwd, project?: Project) {
   reset()
   const local = cwd && !p?.id ? [cwd, ...pref.projects.filter((x) => x !== cwd)] : pref.projects
   save({ cwd, projectId: p?.id || '', projects: local })
-  if (p) run(loadGroup(p))
+  if (p && !groupRows(p).length) run(loadGroup(p))
 }
 const indices = new Map<string, number>()
 export function reset(next = '') {
@@ -491,31 +577,74 @@ function opened(r: Row) {
     })
   }
 }
+function previewRows(turns: Row[]) {
+  const messages: Row[] = []
+  for (const t of turns) {
+    for (const item of t.items || []) {
+      if (item.type === 'agentMessage' && item.text)
+        messages.push({ role: 'E.L.Y', text: item.text.slice(-2400) })
+      if (item.type === 'userMessage') {
+        const text = (item.content || [])
+          .filter((c: Row) => c.type === 'text')
+          .map((c: Row) => c.text)
+          .join(' ')
+        if (text) messages.push({ role: 'You', text: text.slice(0, 1200) })
+      }
+    }
+  }
+  return messages.slice(-4)
+}
 export async function resume(id: string) {
-  if (locked()) return
+  if (locked() || (state.thread === id && !state.connecting)) return
+  const known =
+    state.threads.find((t) => t.id === id) ??
+    Array.from(state.groups.values())
+      .flatMap((g) => g.items)
+      .find((t) => t.id === id)
   state.loading = true
+  state.opening = {
+    id,
+    title: known?.name || known?.preview?.slice(0, 85) || 'Opening chat',
+    messages: previews.get(id) || [],
+    events: [] as Row[],
+  }
   refresh()
+  const loadPage = () =>
+    rpc('thread/turns/list', { threadId: id, limit: 2, itemsView: 'full', sortDirection: 'desc' })
+  // The read-only page can paint before the live session is ready.
+  const opening = state.opening
+  const pageJob = loadPage()
+    .then((page) => {
+      if (state.opening !== opening) return page
+      const rows = previewRows(page.data.slice().reverse())
+      previews.delete(id)
+      previews.set(id, rows)
+      if (previews.size > 8) previews.delete(previews.keys().next().value!)
+      if (state.opening?.id === id) {
+        state.opening.messages = rows
+        refresh()
+      }
+      return page
+    })
+    .catch(() => null)
   try {
-    const known =
-      state.threads.find((t) => t.id === id) ??
-      Array.from(state.groups.values())
-        .flatMap((g) => g.items)
-        .find((t) => t.id === id)
     const cwd =
       known?.cwd ?? (await rpc('thread/read', { threadId: id, includeTurns: false })).thread.cwd
     const r = await rpc('thread/resume', {
       threadId: id,
-      initialTurnsPage: { limit: 12, itemsView: 'full', sortDirection: 'desc' },
+      excludeTurns: true,
       ...(await options(cwd)),
     })
+    const first = await pageJob
+    const page =
+      !first || first.data.some((t: Row) => t.status === 'inProgress') ? await loadPage() : first
+    if (state.opening !== opening) return
     reset(id)
     opened(r)
     state.autoReview = ['auto_review', 'guardian_subagent'].includes(r.approvalsReviewer)
-    state.older = r.initialTurnsPage
-      ? r.initialTurnsPage.nextCursor || ''
-      : r.turnsBackwardsCursor || ''
-    for (const t of r.initialTurnsPage ? r.initialTurnsPage.data.reverse() : r.thread.turns) {
-      for (const item of t.items) record(item, t.id, true, true)
+    state.older = page.nextCursor || ''
+    for (const t of page.data.slice().reverse()) {
+      for (const item of t.items || []) record(item, t.id, true, true)
       if (t.status === 'inProgress') {
         state.turn = t.id
         state.busy = true
@@ -523,9 +652,14 @@ export async function resume(id: string) {
       }
       if (t.error) record({ type: 'warning', text: t.error.message, id: t.id }, t.id, true, true)
     }
+    state.opening = null
+    for (const event of opening.events) events(event)
   } finally {
-    state.loading = false
-    refresh()
+    if (!state.opening || state.opening === opening) {
+      state.opening = null
+      state.loading = false
+      refresh()
+    }
   }
 }
 export const canSend = () =>
@@ -662,7 +796,7 @@ export async function older() {
   try {
     const page = await rpc('thread/turns/list', {
       threadId: state.thread,
-      limit: 15,
+      limit: 5,
       cursor: state.older,
       sortDirection: 'desc',
       itemsView: 'full',
@@ -703,8 +837,27 @@ function record(item: Row, turn: string, completed = false, old = false) {
     state.history.push(entry)
     if (!old) window.dispatchEvent(new CustomEvent('dialogue', { detail: entry }))
   }
-  if (!old && state.busy) state.phase = activity(state.items.slice(-64))
+  if (old) return
+  if (state.busy) {
+    const next = activity(state.items.slice(-64))
+    if (state.phase !== next) sound(next)
+    state.phase = next
+  }
   refresh()
+}
+function sound(phase: string) {
+  if (cue(pref.effects, phase, pref.effectVolume, state.speaking || !!state.talkStage))
+    void chime(phase, pref.effectVolume)
+}
+function notifyTask(message: string) {
+  if (
+    pref.notifyTasks &&
+    (!state.visible || !document.hasFocus() || state.chatMode || state.notebook)
+  ) {
+    run(host('notify', message))
+    return true
+  }
+  return false
 }
 export function respond(x: Row, approve: boolean, values: Row = {}) {
   const result = approvalResult(x.method, x.params, approve, values)
@@ -757,6 +910,10 @@ export function events(x: Row) {
     return
   }
   if (x.offline) {
+    state.opening = null
+    sequence++
+    state.listing = false
+    fetching.clear()
     cancelResume()
     exhaustedTurn = ''
     if (state.talkStage) window.dispatchEvent(new Event('cancelVoice'))
@@ -779,6 +936,18 @@ export function events(x: Row) {
   )
     return
   if (method === 'item/reasoning/textDelta') return
+  if (
+    state.opening &&
+    p.threadId === state.opening.id &&
+    (x.id != null ||
+      method === 'turn/completed' ||
+      method === 'turn/started' ||
+      method === 'item/completed' ||
+      method === 'serverRequest/resolved')
+  ) {
+    state.opening.events.push(x)
+    return
+  }
   if (x.id != null) {
     if (
       ![
@@ -796,7 +965,7 @@ export function events(x: Row) {
     }
     if (state.talkStage) window.dispatchEvent(new Event('cancelVoice'))
     state.requests.push(x)
-    if (!state.visible) run(host('notify', 'Codex needs your input.'))
+    notifyTask('Codex needs your input.')
     record(
       { type: 'question', id: 'question:' + x.id, text: requestText(method, p), details: p },
       p.turnId,
@@ -870,11 +1039,12 @@ export function events(x: Row) {
       state.turn = p.turn.id
       state.busy = true
       state.phase = 'Thinking'
+      sound('Thinking')
       break
     case 'turn/completed':
       if (state.turn && state.turn !== p.turn.id) break
-      if (!state.visible)
-        run(host('notify', p.turn.status === 'failed' ? 'A task failed.' : 'A task finished.'))
+      if (p.turn.status === 'failed') notifyTask('A task failed.')
+      else if (p.turn.status === 'completed' && !notifyTask('A task finished.')) sound('Completed')
       state.busy = false
       state.turn = ''
       state.phase =

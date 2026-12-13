@@ -1,10 +1,13 @@
+import { voiceFilter } from './voiceFilters'
+import samples from './auditions.json'
+import { japaneseAudio, localized } from './language'
 import { workDirection } from './tone'
 import { useRef, useEffect } from 'react'
 import { renderDialogue } from './dialogue'
 import { persona } from './identity'
 import { host, lastLocal, type Row } from './client'
 import { pref, state as s, save, fail, refresh, now, run } from './store'
-import { normalize, subtitles, pronounce } from './filter'
+import { japaneseSpeech, normalize, subtitles, pronounce } from './filter'
 let queue: Row[] = [],
   token = 0,
   last = '',
@@ -81,7 +84,7 @@ export function prepare(entry: Row): Promise<string> {
   const key = pref.personality
   const ticket = generation
   const signature = JSON.stringify([
-    6,
+    8,
     pref.exaggeration,
     key,
     pref.intensity,
@@ -157,6 +160,7 @@ export function prepare(entry: Row): Promise<string> {
         refresh()
       }
     },
+    { key, level: pref.exaggeration, seed: entry.variation },
   )
     .then((result) => {
       if (!valid()) return entry.text
@@ -165,6 +169,7 @@ export function prepare(entry: Row): Promise<string> {
         entry.notice = result.rejected ? 'Original · no reliable rewrite' : 'Original'
       if (result.edits) {
         if (result.rejected) entry.notice = 'Partial'
+        else if (result.adapted) entry.notice = 'Adapted'
         try {
           // Keep room for profiles and chat history in WebView storage.
           const index: string[] = JSON.parse(localStorage.getItem('ely.cacheIndex') || '[]').filter(
@@ -296,10 +301,58 @@ export function replay(entry: Row, exact = false) {
   queue.push({ ...entry, source: entry, clean, exact })
   void next()
 }
+let sourceNode: MediaElementAudioSourceNode | undefined
+let releaseFilter: (() => void) | undefined
+export function updateFilter() {
+  releaseFilter?.()
+  releaseFilter = undefined
+  if (ctx && sourceNode && analyser)
+    releaseFilter = voiceFilter(ctx, sourceNode, analyser, pref.voiceFilter, pref.filterStrength)
+}
+function detachVoice() {
+  sourceNode = undefined
+  updateFilter()
+  analyser?.disconnect()
+  analyser = undefined
+}
+function connectVoice(a: HTMLAudioElement) {
+  detachVoice()
+  ctx ??= new AudioContext()
+  if (ctx.state === 'suspended') void ctx.resume()
+  if (ctx.state !== 'running' && pref.voiceFilter === 'Off') return
+  analyser = ctx.createAnalyser()
+  analyser.fftSize = 256
+  analyser.connect(ctx.destination)
+  sourceNode = ctx.createMediaElementSource(a)
+  updateFilter()
+}
+export function audition() {
+  if (pref.mute) return
+  const clip = samples[pref.kokoro as keyof typeof samples]
+  if (!clip) return
+  stop()
+  const id = token
+  const a = (audio = new Audio('data:audio/mpeg;base64,' + clip))
+  a.volume = pref.volume / 100
+  connectVoice(a)
+  a.playbackRate = 1.07 ** pref.rate
+  const clear = () => {
+    if (audio === a) {
+      detachVoice()
+      audio = undefined
+    }
+  }
+  a.onended = clear
+  a.play().catch(() => {
+    clear()
+    if (id === token) fail(Error('Voice preview could not play.'))
+  })
+}
 export function stop() {
   const generating = s.current
   token++
   queue = []
+  detachVoice()
   if (audio) {
     audio.pause()
     audio.removeAttribute('src')
@@ -335,6 +388,7 @@ export function volume(value: number) {
 async function next() {
   const id = ++token
   s.current = queue.shift() || null
+  if (s.current) s.voiceNotice = ''
   s.speaking = !!s.current
   s.paused = false
   refresh()
@@ -349,55 +403,87 @@ async function next() {
       /E\. ?L\. ?Y|\bELY\b/i.test(current.source?.text || '')
         ? text.replace(/\bEllie\b/g, 'E.L.Y')
         : text
+    const jp = japaneseAudio(),
+      jpText = pref.dialogueLanguage === 'Japanese'
+    const captions = chunks.map(caption)
     if (chunks.length) {
-      current.subtitle = caption(chunks[0])
+      current.subtitle = jpText ? 'Translating…' : captions[0]
       refresh()
     }
     // Synthesize at most one chunk ahead, while the current one plays.
-    const jp = engine === 'Voicevox' || (engine === 'Kokoro' && /^j[fm]_/.test(kokoro))
-    const synth = (text: string) =>
+    const synth = (i: number) =>
       (async () => {
-        const spoken = jp ? await host('translateVoice', text) : pronounce(text)
+        const text = chunks[i]
+        let spoken = text,
+          fallback = false
+        try {
+          spoken = await localized(current.message || current.source, text, jp)
+        } catch {
+          fallback = jp
+          if (id === token) {
+            s.voiceNotice = 'Translation unavailable · reading the original line'
+            refresh()
+          }
+        }
         if (id !== token) return null
-        if (jp && !/[ぁ-んァ-ヶ一-龯]/.test(spoken))
-          throw Error('Japanese translation unavailable. Try again or select an English voice.')
-        return host('speak', {
+        if (jpText === jp) captions[i] = jpText ? spoken : caption(spoken)
+        else if (jpText || /[ぁ-んァ-ヶ一-龯]/.test(text)) {
+          try {
+            captions[i] = await localized(current.message || current.source, text, jpText)
+          } catch {
+            captions[i] = caption(text)
+          }
+        }
+        if (id !== token) return null
+        if (i === 0) {
+          current.subtitle = captions[i]
+          refresh()
+        }
+        const options = {
           voicevox: pref.voicevox,
           voice,
-          engine,
+          engine: fallback ? 'Kokoro' : engine,
           rate,
           pitch,
           piper,
           onnx,
-          kokoro,
-          text: spoken,
-        })
+          kokoro: fallback ? pref.englishVoice : kokoro,
+          text: jp && !fallback ? japaneseSpeech(spoken) : pronounce(spoken),
+        }
+        try {
+          return await host('speak', options)
+        } catch (error) {
+          if (id !== token) return null
+          if (!jp || fallback) throw error
+          s.voiceNotice = 'Japanese voice unavailable · using English for this line'
+          refresh()
+          return host('speak', {
+            ...options,
+            engine: 'Kokoro',
+            kokoro: pref.englishVoice,
+            text: pronounce(text),
+          })
+        }
       })().then(
         (wav) => ({ wav, error: null }),
         (error) => ({ wav: null, error }),
       )
-    let pending = chunks.length ? synth(chunks[0]) : null
+    let pending = chunks.length ? synth(0) : null
     for (let i = 0; pending; i++) {
       const { wav, error } = await pending
       if (id !== token) return
       if (error) throw error
-      pending = i + 1 < chunks.length ? synth(chunks[i + 1]) : null
+      pending = i + 1 < chunks.length ? synth(i + 1) : null
       if (!wav) throw Error('No local speech audio returned.')
       const a = (audio = new Audio('data:audio/wav;base64,' + wav))
       a.volume = pref.volume / 100
-      if (!ctx) ctx = new AudioContext()
-      if (ctx.state === 'suspended') void ctx.resume()
-      if (ctx.state === 'running') {
-        analyser = ctx.createAnalyser()
-        analyser.fftSize = 256
-        ctx.createMediaElementSource(a).connect(analyser).connect(ctx.destination)
-      }
+      connectVoice(a)
       await new Promise<void>((resolve, reject) => {
         done = resolve
         a.onplaying = () => {
           if (id !== token || a !== audio) return
           current.lastCue = i === chunks.length - 1
-          current.subtitle = caption(chunks[i])
+          current.subtitle = captions[i]
           refresh()
         }
         a.onended = () => resolve()
@@ -405,11 +491,16 @@ async function next() {
         if (!s.paused) a.play().catch(reject)
       })
       if (id !== token) return
+      detachVoice()
       audio = undefined
       done = undefined
     }
   } catch (e) {
-    if (id === token) fail(e)
+    if (id === token) {
+      detachVoice()
+      if (s.chatMode) s.voiceNotice = String(e)
+      else fail(e)
+    }
   }
   if (id === token) void next()
 }

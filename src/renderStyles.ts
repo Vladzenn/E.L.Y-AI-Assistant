@@ -29,10 +29,6 @@ export const noses = [
 export const portraitDefaults = {
   renderer: 'Monochrome Anime',
   nose: 'Minimal',
-  noseSize: 100,
-  noseY: 0,
-  noseOpacity: 85,
-  noseShadow: 55,
 }
 
 export function paintNose(
@@ -41,19 +37,18 @@ export function paintNose(
   ink: string,
   light: string,
 ) {
-  const { nose, noseSize, noseY, noseOpacity, noseShadow } = look
-  if (nose === 'None' || !noseOpacity) return
+  const { nose } = look
+  if (nose === 'None') return
   c.save()
-  c.translate(250, 266 + noseY)
-  c.scale(noseSize / 100, noseSize / 100)
-  c.globalAlpha *= noseOpacity / 100
+  c.translate(250, 266)
+  c.globalAlpha *= 0.85
   c.strokeStyle = ink
   c.fillStyle = ink
   c.lineWidth = 2.4
   const line = (d: string) => c.stroke(new Path2D(d))
   const shade = (d: string) => {
     c.save()
-    c.globalAlpha *= noseShadow / 100
+    c.globalAlpha *= 0.55
     c.fill(new Path2D(d))
     c.restore()
   }
@@ -69,7 +64,7 @@ export function paintNose(
       shadow.addColorStop(1, 'transparent')
       c.scale(1, 0.58)
       c.fillStyle = shadow
-      c.globalAlpha *= noseShadow / 100
+      c.globalAlpha *= 0.55
       c.fillRect(-10, -10, 20, 20)
       break
     }

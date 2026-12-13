@@ -19,7 +19,7 @@ try {
     window.sent = []
     let receive
     const incoming = (window.incoming = (data) => receive({ data }))
-    const rpc = (m) =>
+    const rpc = (m, params) =>
       ({
         initialize: { codexHome: 'R:/Tests' },
         'fs/readFile': { dataBase64: window.png },
@@ -74,7 +74,10 @@ try {
             ],
           },
         },
-        'thread/turns/list': { data: [{ id: window.lastTurn || 'turn', status: 'failed' }] },
+        'thread/turns/list':
+          m === 'thread/turns/list' && params?.itemsView === 'full'
+            ? { data: rpc('thread/resume').thread.turns.slice().reverse(), nextCursor: 'next' }
+            : { data: [{ id: window.lastTurn || 'turn', status: 'failed' }] },
         'account/rateLimits/read': {
           rateLimitsByLimitId: {
             codex: {
@@ -94,6 +97,11 @@ try {
     Object.defineProperty(window.chrome, 'webview', {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
+          if (op === 'notify') {
+            ;(window.taskAlerts ??= []).push(data)
+            setTimeout(() => incoming({ id: host, result: true }), 1)
+            return
+          }
           if (op === 'metrics') {
             setTimeout(
               () =>
@@ -122,6 +130,17 @@ try {
             setTimeout(() => incoming({ id: host, result }), 1)
             return
           }
+          if (op === 'translateVoice') {
+            setTimeout(
+              () =>
+                incoming({
+                  id: host,
+                  result: window.badTranslation ? 'ABC' : '日本語のセリフです。',
+                }),
+              1,
+            )
+            return
+          }
           if (op === 'rewrite') window.rewriteRequest = data
           if (op === 'dialogueStatus' || op === 'rewrite') {
             const line =
@@ -143,6 +162,10 @@ try {
             return
           }
           if (op === 'clipboardFiles') {
+            if (window.clipboardFailure) {
+              setTimeout(() => incoming({ id: host, error: { message: 'Error' } }), 1)
+              return
+            }
             setTimeout(() => incoming({ id: host, result: window.copiedPaths || [] }), 1)
             return
           }
@@ -174,6 +197,22 @@ try {
             return
           }
           if (r) window.sent.push(r)
+          if (r?.method === 'thread/list' && !window.retried) {
+            window.retried = true
+            setTimeout(() => incoming({ id: r.id, error: { message: 'thread/list timed out' } }), 5)
+            return
+          }
+          if (r?.method === 'thread/resume') {
+            setTimeout(
+              () =>
+                incoming({
+                  id: r.id,
+                  result: { thread: { ...rpc('thread/resume').thread, turns: [] } },
+                }),
+              650,
+            )
+            return
+          }
           if (r?.method === 'turn/steer' && window.rejectSteer) {
             window.rejectSteer = false
             setTimeout(() => incoming({ id: r.id, error: { message: 'Steer rejected' } }), 10)
@@ -193,7 +232,7 @@ try {
                 }),
               1,
             )
-          if (r?.id) setTimeout(() => incoming({ id: r.id, result: rpc(r.method) }), 1)
+          if (r?.id) setTimeout(() => incoming({ id: r.id, result: rpc(r.method, r.params) }), 1)
         },
         addEventListener: (k, f) => (receive = f),
       },
@@ -264,15 +303,48 @@ try {
   await page.getByText('Ignored setting in config.toml').waitFor()
   assert.equal(await page.evaluate(() => window.played.length), 0)
   await page.keyboard.press('Escape')
-  await page.locator('aside .usageCard').click()
+  assert.equal(await page.locator('aside .usageCard').count(), 0)
+  await page.locator('.companion > .usageCard').click()
   await page.getByText('Usage limits', { exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await page.locator('.children').getByText('Render the timeline').waitFor()
   await page.getByTitle('Collapse Workspace').click()
   await page.getByTitle('Expand Workspace').click()
   await page.locator('.children').getByText('Review a component').click()
+  await page.locator('.threadPreview').filter({ hasText: 'Restored the conversation.' }).waitFor()
+  assert.equal(await page.locator('.composer textarea').isEditable(), false)
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.sent
+        .filter((r) => r.method === 'thread/list')
+        .slice(0, 2)
+        .map((r) => r.params.limit),
+    ),
+    [10, 5],
+  )
   await page.getByText('Restored the conversation.', { exact: true }).first().waitFor()
   await page.getByRole('link', { name: 'Visit example' }).first().click()
+  assert.equal(
+    await page.evaluate(() =>
+      window.sent
+        .filter((r) => r.method === 'thread/list')
+        .every((r) => r.params.useStateDbOnly && r.params.limit <= 10),
+    ),
+    true,
+  )
+  assert.equal(
+    await page.evaluate(
+      () => window.sent.find((r) => r.method === 'thread/resume').params.excludeTurns,
+    ),
+    true,
+  )
+  assert.equal(
+    await page.evaluate(
+      () => window.sent.find((r) => r.method === 'thread/turns/list').params.limit,
+    ),
+    2,
+  )
+  await page.getByText('Load earlier turns').waitFor()
   assert.equal(await page.evaluate(() => window.opened), 'https://example.org')
   assert.equal(await page.getByRole('link', { name: 'Unsafe' }).count(), 0)
   await page.getByTitle('New chat in Workspace').click()
@@ -360,11 +432,54 @@ try {
   await page.keyboard.press('Control+,')
   const mic = page.getByRole('button', { name: 'Start voice typing' })
   const hotkey = page.getByLabel('Shortcut key')
+  const sounds = page.getByLabel('Task sounds', { exact: true })
+  assert.equal(await sounds.inputValue(), 'Off')
+  await sounds.selectOption('All')
+  await page.evaluate(() => {
+    window.pings = 0
+    const start = OscillatorNode.prototype.start
+    OscillatorNode.prototype.start = function (...args) {
+      window.pings++
+      return start.apply(this, args)
+    }
+  })
+  await page.getByRole('button', { name: 'Completed', exact: true }).click()
+  await page.waitForFunction(() => window.pings === 2)
+  await sounds.selectOption('Off')
   const engine = page.getByLabel('Engine', { exact: true })
   await engine.selectOption('Kokoro')
   await page.locator('option[value=ely_rin]').waitFor({ state: 'attached' })
-  assert.equal(await page.getByLabel('Voice', { exact: true }).locator('option').count(), 26)
-  await page.getByLabel('Voice', { exact: true }).selectOption('ely_rin')
+  assert.equal(await page.getByLabel('Voice', { exact: true }).locator('option').count(), 21)
+  const lang = page.getByLabel('Audio language', { exact: true })
+  await lang.selectOption('Japanese')
+  await page.locator('option[value=jf_hikari]').waitFor({ state: 'attached' })
+  const jpVoice = page.getByLabel('Voice', { exact: true })
+  assert.equal(await jpVoice.locator('option').count(), 8)
+  await page.evaluate(() => {
+    window.origPlay = HTMLMediaElement.prototype.play
+    window.auditions = []
+    HTMLMediaElement.prototype.play = function () {
+      if (this.src.startsWith('data:audio/mpeg'))
+        this.addEventListener('playing', () => window.auditions.push(this.duration), { once: true })
+      return window.origPlay.call(this)
+    }
+  })
+  const filter = page.getByLabel('Voice filter', { exact: true })
+  assert.equal(await filter.inputValue(), 'Off')
+  await filter.selectOption('Robot')
+  const beforeRobot = await page.evaluate(() => window.pings)
+  await jpVoice.selectOption('jf_hikari')
+  await page.waitForFunction(() => window.auditions[0] > 0)
+  assert.equal(await page.evaluate(() => window.pings), beforeRobot + 1)
+  for (const effect of ['Radio', 'Warm', 'Hologram']) await filter.selectOption(effect)
+  assert.equal(await page.evaluate(() => window.pings), beforeRobot + 2)
+  await filter.selectOption('Off')
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await page.waitForFunction(() => window.auditions[1] > 0)
+  await page.evaluate(() => (HTMLMediaElement.prototype.play = window.origPlay))
+  await lang.selectOption('English')
+  await page.locator('option[value=ely_rin]').waitFor({ state: 'attached' })
+  await jpVoice.selectOption('ely_rin')
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
   await page.waitForFunction(() => window.lastVoice?.kokoro === 'ely_rin')
   await page.getByLabel('Voice', { exact: true }).selectOption('bf_emma')
@@ -403,8 +518,26 @@ try {
   assert.equal(await page.getByLabel('Clothing', { exact: true }).locator('option').count(), 23)
   await page.getByText(/A cool, deadpan anime detective/).waitFor({ state: 'attached' })
   const studio = page.getByRole('dialog')
+  assert.equal(await studio.getByText('Adjust nose').count(), 0)
+  await studio.getByRole('button', { name: 'HUD', exact: true }).click()
   await studio.getByLabel('Floating HUD').selectOption('Orbit')
   await page.locator('.companion .orbitHud').waitFor({ state: 'attached' })
+  await studio.locator('.flairs .east').waitFor()
+  await studio.locator('.face[data-look="west"]').waitFor()
+  await studio.locator('.face[data-look="east"]').waitFor()
+  assert.ok(
+    await studio.locator('.face').evaluate((el) => {
+      const box = el.getBoundingClientRect(),
+        clear = Math.min(box.width, box.height) * 0.24,
+        center = box.left + box.width / 2
+      return (
+        el.querySelector('.west').getBoundingClientRect().right <= center - clear &&
+        el.querySelector('.east').getBoundingClientRect().left >= center + clear
+      )
+    }),
+  )
+  await studio.locator('.avatarPreview').screenshot({ path: '.test/hud.png' })
+  await studio.getByRole('button', { name: 'Appearance', exact: true }).click()
   const nameField = studio.getByLabel('Display name')
   assert.equal(await nameField.inputValue(), 'Anon')
   await nameField.fill('Yuna')
@@ -524,7 +657,14 @@ try {
   const auto = page.getByRole('switch', { name: 'Auto-allow' })
   assert.equal(await auto.getAttribute('aria-checked'), 'false')
   await auto.click()
+  await page.evaluate(() => (window.clipboardFailure = true))
+  await paste(false)
+  await page
+    .getByText(/Paste failed/)
+    .first()
+    .waitFor({ timeout: 3000 })
   const png = await paste(true)
+  await page.evaluate(() => (window.clipboardFailure = false))
   await page.getByAltText('Pasted image').evaluate((img) => img.decode())
   await page.locator('#draft').pressSequentially('Test prompt', { delay: 2 })
   assert.equal(await page.locator('#draft').inputValue(), 'Test prompt')
@@ -748,8 +888,11 @@ try {
         id: 'a',
       },
     })
+    document.hasFocus = () => false
     event('turn/completed', { turn: { status: 'completed', id: 'turn' } })
+    delete document.hasFocus
   })
+  assert.equal(await page.evaluate(() => window.taskAlerts.at(-1)), 'A task finished.')
   await page.waitForTimeout(650)
   const latestButton = page.getByTitle('Latest', { exact: true })
   if (await latestButton.isVisible()) await latestButton.click()
@@ -913,6 +1056,38 @@ try {
     await page.locator('.storyText').innerText(),
     'This is the next sentence, after the sound ends.',
   )
+  const setLanguage = async (audio, dialogue) => {
+    await page.keyboard.press('Control+,')
+    await page.getByLabel('Audio language', { exact: true }).selectOption(audio)
+    await page.getByLabel('Dialogue language', { exact: true }).selectOption(dialogue)
+    if (audio === 'Japanese')
+      await page.locator('option[value=jf_alpha]').waitFor({ state: 'attached' })
+    else await page.locator('option[value=jf_alpha]').waitFor({ state: 'detached' })
+    await page.waitForFunction(
+      (v) => JSON.parse(localStorage.getItem('preferences')).dialogueLanguage === v,
+      dialogue,
+    )
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => {
+      window.longReply = 'Testing audio and dialogue.'
+      window.cueAudio = null
+    })
+    await page.getByLabel('Local message').fill('Language test')
+    await page.getByTitle('Send locally').click()
+    await page.waitForFunction(() => window.cueAudio)
+    await page.waitForTimeout(90)
+  }
+  await setLanguage('Japanese', 'English')
+  assert.match(await page.evaluate(() => window.lastVoice.text), /日本語/)
+  assert.equal(await page.locator('.storyText').innerText(), 'Testing audio and dialogue.')
+  await setLanguage('English', 'Japanese')
+  assert.match(await page.evaluate(() => window.lastVoice.text), /Testing audio/)
+  assert.match(await page.locator('.storyText').innerText(), /日本語/)
+  await page.evaluate(() => {
+    window.badTranslation = true
+  })
+  await setLanguage('Japanese', 'English')
+  assert.match(await page.evaluate(() => window.lastVoice.text), /Testing audio/)
   assert.equal((await turns()).length, calls.length)
   await page.getByRole('button', { name: 'Work', exact: true }).click()
   assert.equal(await draft.inputValue(), 'Keep this private draft')

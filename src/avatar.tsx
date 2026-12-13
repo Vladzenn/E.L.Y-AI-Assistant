@@ -1,3 +1,4 @@
+import { Flairs, scan } from './hud'
 import { stylePalette, texture } from './renderStyles'
 import { useEffect, useRef } from 'react'
 import { sketch } from './portrait'
@@ -16,6 +17,16 @@ export function emotion(text: string) {
 export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const tilt = useRef(0)
+  const tracking =
+    phase === 'Executing' &&
+    pref.hud !== 'Off' &&
+    pref.hudPanels !== 'None' &&
+    pref.hudPanelOpacity > 0 &&
+    pref.hudGaze &&
+    motionAllowed()
+  function motionAllowed() {
+    return !!pref.motion && !!pref.fps && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  }
   const {
     renderer,
     motion,
@@ -28,10 +39,6 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     locks,
     fps,
     nose,
-    noseY,
-    noseSize,
-    noseOpacity,
-    noseShadow,
     faceShape,
     iris,
     expression,
@@ -116,6 +123,9 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     const inks = stylePalette(renderer, colors)
     inks.push('#efab9a', '#ffe3ce', '#f87584')
     const started = performance.now()
+    const root = canvas.parentElement!
+    delete root.dataset.look
+    let direction = ''
     const from = tilt.current
     const target =
       mood === 'Curious'
@@ -144,13 +154,19 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
       const left = (w - size) / 2,
         top = (h - size) / 2
       g.clearRect(0, 0, w, h)
+      const focus = tracking ? scan(elapsed, pref.hudSpeed) : null
+      const next = focus ? (focus.eyes < -0.45 ? 'west' : focus.eyes > 0.45 ? 'east' : '') : ''
+      if (next !== direction) {
+        direction = next
+        if (next) root.dataset.look = next
+        else delete root.dataset.look
+      }
       const look = {
+        scanX: focus?.eyes,
+        scanY: focus ? (pref.hudLift - 40) * 0.25 : 0,
+        scanHead: focus?.head ?? 0,
         renderer,
         nose,
-        noseY,
-        noseSize,
-        noseOpacity,
-        noseShadow,
         faceShape,
         iris,
         expression: expression === 'Auto' ? mood : expression,
@@ -284,6 +300,7 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     }
   }, [
     phase,
+    tracking,
     renderer,
     motion,
     zoom,
@@ -298,10 +315,6 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     earrings,
     mood,
     nose,
-    noseY,
-    noseSize,
-    noseOpacity,
-    noseShadow,
     faceShape,
     iris,
     expression,
@@ -312,7 +325,10 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
     state.visible,
   ])
   return (
-    <div className="face">
+    <div
+      className={motionAllowed() ? 'face' : 'face still'}
+      style={{ '--portrait-size': zoom + 'cqmin' } as React.CSSProperties}
+    >
       {pref.hud !== 'Off' && state.visible && (
         <svg
           viewBox="0 0 500 400"
@@ -385,6 +401,7 @@ export function Avatar({ phase, mood = 'Auto' }: { phase: string; mood?: string 
           ))}
         </svg>
       )}
+      {pref.hud !== 'Off' && state.visible && <Flairs phase={phase} />}
       <canvas data-renderer={renderer} ref={ref} aria-label={'E.L.Y · ' + phase} />
     </div>
   )

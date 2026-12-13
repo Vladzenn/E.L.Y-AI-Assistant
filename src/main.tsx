@@ -1,3 +1,4 @@
+import { useDialoguePage } from './language'
 import { Dashboard, Notebook, Reminders } from './dashboard'
 import { VoiceToggle } from './voiceToggle'
 import { parts } from './filter'
@@ -257,7 +258,7 @@ function Usage() {
     </button>
   )
 }
-function Sidebar({ close, portrait }: { portrait: boolean; close: () => void }) {
+function Sidebar({ close }: { close: () => void }) {
   const projects = allProjects()
   const [all, showAll] = useState(false)
   const [expanded, expand] = useState(true)
@@ -321,18 +322,24 @@ function Sidebar({ close, portrait }: { portrait: boolean; close: () => void }) 
         </div>
         {recents && (
           <>
+            {s.listError && <p className="muted">{s.listError}</p>}
+            {s.listing && !s.threads.length && (
+              <p className="muted" role="status">
+                Loading chats…
+              </p>
+            )}
             {s.threads.map((t) => (
               <ThreadRow key={t.id} t={t} close={close} />
             ))}
             {s.cursor && (
-              <button className="more" onClick={() => run(list(true))}>
+              <button className="more" disabled={s.listing} onClick={() => run(list(true))}>
                 Load more chats
               </button>
             )}
           </>
         )}
       </div>
-      {!portrait && <Usage />}
+
       <div className="grip nav" onPointerDown={(e) => split(e, true)} />
     </aside>
   )
@@ -345,7 +352,8 @@ function LogLine({ entry, n }: { entry: Row; n: number }) {
     <article ref={ref}>
       <header>
         <strong>
-          {String(n).padStart(2, '0')} / {entry.kind}
+          {String(n).padStart(2, '0')} / {entry.kind}{' '}
+          {personal(entry) && !raw && entry.notice ? ' · ' + entry.notice : ''}
         </strong>
         <div className="spacer" />
         {personal(entry) && (
@@ -420,7 +428,7 @@ function DialogueLog({ close }: { close: () => void }) {
     </div>
   )
 }
-function Companion({ portrait, dashboard }: { portrait: boolean; dashboard: boolean }) {
+function Companion({ dashboard }: { dashboard: boolean }) {
   const [log, openLog] = useState(false)
   const [original, showOriginal] = useState('')
   const [index, set] = useState(-1)
@@ -465,6 +473,16 @@ function Companion({ portrait, dashboard }: { portrait: boolean; dashboard: bool
       ? parts(shown, 460)
       : [shown]
   const p = Math.min(page, pages.length - 1)
+  const pageText = useDialoguePage(
+    entry,
+    pages[p] || '',
+    !s.settings &&
+      !s.chatMode &&
+      !s.notebook &&
+      !s.speaking &&
+      !entry?.pending &&
+      original !== entry?.key,
+  )
   useEffect(() => {
     flip(0)
   }, [entry?.key, raw])
@@ -513,7 +531,7 @@ function Companion({ portrait, dashboard }: { portrait: boolean; dashboard: bool
               ? 'Original'
               : personal(entry)
                 ? entry.notice
-                  ? entry.notice === 'Partial'
+                  ? ['Partial', 'Adapted'].includes(entry.notice)
                     ? entry.notice
                     : 'Original'
                   : entry.pending
@@ -551,7 +569,9 @@ function Companion({ portrait, dashboard }: { portrait: boolean; dashboard: bool
           </button>
         </div>
         <div key={entry?.key} className={'quote ' + (!entry ? 'muted' : '')}>
-          {subtitle || (shown ? <Rich text={pages[p]} /> : 'Spoken updates will appear here.')}
+          {s.opening
+            ? 'Opening ' + s.opening.title + '…'
+            : subtitle || (shown ? <Rich text={pageText} /> : 'Spoken updates will appear here.')}
         </div>
         {!subtitle && pages.length > 1 && (
           <div className="leaf">
@@ -608,8 +628,9 @@ function Companion({ portrait, dashboard }: { portrait: boolean; dashboard: bool
           {entry && <CopyButton text={shown} />}
         </footer>
       </div>
+      {s.voiceNotice && <small role="status">{s.voiceNotice}</small>}
       <Dock />
-      {portrait && <Usage />}
+      <Usage />
     </section>
   )
 }
@@ -867,7 +888,6 @@ function App() {
           <>
             {overlay && <div className="shade" onClick={toggle} />}
             <Sidebar
-              portrait={portrait}
               close={() => {
                 if (overlay) setDrawer(false)
               }}
@@ -880,7 +900,6 @@ function App() {
           }
         >
           <Companion
-            portrait={portrait}
             dashboard={
               !pref.transcript &&
               !(overlay ? drawer : pref.side) &&
@@ -905,7 +924,7 @@ function App() {
                     <ChevronDown />
                   </button>
                   <span>/</span>
-                  <strong>{s.title}</strong>
+                  <strong>{s.opening?.title || s.title}</strong>
                   <button
                     title="New conversation · Ctrl N"
                     disabled={locked()}

@@ -24,7 +24,7 @@ export function sketch(
     | 'trim'
     | 'charm'
     | 'earrings'
-  >,
+  > & { scanX?: number; scanY: number; scanHead: number },
   tilt: number,
   colors?: string[],
 ) {
@@ -60,13 +60,22 @@ export function sketch(
     phase === 'Thinking'
       ? -7
       : phase === 'Executing'
-        ? 7
+        ? look.scanX === undefined
+          ? 7
+          : look.scanX * 11
         : phase === 'Editing'
           ? 4
           : phase === 'Idle' && t % 9 > 6
             ? -7
             : gesture * 3
-  const down = phase === 'Thinking' ? -5 : phase === 'Editing' || phase === 'Executing' ? 6 : 0
+  const down =
+    look.scanX !== undefined
+      ? look.scanY
+      : phase === 'Thinking'
+        ? -5
+        : phase === 'Editing' || phase === 'Executing'
+          ? 6
+          : 0
   const color = (v: number) => colors?.[v] ?? 'rgb(' + v + ',' + v + ',' + v + ')'
   function path(d: string, fill: number | null, stroke = 0, w = 3) {
     if (silhouette && !face && fill === null) return
@@ -119,7 +128,7 @@ export function sketch(
   const body = c.getTransform()
   c.save()
   c.translate(250, 362)
-  c.rotate(tilt + gesture * 0.028 + 0.008 * Math.sin(t * 1.3))
+  c.rotate(look.scanHead * 0.034 + tilt + gesture * 0.028 + 0.008 * Math.sin(t * 1.3))
   const nod = happy ? 8 * Math.sin(Math.PI * Math.min(1, elapsed / 0.5)) : 0
   c.translate(-250, -362 + 2 * Math.sin(t * 1.7) + nod + Math.max(0, tilt) * 80)
   const head = c.getTransform()

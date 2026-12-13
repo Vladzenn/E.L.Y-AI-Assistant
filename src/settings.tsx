@@ -1,7 +1,10 @@
+import { filters } from './voiceFilters'
+import { chime } from './sounds'
+import { japaneseAudio } from './language'
 import { renderers, noses, portraitDefaults } from './renderStyles'
 import { workDirection, levels } from './tone'
 import { download, style, NameFields } from './chat'
-import { checkedLine } from './filter'
+import { renderDialogue } from './dialogue'
 import { clothes, cuts } from './wardrobe'
 import { personalities, persona } from './identity'
 import { Avatar } from './avatar'
@@ -21,7 +24,7 @@ import {
   readLimits,
 } from './store'
 import { host, rpc } from './client'
-import { stop, replay, volume } from './speech'
+import { stop, replay, volume, audition, updateFilter } from './speech'
 export function Select({
   name,
   value,
@@ -66,9 +69,13 @@ export function Range({
           min={min}
           max={max}
           value={Number(pref[field])}
-          onChange={(e) =>
-            field === 'volume' ? volume(+e.target.value) : save({ [field]: +e.target.value })
-          }
+          onChange={(e) => {
+            if (field === 'volume') volume(+e.target.value)
+            else {
+              save({ [field]: +e.target.value })
+              if (field === 'filterStrength') updateFilter()
+            }
+          }}
         />
         <output>{Number(pref[field])}</output>
       </span>
@@ -92,20 +99,60 @@ export function Check({
   )
 }
 function Voice() {
+  const jp = japaneseAudio()
   return (
     <>
       <DictationSettings />
       <h3>Text to speech</h3>
-      <small>Japanese voices translate locally for speech. Subtitles stay in English.</small>
+      <Select
+        name="Audio language"
+        options={[['English'], ['Japanese']]}
+        value={jp ? 'Japanese' : 'English'}
+        set={(lang) => {
+          stop()
+          if (lang === 'Japanese')
+            save({
+              englishEngine: pref.engine,
+              englishVoice: pref.kokoro,
+              engine: 'Kokoro',
+              kokoro: pref.japaneseVoice,
+            })
+          else
+            save({
+              japaneseVoice: pref.kokoro,
+              engine: pref.englishEngine,
+              kokoro: pref.englishVoice,
+            })
+        }}
+      />
+      <Select
+        name="Dialogue language"
+        value={pref.dialogueLanguage}
+        options={[['English'], ['Japanese']]}
+        set={(dialogueLanguage) => {
+          stop()
+          save({ dialogueLanguage })
+        }}
+      />
+      <small>
+        Applies to Work and Chat. The transcript keeps the original. Translation uses the local
+        model.
+      </small>
       <Select
         name="Engine"
         value={pref.engine}
-        options={[
-          ['Windows', 'Windows · SAPI'],
-          ['Kokoro', 'Kokoro · local CPU'],
-          ['Piper', 'Piper · local'],
-          ['Voicevox', 'VOICEVOX · local Japanese'],
-        ]}
+        options={
+          jp
+            ? [
+                ['Kokoro', 'Kokoro · local CPU'],
+                ['Voicevox', 'VOICEVOX · local Japanese'],
+              ]
+            : [
+                ['Windows', 'Windows · SAPI'],
+                ['Kokoro', 'Kokoro · local CPU'],
+                ['Piper', 'Piper · local'],
+              ]
+        }
         set={(v) => {
           stop()
           save({ engine: v })
@@ -124,6 +171,9 @@ function Voice() {
             ['ely_rei', 'Rei · Ojou-sama'],
             ['af_heart', 'Heart · US'],
             ['af_bella', 'Bella · US'],
+            ['jf_hikari', 'Hikari · High & bright'],
+            ['jf_suzu', 'Suzu · Playful'],
+            ['jf_shizuku', 'Shizuku · Calm'],
             ...['jf_alpha', 'jf_gongitsune', 'jf_nezumi', 'jf_tebukuro', 'jm_kumo'].map(
               (v): [string, string] => [v, v.slice(3) + ' · Japanese'],
             ),
@@ -140,10 +190,11 @@ function Voice() {
             ['bf_emma', 'Emma · UK'],
             ['bf_isabella', 'Isabella · UK'],
             ['bf_lily', 'Lily · UK'],
-          ]}
+          ].filter(([key]) => /^j[fm]_/.test(key) === jp)}
           set={(kokoro) => {
             stop()
             save({ kokoro })
+            if (jp) audition()
           }}
         />
       ) : pref.engine === 'Voicevox' ? (
@@ -198,6 +249,18 @@ function Voice() {
           ))}
         </>
       )}
+      <Select
+        name="Voice filter"
+        value={pref.voiceFilter}
+        options={filters.map((f) => [f])}
+        set={(voiceFilter) => {
+          save({ voiceFilter })
+          updateFilter()
+        }}
+      />
+      {pref.voiceFilter !== 'Off' && (
+        <Range name="Filter strength (%)" field="filterStrength" min={0} max={100} />
+      )}
       <Range name="Volume" field="volume" min={0} max={100} />
       <Range name="Rate" field="rate" min={-6} max={6} />
       {pref.engine === 'Windows' && <Range name="Pitch (%)" field="pitch" min={-25} max={25} />}
@@ -206,13 +269,15 @@ function Voice() {
           className="outline"
           disabled={pref.mute}
           onClick={() =>
-            replay({
-              text:
-                pref.engine === 'Kokoro' && pref.kokoro.startsWith('ely_')
-                  ? 'Hey, there you are! I was just about to start without you. Ready for our next adventure?'
-                  : 'Hello, I’m E.L.Y. I’m ready to help with your project.',
-              kind: 'Preview',
-            })
+            jp && pref.engine === 'Kokoro'
+              ? audition()
+              : replay({
+                  text:
+                    pref.engine === 'Kokoro' && pref.kokoro.startsWith('ely_')
+                      ? 'Hey, there you are! I was just about to start without you. Ready for our next adventure?'
+                      : 'Hello, I’m E.L.Y. I’m ready to help with your project.',
+                  kind: 'Preview',
+                })
           }
         >
           <Play />
@@ -223,6 +288,40 @@ function Voice() {
           Stop
         </button>
       </div>
+      <h3>Sounds &amp; notifications</h3>
+      <Select
+        name="Task sounds"
+        value={pref.effects}
+        options={[
+          ['Off'],
+          ['Completion', 'Completion only'],
+          ['All', 'Thinking, executing and completion'],
+        ]}
+        set={(effects) => save({ effects })}
+      />
+      {pref.effects !== 'Off' && (
+        <>
+          <Range name="Effects volume" field="effectVolume" min={0} max={100} />
+          <div>
+            {(['Thinking', 'Executing', 'Completed'] as const).map((phase) => (
+              <button
+                key={phase}
+                className="outline"
+                onClick={() => void chime(phase, pref.effectVolume)}
+              >
+                <Play />
+                {phase}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <Check
+        name="Windows notifications for background tasks and approvals"
+        value={pref.notifyTasks}
+        set={(notifyTasks) => save({ notifyTasks })}
+      />
+      <h3>Playback</h3>
       <Check
         name="Mute speech"
         value={pref.mute}
@@ -446,14 +545,7 @@ function Cards() {
                 !/^#[0-9a-f]{6}$/i.test(data.accent) ||
                 ![1, 2, 3].includes(data.exaggeration) ||
                 !noses.includes(data.nose) ||
-                !renderers.some(([key]) => key === data.renderer) ||
-                data.noseSize < 50 ||
-                data.noseSize > 160 ||
-                Math.abs(data.noseY) > 12 ||
-                data.noseOpacity < 0 ||
-                data.noseOpacity > 100 ||
-                data.noseShadow < 0 ||
-                data.noseShadow > 100
+                !renderers.some(([key]) => key === data.renderer)
               )
                 throw Error()
               change(Object.fromEntries(outfitKeys.map((k) => [k, data[k]])))
@@ -496,25 +588,34 @@ function Studio() {
       await ready()
       const begin = performance.now()
       const p = persona(pref.personality)
-      const text = await host('rewrite', {
-        style: style(pref.personality),
-        text: source,
-        context: workDirection(
-          pref.personality,
-          p.title,
-          pref.nickname || pref.name || 'Anon',
-          pref.intensity,
-          pref.exaggeration,
-        ),
-      })
-      const validated = checkedLine(source, text || '')
+      const answer = await renderDialogue(
+        source,
+        async (line, correction) =>
+          host('rewrite', {
+            style: pref.personality === 'Custom' ? pref.customStyle : p.style,
+            text: line,
+            context:
+              workDirection(
+                pref.personality,
+                p.title,
+                pref.nickname || pref.name || 'Anon',
+                pref.intensity,
+                pref.exaggeration,
+              ) +
+              ' ' +
+              (correction || ''),
+          }),
+        () => {},
+        { key: pref.intensity ? pref.personality : 'Neutral', level: pref.exaggeration, seed: 0 },
+      )
+      const validated = answer.text
       show(
-        text
+        validated
           ? validated +
               ' · ' +
               Math.round(performance.now() - begin) +
               ' ms · ' +
-              (validated === source ? 'Original retained' : 'Accepted')
+              (answer.adapted ? 'Adapted' : validated === source ? 'Original retained' : 'Accepted')
           : s.dialogueStatus,
       )
     } catch (e) {
@@ -634,6 +735,81 @@ function Studio() {
     </>
   )
 }
+function HudSettings() {
+  const [phase, preview] = useState('Executing')
+  return (
+    <div className="hudEditor">
+      <div className="avatarPreview">
+        <Avatar phase={phase} />
+      </div>
+      <div className="controls">
+        <Select
+          name="Preview activity"
+          value={phase}
+          options={[
+            'Idle',
+            'Thinking',
+            'Executing',
+            'Editing',
+            'Speaking',
+            'Awaiting approval',
+          ].map((v) => [v])}
+          set={preview}
+        />
+        <Select
+          name="Floating HUD"
+          value={pref.hud}
+          options={['Off', 'Orbit', 'Radar', 'Minimal'].map((v) => [v])}
+          set={(hud) => save({ hud })}
+        />
+      </div>
+      {pref.hud === 'Off' ? (
+        <small>Choose a HUD style to preview the rings and floating panels.</small>
+      ) : (
+        <>
+          <h3>Background</h3>
+          <div className="controls">
+            <Range name="Ring opacity (%)" field="hudOpacity" min={0} max={100} />
+            <label>
+              HUD color
+              <input
+                type="color"
+                value={pref.hudColor}
+                onChange={(e) => save({ hudColor: e.target.value })}
+              />
+            </label>
+          </div>
+          <h3>Floating panels</h3>
+          <div className="controls">
+            <Select
+              name="Side panels"
+              value={pref.hudPanels}
+              options={['Mixed', 'Scopes', 'Signals', 'None'].map((v) => [v])}
+              set={(hudPanels) => save({ hudPanels })}
+            />
+            <Range name="Panel opacity (%)" field="hudPanelOpacity" min={0} max={100} />
+            <Range name="Glass opacity (%)" field="hudGlass" min={0} max={75} />
+            <Range name="Panel size (%)" field="hudScale" min={55} max={130} />
+            <Range name="Spacing" field="hudSpacing" min={0} max={100} />
+            <Range name="Vertical position" field="hudLift" min={32} max={68} />
+          </div>
+          <h3>Motion</h3>
+          <div className="controls">
+            <Range name="Speed (%)" field="hudSpeed" min={10} max={200} />
+            <Check
+              name="Look between panels"
+              value={pref.hudGaze}
+              set={(hudGaze) => save({ hudGaze })}
+            />
+          </div>
+          <small>
+            Gaze follows the panels during execution. Reduced motion keeps the HUD still.
+          </small>
+        </>
+      )}
+    </div>
+  )
+}
 function Appearance() {
   return (
     <>
@@ -656,26 +832,6 @@ function Appearance() {
             />
             <small>Estimated rendering cost, lowest first</small>
             <Select
-              name="Floating HUD"
-              value={pref.hud}
-              options={['Off', 'Orbit', 'Radar', 'Minimal'].map((v) => [v, v])}
-              set={(hud) => save({ hud })}
-            />
-            {pref.hud !== 'Off' && (
-              <>
-                <Range field="hudSpeed" name="HUD speed" min={10} max={200} />
-                <Range field="hudOpacity" name="HUD opacity" min={5} max={100} />
-                <label>
-                  HUD color
-                  <input
-                    type="color"
-                    value={pref.hudColor}
-                    onChange={(e) => save({ hudColor: e.target.value })}
-                  />
-                </label>
-              </>
-            )}
-            <Select
               name="Face shape"
               value={pref.faceShape}
               options={['Classic', 'Round', 'Heart', 'Oval', 'Angular', 'Petite'].map((x) => [x])}
@@ -687,22 +843,6 @@ function Appearance() {
               options={noses.map((n) => [n])}
               set={(nose) => save({ nose })}
             />
-            {pref.nose !== 'None' && (
-              <details className="noseTools">
-                <summary>Adjust nose</summary>
-                <Range name="Size (%)" field="noseSize" min={50} max={160} />
-                <Range name="Height" field="noseY" min={-12} max={12} />
-                <Range name="Opacity (%)" field="noseOpacity" min={0} max={100} />
-                {['Soft shadow', 'Triangle', 'Short bridge', 'Highlight', 'Defined'].includes(
-                  pref.nose,
-                ) && <Range name="Shadow (%)" field="noseShadow" min={0} max={100} />}
-                <button
-                  onClick={() => save({ noseSize: 100, noseY: 0, noseOpacity: 85, noseShadow: 55 })}
-                >
-                  Reset adjustments
-                </button>
-              </details>
-            )}
             <Select
               name="Hair"
               value={pref.hair}
@@ -999,21 +1139,21 @@ export function Settings() {
   return (
     <div className="shade modal" onClick={close}>
       <section
-        className={tab === 'Appearance' ? 'settings dressingRoom' : 'settings'}
+        className={['Appearance', 'HUD'].includes(tab) ? 'settings dressingRoom' : 'settings'}
         role="dialog"
         aria-label="Settings"
         onClick={(e) => e.stopPropagation()}
       >
         <header>
           <strong>
-            {tab === 'Appearance' || tab === 'Voice' ? 'Character studio' : 'Settings'}
+            {['Voice', 'Appearance', 'HUD'].includes(tab) ? 'Character studio' : 'Settings'}
           </strong>
           <button title="Close settings" onClick={close}>
             <X />
           </button>
         </header>
         <nav>
-          {['Voice', 'Appearance', 'Codex', 'Projects & keys'].map((k) => (
+          {['Voice', 'Appearance', 'HUD', 'Codex', 'Projects & keys'].map((k) => (
             <button key={k} className={tab === k ? 'chosen' : ''} onClick={() => set(k)}>
               {k}
             </button>
@@ -1024,6 +1164,8 @@ export function Settings() {
             <Voice />
           ) : tab === 'Appearance' ? (
             <Appearance />
+          ) : tab === 'HUD' ? (
+            <HudSettings />
           ) : tab === 'Codex' ? (
             <Codex />
           ) : (

@@ -2,6 +2,30 @@
 
 A Windows x64 companion for Codex. The portable executable embeds React and TypeScript in a .NET 10 WinForms host using Microsoft Edge WebView2. The desktop host launches the official Codex app-server over private standard input and output. No separate API key, web server, or changes to the installed Codex application are required.
 
+## 2.1.4
+
+Choose **Character studio → Voice → Voice filter**. Robot adds metallic modulation, Radio narrows the frequency range, Hologram adds a shimmering double and Warm softens the highs. Adjust filter strength during playback or select Off for the original voice. Filters run locally on speech and previews only. Off is the default.
+
+## 2.1.3
+
+- Open the voice controls to choose Task sounds. Off is the default. Completion only plays a two-note chime. All adds short Thinking and Executing cues with an eight-second cooldown. Speech and dictation suppress automatic effects.
+- Windows notifications are on by default for background Work completions, failures and requests for input. A notification replaces the completion chime. Click it to restore the window.
+- Japanese Kokoro includes Hikari (high and bright), Suzu (playful) and Shizuku (calm). Select a voice for a bundled preview or use Preview to hear it again.
+- Work uses the complete character direction. Adapted marks a local wording adjustment to flat Tsundere progress. Use the eye to compare the source.
+- Pasting an image reads the browser image first and can fall back to a Windows bitmap. Paste errors include recovery instructions.
+
+## 2.1.2
+
+- Recents use the local Codex index. When account information is available, the app keeps the latest ten chat titles and project metadata in the local profile for quicker startup. Recent message previews are held in memory for up to eight opened chats.
+- Opening a chat requests the latest two turns and reconnects the live session in parallel. The preview is read-only until connected. Use Load earlier turns for more history.
+- Japanese speech reads E.L.Y as エリ. The written name is unchanged.
+
+## 2.1.1
+
+- In Character Studio, open HUD to preview activity. Choose Orbit, Radar or Minimal and adjust ring opacity separately from the floating side panels. Panel graphics, glass, size, spacing, position and execution gaze are customizable. Set ring opacity to zero for panels alone. Appearance retains the nose presets.
+- Under Voice, choose Audio language and Dialogue language independently. Japanese audio selects the Japanese voice bank. Local translation works on visible dialogue and spoken cues. The Work transcript remains unchanged. If Japanese translation or speech fails, E.L.Y tries the English voice for that cue.
+- Usage is below the composer in both orientations.
+
 ## 2.1
 
 - The Work composer and approvals are beneath the dialogue. Use the top panel icons to hide either sidebar. Hiding both on a window at least 790 pixels wide shows time, date, CPU, busiest GPU engine, RAM and fixed drive space. Character Studio offers Orbit, Radar and Minimal HUDs with adjustable speed, color and opacity.
@@ -22,7 +46,7 @@ Use the Work and Chat buttons at the top. Switching preserves the Work draft and
 
 ### Preview 3
 
-- Use the wand to edit your display name and nickname. Chat shares these fields. Under Appearance, adjust nose style, size, height, opacity and shadow. Rendering styles are grouped by estimated resource demand. Actual load depends on frame rate, window size and hardware.
+- Use the wand to edit your display name and nickname. Chat shares these fields. Under Appearance, choose a nose style. Rendering styles are grouped by estimated resource demand. Actual load depends on frame rate, window size and hardware.
 - Exaggeration ranges from 1 (Natural, the default) to 3 (Theatrical). It changes local instructions in both modes. Work keeps the original transcript on the right. Steering skips outdated spoken progress. Speech pronounces “hmph” as “humph” without changing the text.
 - In Work, click a generated image to enlarge it, click again to toggle actual size and press Escape to close. The folder icon reveals a saved result in Explorer. Preview needs inline image data or an accessible image in the Codex generated_images folder. A file ID alone cannot be displayed.
 

@@ -51,15 +51,21 @@ export function workDirection(
   intensity: number,
   level: number,
 ) {
+  const rank = Math.max(0, Math.min(2, level - 1))
+  const mood =
+    acting[key]?.[rank] ||
+    ['Subtle and conversational.', 'Playful and expressive.', 'Dramatic and energetic.'][rank]
   return (
-    'Your role is ' +
     title +
-    '. Listener: ' +
-    name +
-    '. Character intensity ' +
+    '. Exaggeration ' +
+    level +
+    '/3. Intensity ' +
     intensity +
     '/100. ' +
-    exaggerationPrompt(key, level)
+    mood +
+    ' Address ' +
+    name +
+    ' only if addressed in the input.'
   )
 }
 // Detect a copied passage with a stock greeting or ending.
