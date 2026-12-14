@@ -10,7 +10,7 @@ import { clothes, cuts } from './wardrobe'
 import { personalities, persona, relationships } from './identity'
 import { Avatar } from './avatar'
 import { DictationSettings } from './dictation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { X, Play, Square, FolderOpen, Trash2, RefreshCw } from 'lucide-react'
 import {
   cancelResume,
@@ -499,6 +499,7 @@ const outfitKeys = [
 ] as const
 const card = () => Object.fromEntries(outfitKeys.map((k) => [k, pref[k]]))
 const lookVoiceKeys = [
+  'bodyType', 'renderer',
   'faceShape',
   'iris',
   'expression',
@@ -616,7 +617,7 @@ function Cards() {
   const change = (v: ReturnType<typeof card>) => {
     back([...undo.slice(-18), snapshot()])
     next([])
-    save(v)
+    save(v.renderer === 'Chibi' ? {...v,bodyType:'Chibi',renderer:'Vector'} : v)
   }
   const remember = () => {
     if (title.trim()) {
@@ -733,7 +734,12 @@ function Cards() {
                 ...portraitDefaults,
                 ...JSON.parse(await f.text()),
               }
+              if (data.renderer === 'Chibi') {
+                data.renderer = 'Vector'
+                data.bodyType = 'Chibi'
+              }
               if (
+                !['Classic', 'Chibi'].includes(data.bodyType) ||
                 !outfitKeys.every((k) => typeof data[k] === typeof pref[k]) ||
                 !/^#[0-9a-f]{6}$/i.test(data.accent) ||
                 ![1, 2, 3].includes(data.exaggeration) ||
@@ -771,6 +777,8 @@ function Cards() {
   )
 }
 function Diagnostics() {
+  const [appVersion, setAppVersion] = useState('')
+  useEffect(() => { void host('appVersion').then(setAppVersion).catch(() => {}) }, [])
   const [models, setModels] = useState<Record<string, string>>({})
   const [version, report] = useState('')
   const [stats, measure] = useState(() => timings.slice())
@@ -778,6 +786,7 @@ function Diagnostics() {
   const lines = s.history.filter((e) => e.voiceKey && !e.pending)
   return (
     <>
+      <h3>E.L.Y {appVersion}</h3>
       <h3>Local services</h3>
       <p>Codex · {s.online ? 'Connected' : 'Offline'}</p>
       <p>
@@ -1214,6 +1223,9 @@ function Appearance() {
                 set={(renderer) => save({ renderer })}
               />
               <small>Estimated rendering cost, lowest first</small>
+              <Select name="Body type" value={pref.bodyType}
+                options={['Classic','Chibi'].map(x => [x])}
+                set={(bodyType) => save({ bodyType })} />
               {(category === 'All' || category === 'Face') && (
                 <Select
                   name="Face shape"
@@ -1560,7 +1572,7 @@ export function Settings() {
   return (
     <div className="shade modal" onClick={close}>
       <section
-        className={['Appearance', 'HUD'].includes(tab) ? 'settings dressingRoom' : 'settings'}
+        className="settings dressingRoom"
         role="dialog"
         aria-label="Settings"
         onClick={(e) => e.stopPropagation()}

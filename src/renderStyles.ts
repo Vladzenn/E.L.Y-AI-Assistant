@@ -6,7 +6,6 @@ export const renderers = [
   ['Monochrome Anime', 'Low'],
   ['Anime Cel', 'Low'],
   ['Full Color', 'Low'],
-  ['Chibi', 'Low'],
   ['Manga', 'Medium'],
   ['Sketch', 'Medium'],
   ['Hologram', 'Medium'],
@@ -28,6 +27,7 @@ export const noses = [
 ]
 export const portraitDefaults = {
   renderer: 'Monochrome Anime',
+  bodyType: 'Classic',
   nose: 'Minimal',
 }
 

@@ -297,6 +297,11 @@ export function CanvasView({ text, change, jump }: { text: string; change: Jump;
   }
   function choose(id: string) {
     if (link && link !== id) {
+      const a = byId.get(link), b = byId.get(id)
+      if (!a || !b) { connect(''); return }
+      const dx = b.x + b.width/2 - a.x - a.width/2
+      const dy = b.y + b.height/2 - a.y - a.height/2
+      const horizontal = Math.abs(dx) * (a.height+b.height) >= Math.abs(dy) * (a.width+b.width)
       apply({
         ...board,
         edges: [
@@ -305,8 +310,8 @@ export function CanvasView({ text, change, jump }: { text: string; change: Jump;
             id: crypto.randomUUID(),
             fromNode: link,
             toNode: id,
-            fromSide: 'right',
-            toSide: 'left',
+            fromSide: horizontal ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top'),
+            toSide: horizontal ? (dx >= 0 ? 'left' : 'right') : (dy >= 0 ? 'top' : 'bottom'),
           },
         ],
       })
@@ -348,10 +353,10 @@ export function CanvasView({ text, change, jump }: { text: string; change: Jump;
         >
           + Card
         </button>
-        <button onClick={() => scale(Math.max(0.15, zoom - 0.1))}>−</button>
-        {Math.round(zoom * 100)}%<button onClick={() => scale(Math.min(2, zoom + 0.1))}>+</button>
+        <button aria-label="Zoom out" onClick={() => scale(Math.max(0.15, zoom - 0.1))}>−</button>
+        <button title="Reset zoom" onClick={() => scale(1)}>{Math.round(zoom * 100)}%</button><button aria-label="Zoom in" onClick={() => scale(Math.min(2, zoom + 0.1))}>+</button>
         <button disabled={!selected} onClick={() => connect(link ? '' : picked)}>
-          {link ? 'Pick destination' : 'Connect'}
+          {link ? 'Cancel link' : 'Connect'}
         </button>
         <button disabled={!selected} onClick={() => edit(picked)}>
           Edit card
@@ -367,7 +372,7 @@ export function CanvasView({ text, change, jump }: { text: string; change: Jump;
             })
           }
         >
-          Disconnect
+          Remove all links
         </button>
         <button
           disabled={!selected}
@@ -394,6 +399,7 @@ export function CanvasView({ text, change, jump }: { text: string; change: Jump;
           Undo
         </button>
       </div>
+      <small role="status">{link ? 'Select the destination card to draw an arrow.' : 'Drag a card by its header. Select a card and choose Connect to link it to another card.'}</small>
       <div className="board" ref={scroller}>
         <div style={{ width: width * zoom, height: height * zoom, overflow: 'hidden' }}>
           <div
@@ -408,7 +414,7 @@ export function CanvasView({ text, change, jump }: { text: string; change: Jump;
             <svg
               width={width}
               height={height}
-              style={{ position: 'absolute', zIndex: 1, pointerEvents: 'none' }}
+              style={{ position: 'absolute', inset: 0, width, height, zIndex: 1, pointerEvents: 'none' }}
             >
               <defs>
                 <marker

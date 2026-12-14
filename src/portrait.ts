@@ -46,7 +46,7 @@ export function sketch(
   } = look
   const full = renderer === 'Full Color'
   const cel = full || renderer === 'Anime Cel' || renderer === 'Monochrome Anime'
-  const chibi = renderer === 'Chibi'
+  const chibi = look.bodyType === 'Chibi'
   const silhouette = renderer === 'Silhouette'
   const neon = renderer === 'Neon'
   let face = false

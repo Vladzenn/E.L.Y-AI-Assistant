@@ -169,6 +169,7 @@ sealed partial class Desktop : Form
             lock(monitorGate) if(gpuQuery!=0) PdhCloseQuery(gpuQuery);
             tray.Dispose();
             menu.Dispose();
+            workExit.Cancel(); CloseWorkServer();
             ReleaseModels();
             Voice.Cancel(); Shutdown();
         };
@@ -318,6 +319,16 @@ sealed partial class Desktop : Form
             object? value = null;
             switch (msg.GetProperty("op").GetString())
             {
+                case "openCodeBounds": await PositionOpenCode(msg.GetProperty("data")); break;
+                case "openCodeActivity": value=await OpenCodeActivity(); break;
+                case "openCodeAccent": await WorkAccent(msg.GetProperty("data").GetString()??""); break;
+                case "messengerBounds": await PositionMessenger(msg.GetProperty("data")); break;
+                case "messengerSnapshot": value=await MessengerSnapshot(msg.GetProperty("data")); break;
+                case "messengerHome": messenger?.CoreWebView2?.Navigate("https://www.facebook.com/messages/"); break;
+                case "messengerEnglish":
+                    if(testInstance) throw new InvalidOperationException("Local translation unavailable");
+                    value=await (await ForRole("Translation")).Translate(msg.GetProperty("data").GetString()??"",false,true);
+                    break;
                 case "webChatBounds": await PositionChat(msg.GetProperty("data")); break;
                 case "webChatReply": value = await ReadChatReply(msg.GetProperty("data").GetBoolean()); break;
                 case "webChatReload": chatView?.CoreWebView2?.Navigate(ChatHome); break;
@@ -334,6 +345,8 @@ sealed partial class Desktop : Form
                     value = new { visible = Visible, running = server?.Id, tray = tray.Visible };
                     break;
 #endif
+                case "appVersion": value = typeof(Desktop).Assembly.GetName().Version?.ToString(3); break;
+                case "backgroundRuns": value = await Task.Run(BackgroundRuns.List); break;
                 case "metrics": value=await Task.Run(()=>Sample(msg.GetProperty("data").GetBoolean()));break;
                 case "notebook": value=await Task.Run(()=>Notebook(msg.GetProperty("data")));break;
                 case "chooseVault":
@@ -431,6 +444,12 @@ sealed partial class Desktop : Form
                             break;
                         }catch(ExternalException) when(attempt<2){await Task.Delay(40);}
                     }
+                    break;
+                case "droppedFiles":
+                    var dropPaths = args.AdditionalObjects.OfType<Microsoft.Web.WebView2.Core.CoreWebView2File>()
+                        .Select(f => f.Path).Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                    if (dropPaths.Length == 0) throw new InvalidOperationException("Drop local files, not folders.");
+                    value = dropPaths;
                     break;
                 case "files":
                     using (var files = new OpenFileDialog { Multiselect = true, Title = "Attach images or reference local files" })

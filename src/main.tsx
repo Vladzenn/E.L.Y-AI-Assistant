@@ -1,3 +1,4 @@
+import {OpenWork,WorkModes} from './openWork'
 import { Conversation, LibraryFilter } from './conversations'
 import { useDialoguePage } from './language'
 import { Notebook, Reminders } from './dashboard'
@@ -46,7 +47,6 @@ import {
   Play,
   SkipForward,
   Square,
-  PanelLeftClose,
 } from 'lucide-react'
 import { host, type Row } from './client'
 import {
@@ -86,25 +86,81 @@ function Mark() {
     </svg>
   )
 }
-function split(e: React.PointerEvent, nav = false) {
-  const box = document.querySelector('.panels')!.getBoundingClientRect()
-  const vertical = document.querySelector('.portrait')
+function split(e: React.PointerEvent<HTMLDivElement>, nav = false) {
+  if (e.button !== 0 || !e.isPrimary) return
+  const handle = e.currentTarget
+  const parent = handle.parentElement!
+  const vertical = !nav && getComputedStyle(parent).flexDirection === 'column'
+  const axis = vertical ? 'clientY' : 'clientX'
+  const origin = e[axis]
+  const box = parent.getBoundingClientRect()
+  const size = vertical ? box.height : box.width
+  const start = nav ? box.width : handle.getBoundingClientRect()[vertical?'top':'left'] - box[vertical?'top':'left'] + 0.5
+  const id = e.pointerId
+  e.preventDefault()
+  handle.setPointerCapture(id)
   const move = (p: PointerEvent) => {
-    const n = vertical ? (p.clientY - box.top) / box.height : (p.clientX - box.left) / box.width
-    if (nav) pref.nav = Math.max(190, Math.min(360, p.clientX))
-    else pref.split = Math.round(Math.max(25, Math.min(58, n * 100)))
+    if (p.pointerId !== id) return
+    const dest = start + p[axis] - origin
+    if(nav) pref.nav = Math.max(160,Math.min(480,innerWidth-60,Math.round(dest)))
+    else {
+      const edge = Math.min(vertical ? 200 : 230, size * .33)
+      pref.split = Math.round(1000 * Math.max(edge, Math.min(size-edge,dest)) / size) / 10
+    }
     refresh()
   }
-  window.addEventListener('pointermove', move)
-  window.addEventListener(
-    'pointerup',
-    () => {
-      window.removeEventListener('pointermove', move)
-      save({})
-    },
-    { once: true },
-  )
+  const done = () => {
+    handle.removeEventListener('pointermove',move)
+    handle.removeEventListener('lostpointercapture',done)
+    save({})
+  }
+  handle.addEventListener('pointermove',move)
+  handle.addEventListener('lostpointercapture',done)
 }
+function BackgroundSessions() {
+  const [runs, setRuns] = useState<Row[]>([])
+  const [live, setLive] = useState<Row[]>([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let disposed = false, pending = false
+    async function update() {
+      if (disposed || pending || document.hidden) return
+      pending = true
+      const jobs = [host('backgroundRuns').then(rows => {
+        if (!disposed) { setRuns(Array.isArray(rows) ? rows : []); setError('') }
+      }).catch(() => { if (!disposed) setError('Local session status unavailable') })]
+      if (s.online) jobs.push(fetchThreads({limit: 50}).then(r => {
+        if (!disposed) setLive(r.data.filter((t: Row) => t.status?.type === 'active'))
+      }).catch(() => { if (!disposed) setLive([]) }))
+      await Promise.allSettled(jobs)
+      pending = false
+    }
+    void update()
+    const timer = window.setInterval(update, 10000)
+    document.addEventListener('visibilitychange', update)
+    return () => { disposed = true; clearInterval(timer); document.removeEventListener('visibilitychange',update) }
+  }, [s.online, s.conversationRevision])
+  const rows = new Map<string,Row>()
+  if (s.busy && s.thread) rows.set(s.thread,{id:s.thread,name:s.title,status:'Running'})
+  for (const t of live) if (t.id !== s.thread) rows.set(t.id,{...t,status:'Running'})
+  for (const t of runs) if (!rows.has(t.id)) rows.set(t.id,t)
+  if (!rows.size && !error) return null
+  return <section className="backgroundSessions">
+    <strong>Sessions</strong>
+    {error && <small>{error}</small>}
+    {[...rows.values()].slice(0,6).map(t => {
+      const known = s.threads.find(x => x.id === t.id)
+      const label = t.name || known?.name || 'CLI ' + t.id.slice(0,8)
+      return <details key={t.id}>
+        <summary title={label}><span>{label}</span><small>{t.status}</small></summary>
+        <code>{t.id}</code>
+        {t.updated && <small>Last event {new Date(t.updated).toLocaleString()}</small>}
+        <button onClick={() => void navigator.clipboard.writeText(t.id)}>Copy session ID</button>
+      </details>
+    })}
+  </section>
+}
+
 function ThreadRow({
   t,
   close,
@@ -119,7 +175,7 @@ function ThreadRow({
       title={t.name || t.preview || 'Untitled'}
       disabled={locked() || !s.online}
       selected={s.thread === t.id}
-      running={s.thread === t.id && s.busy}
+      running={s.thread === t.id ? s.busy : t.status?.type === 'active'}
       archived={archived}
       open={() => {
         run(resume(t.id))
@@ -330,18 +386,10 @@ function Sidebar({ close }: { close: () => void }) {
         <button title="Refresh projects, chats and usage" onClick={sync} disabled={!s.online}>
           <RefreshCw />
         </button>
-        <button
-          title="Close sidebar"
-          onClick={() => {
-            if (innerWidth < 1120 || document.querySelector('.portrait')) close()
-            else save({ side: false })
-          }}
-        >
-          <PanelLeftClose />
-        </button>
       </div>
       <LibraryFilter value={term} set={search} archived={archived} toggle={toggle} />
       <div className="navScroll">
+        <BackgroundSessions />
         {archived || term.trim() ? (
           <WorkResults
             key={JSON.stringify([term.trim(), archived, s.online, s.conversationRevision])}
@@ -755,10 +803,11 @@ function Companion() {
 }
 function App() {
   useStore()
+  const oc=pref.openCode&&!s.chatMode&&!s.notebook
   useEffect(() => {
     document.title =
-      'E.L.Y · ' + (s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Disconnected')
-  }, [s.online, s.connecting])
+      'E.L.Y · ' + (oc?'OpenCode':s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Disconnected')
+  }, [s.online, s.connecting,oc])
   const [book, showBook] = useState(false),
     [opened, mark] = useState(false)
   const [, resize] = useState(0)
@@ -770,7 +819,7 @@ function App() {
   const [drawer, setDrawer] = useState(false)
   useEffect(() => {
     const dictate = (event: Event) => {
-      if (s.chatMode || s.notebook) return
+      if (s.chatMode || s.notebook || pref.openCode) return
       setDrawer(false)
       if (pref.pushToTalk && !(event as CustomEvent).detail) void pushToTalk('key')
       else void voiceTyping()
@@ -812,7 +861,7 @@ function App() {
         if (!e.repeat) toggle()
         return
       }
-      if (book && !['Escape', 'F11', ','].includes(e.key)) return
+      if ((book||oc) && !['Escape', 'F11', ','].includes(e.key)) return
       if (e.key === 'F11') {
         e.preventDefault()
         run(host('fullscreen'))
@@ -859,7 +908,7 @@ function App() {
       window.removeEventListener('resize', size)
       window.removeEventListener('keydown', key)
     }
-  }, [overlay, book])
+  }, [overlay, book,oc])
   return (
     <div
       className={
@@ -870,7 +919,7 @@ function App() {
       }
       style={
         {
-          '--accent': pref.accent,
+          '--accent': oc?pref.openCodeColor:s.chatMode||book?pref.accent:pref.codexColor||pref.accent,
           '--font': pref.font + 'px',
           '--split': pref.split + '%',
           '--nav': pref.nav + 'px',
@@ -879,7 +928,7 @@ function App() {
     >
       <header className="top">
         <button
-          hidden={!book && s.chatMode && pref.webChat}
+          hidden={oc||(!book && s.chatMode && pref.webChat)}
           title={book ? 'Notebook sidebar · Ctrl B' : 'Projects and conversations · Ctrl B'}
           aria-expanded={book ? pref.notebookSide : undefined}
           onClick={toggle}
@@ -903,13 +952,13 @@ function App() {
           </button>
         )}
         <b>E.L.Y</b>
-        {!s.chatMode && (
+        {!oc && !s.chatMode && (
           <span className={'connection ' + (!s.online ? 'off' : '')}>
             <i />
             {s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Offline'}
           </span>
         )}
-        {!s.chatMode && !s.online && !s.connecting && (
+        {!oc && !s.chatMode && !s.online && !s.connecting && (
           <button onClick={() => run(connect())}>
             <RefreshCw />
             Reconnect
@@ -932,7 +981,7 @@ function App() {
                   const fields = [
                     'hair',
                     'bangs',
-                    'ahoge',
+                    'renderer', 'bodyType', 'ahoge',
                     'locks',
                     'glasses',
                     'pin',
@@ -987,7 +1036,7 @@ function App() {
         </div>
         <Reminders />
         <div className="spacer" />
-        {!book && !s.chatMode && (
+        {!oc && !book && !s.chatMode && (
           <button
             title={pref.transcript ? 'Hide transcript' : 'Show transcript'}
             aria-pressed={pref.transcript}
@@ -996,7 +1045,7 @@ function App() {
             <PanelRight />
           </button>
         )}
-        {s.notices.length > 0 && (
+        {!oc && s.notices.length > 0 && (
           <button
             title="Codex configuration notices"
             className="noticeButton"
@@ -1047,8 +1096,10 @@ function App() {
       <div style={{ display: s.chatMode && !book ? 'contents' : 'none' }}>
         <Chat />
       </div>
-      <div className="body" style={s.chatMode || book ? { display: 'none' } : undefined}>
-        {(overlay ? drawer : pref.side) && (
+      {!book&&!s.chatMode&&!s.mini&&<WorkModes/>}
+      {oc&&<OpenWork/>}
+      <div className="body" style={oc||s.chatMode || book ? { display: 'none' } : undefined}>
+        {!oc && (overlay ? drawer : pref.side) && (
           <>
             {overlay && <div className="shade" onClick={toggle} />}
             <Sidebar
@@ -1065,10 +1116,21 @@ function App() {
             (s.requests.length ? ' requesting' : '')
           }
         >
-          <Companion />
-          {pref.transcript && !s.mini && (
+          {!oc&&<Companion />}
+          {!oc&&pref.transcript && !s.mini && (
             <>
-              <div className="grip" onPointerDown={(e) => split(e)} />
+              <div className="grip" onPointerDown={(e) => split(e)}
+                role="separator" tabIndex={0} aria-label="Resize panels"
+                aria-orientation={portrait ? 'horizontal' : 'vertical'}
+                aria-valuenow={pref.split} title="Drag to resize. Double-click for equal panels"
+                onDoubleClick={() => save({split:50})}
+                onKeyDown={e => {
+                  const delta = ['ArrowLeft','ArrowUp'].includes(e.key)?-2:['ArrowRight','ArrowDown'].includes(e.key)?2:0
+                  if(delta || e.key==='Enter') {
+                    e.preventDefault()
+                    save({split:delta?Math.min(95,Math.max(5,pref.split+delta)):50})
+                  }
+                }} />
               <section className="work">
                 <header className="bar">
                   <button

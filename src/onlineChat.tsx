@@ -12,6 +12,7 @@ export function OnlineChat({ switcher }: { switcher: ReactNode }) {
   const slot = useRef<HTMLDivElement>(null)
   const [thinking, think] = useState(false)
   const [notice, notify] = useState('')
+  const [available,ready]=useState(false)
   const [attempt, retry] = useState(0)
   const active = s.chatMode && !s.notebook && !s.settings && s.visible
   const current = s.current?.onlineReply ? s.current : null
@@ -19,6 +20,7 @@ export function OnlineChat({ switcher }: { switcher: ReactNode }) {
 
   useLayoutEffect(() => {
     if (!active) return
+    ready(false)
     const el = slot.current!
     let closed = false
     function place() {
@@ -46,7 +48,7 @@ export function OnlineChat({ switcher }: { switcher: ReactNode }) {
   function speak(reply: Reply | null) {
     if (!visible()) return
     if (!reply?.text) {
-      notify(reply?.busy ? 'Waiting for ChatGPT…' : 'No readable reply found.')
+      notify(reply?.busy ? 'Waiting for ChatGPT…' : 'Open a completed text response to read it aloud.')
       return
     }
     notify('')
@@ -58,21 +60,26 @@ export function OnlineChat({ switcher }: { switcher: ReactNode }) {
     let closed = false
     let timer = 0
     let generating = ''
+    let remaining = 0
     // Only auto-read a response we saw being generated, never a loaded history.
     async function check() {
       const read = !!generating && pref.chatRead && !pref.mute
       const reply: Reply | null = await host('webChatReply', read).catch(() => null)
       if (closed) return
       think(!!reply?.busy)
+      ready(!!reply?.id || !!reply?.text)
       if (reply?.busy) {
         if (!generating) {
           notify('')
           if (s.current?.onlineReply) stop()
         }
         generating = reply.path
+        remaining = 5
       } else {
-        if (read && reply?.text && reply.path === generating && pref.chatRead) speak(reply)
-        generating = ''
+        if (read && reply && (reply.path === generating || (generating==='/' && reply.path.startsWith('/c/'))) && pref.chatRead) {
+          if(reply.text) { speak(reply); generating='' }
+          else if(--remaining<=0) generating=''
+        } else generating=''
       }
       timer = window.setTimeout(check, generating ? 450 : 800)
     }
@@ -142,7 +149,7 @@ export function OnlineChat({ switcher }: { switcher: ReactNode }) {
                 </>
               ) : (
                 <button
-                  disabled={pref.mute || thinking}
+                  disabled={pref.mute || thinking || !available}
                   title="Read latest reply aloud"
                   onClick={() =>
                     void host('webChatReply', true)

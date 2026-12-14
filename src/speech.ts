@@ -296,7 +296,7 @@ export function speechStart() {
     const text = normalize(entry.text)
     const translated = prepare(entry)
     if (
-      s.chatMode ||
+      s.chatMode || pref.openCode ||
       s.notebook ||
       s.talkStage ||
       !pref.auto ||
@@ -312,6 +312,13 @@ export function speechStart() {
     if (!s.current) void next()
     else if (s.current.kind === 'Progress' && entry.kind !== 'Progress') skip()
   })
+}
+export function sayMessenger(text:string, id:string, appearance:Row) {
+  const clean = normalize(text)
+  if (!clean || pref.mute) return
+  if (s.current && s.current.messenger !== id) stop()
+  queue.push({kind:'Chat',messenger:id,appearance,text,clean,exact:true,source:{text}})
+  if (!s.current) void next()
 }
 export function replay(entry: Row, exact = false) {
   if (pref.mute || (entry.pending && !exact)) return
@@ -414,7 +421,7 @@ async function next() {
   refresh()
   if (!s.current) return
   try {
-    const { voice, engine, rate, pitch, piper, onnx, kokoro } = pref
+    const { voice, engine, rate, pitch, piper, onnx, kokoro } = s.current.messenger ? {...pref,...s.current.appearance} : pref
     const current = s.current
     const line = current.translated ? normalize(await current.translated) : current.clean
     if (id !== token) return
@@ -423,8 +430,8 @@ async function next() {
       /E\. ?L\. ?Y|\bELY\b/i.test(current.source?.text || '')
         ? text.replace(/\bEllie\b/g, 'E.L.Y')
         : text
-    const jp = japaneseAudio(),
-      jpText = pref.dialogueLanguage === 'Japanese'
+    const jp = !current.messenger && japaneseAudio(),
+      jpText = !current.messenger && pref.dialogueLanguage === 'Japanese'
     const captions = chunks.map(caption)
     if (chunks.length) {
       current.subtitle = jpText ? 'Translating…' : captions[0]
@@ -436,12 +443,13 @@ async function next() {
         const text = chunks[i]
         let spoken: string
         try {
-          spoken = await localized(current.message || current.source, text, jp)
+          spoken = current.messenger ? text : await localized(current.message || current.source, text, jp)
         } catch (error) {
           throw Error('Translation failed · ' + String(error))
         }
         if (id !== token) return null
-        if (jpText === jp) captions[i] = jpText ? spoken : caption(spoken)
+        if (current.messenger) captions[i] = spoken
+        else if (jpText === jp) captions[i] = jpText ? spoken : caption(spoken)
         else if (jpText || /[ぁ-んァ-ヶ一-龯]/.test(text)) {
           try {
             captions[i] = await localized(current.message || current.source, text, jpText)
@@ -475,7 +483,7 @@ async function next() {
                       : line
                   }, spoken),
               )
-            : pronounce(spoken),
+            : current.messenger ? spoken : pronounce(spoken),
         }
         return host('speak', options)
       })().then(

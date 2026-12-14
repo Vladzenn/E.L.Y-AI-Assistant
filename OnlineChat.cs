@@ -92,11 +92,20 @@ sealed partial class Desktop
             (() => {
               if (location.origin !== 'https://chatgpt.com') return null;
               const busy = !!document.querySelector('[data-testid="stop-button"], main .result-streaming');
-              const last = Array.from(document.querySelectorAll('main [data-message-author-role="assistant"]')).at(-1);
-              const prose = last?.querySelectorAll('.markdown');
-              const text = busy || {{(read ? "false" : "true")}} ? '' : prose?.length
-                ? Array.from(prose, node => node.innerText).join('\n') : last?.innerText || '';
-              return { busy, text: text.trim().slice(0, 32000), id: last?.dataset.messageId || '', path: location.pathname };
+              const last = Array.from(document.querySelectorAll('[data-message-author-role="assistant"], [data-turn="assistant"], article[data-testid^="conversation-turn-"]:has([data-message-author-role="assistant"])'))
+                .filter(el=>el.getClientRects().length).at(-1);
+              const prose=last?.querySelectorAll('.markdown, [data-message-content], .prose');
+              let text='';
+              if (!busy && {{(read ? "true" : "false")}} && last) {
+                const sections=Array.from(prose||[]).filter(node=>!node.parentElement?.closest('.markdown,[data-message-content],.prose'));
+                text=sections.map(node=>node.innerText).join('\n').trim();
+                if (!text) {
+                  const copy=last.cloneNode(true);
+                  copy.querySelectorAll('button,svg,script,style,nav,[aria-hidden="true"],.sr-only').forEach(el=>el.remove());
+                  text=copy.textContent||'';
+                }
+              }
+              return { busy, text: text.trim().slice(0, 32000), id: last?.dataset.messageId || (last?'assistant':''), path: location.pathname };
             })()
             """);
         return JsonSerializer.Deserialize<JsonElement?>(result);

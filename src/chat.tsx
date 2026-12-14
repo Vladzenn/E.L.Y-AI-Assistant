@@ -1,3 +1,4 @@
+import { Messenger } from './messenger'
 import { Conversation, LibraryFilter } from './conversations'
 import { useDialoguePage } from './language'
 import { exaggerationPrompt } from './tone'
@@ -486,17 +487,18 @@ export function Chat() {
   const menu = s.chatDrawer || !!panel
   const switcher = (
     <div className="modes chatModes" role="group" aria-label="Chat mode">
-      {['Online', 'Local'].map((label, index) => (
-        <button key={label} className={pref.webChat === !index ? 'chosen' : ''}
-          aria-pressed={pref.webChat === !index}
+      {['Online', 'Local', 'Messenger'].map((label, index) => (
+        <button key={label} className={(pref.messenger ? 2 : pref.webChat ? 0 : 1) === index ? 'chosen' : ''}
+          aria-pressed={(pref.messenger ? 2 : pref.webChat ? 0 : 1) === index}
           disabled={blocked}
           title={blocked ? 'Finish the local reply or microphone session first' : label}
           onClick={() => {
-            if (pref.webChat === !index) return
+            if ((pref.messenger ? 2 : pref.webChat ? 0 : 1) === index) return
             stop()
             s.chatDrawer = false
             open('')
-            save({webChat: !index})
+            save({webChat: index !== 1, messenger: index === 2})
+            if (index===2) return
             if (index || !pref.translateDialogue)
               void host('dialogueStatus', !!index).then(status => {
                 s.dialogueStatus = status
@@ -531,7 +533,7 @@ export function Chat() {
           }}
         />
       )}
-      {pref.webChat ? <OnlineChat switcher={switcher} /> : <>
+      {pref.messenger ? <Messenger switcher={switcher}/> : pref.webChat ? <OnlineChat switcher={switcher} /> : <>
       {menu && (
         <aside className="localNav">
           <div>

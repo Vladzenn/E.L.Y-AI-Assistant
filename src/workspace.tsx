@@ -1,3 +1,4 @@
+import { droppedFiles } from './client'
 import { readArtwork } from './artwork'
 import { Microphone, VoiceStatus } from './dictation'
 import { useEffect, useRef, useState } from 'react'
@@ -313,7 +314,9 @@ function Entry({ i }: { i: Row }) {
 }
 function Approval({ x }: { x: Row }) {
   const p = x.params,
-    form = x.method === 'mcpServer/elicitation/request'
+    form = x.method === 'mcpServer/elicitation/request',
+    confirmOnly = form && p.mode !== 'url' && p.requestedSchema?.type === 'object' &&
+      Object.keys(p.requestedSchema.properties || {}).length === 0 && !p.requestedSchema.required?.length
   const [values, set] = useState<Row>({})
   const [data, input] = useState('{}')
   const change = (k: string, v: string) => set({ ...values, [k]: v })
@@ -346,7 +349,7 @@ function Approval({ x }: { x: Row }) {
             />
           </div>
         ))}
-        {!p.questions && (
+        {!p.questions && !confirmOnly && (
           <pre>
             {[
               p.command,
@@ -364,7 +367,7 @@ function Approval({ x }: { x: Row }) {
               .join('\n')}
           </pre>
         )}
-        {form && p.mode !== 'url' && (
+        {form && !confirmOnly && p.mode !== 'url' && (
           <textarea
             value={data}
             onChange={(e) => input(e.target.value)}
@@ -385,7 +388,7 @@ function Approval({ x }: { x: Row }) {
             }
           }}
         >
-          {p.questions || form ? 'Submit' : p.permissions ? 'Allow for turn' : 'Allow once'}
+          {confirmOnly ? 'Allow once' : p.questions || form ? 'Submit' : p.permissions ? 'Allow for turn' : 'Allow once'}
         </button>
       </footer>
     </div>
@@ -514,6 +517,36 @@ async function pasteFiles(items: File[]) {
   }
 }
 function Composer() {
+  const [dragging, showDrop] = useState(false)
+  useEffect(() => {
+    const over = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = s.loading || s.talkStage ? 'none' : 'copy'
+      showDrop(true)
+    }
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) showDrop(false) }
+    const drop = (e: DragEvent) => {
+      showDrop(false)
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      if (s.loading || s.talkStage) return
+      const target = s.thread, cwd = pref.cwd
+      s.pasting++
+      refresh()
+      run(droppedFiles(Array.from(e.dataTransfer.files)).then(paths => {
+        if (target === s.thread && cwd === pref.cwd) s.files = [...new Set([...s.files, ...paths])]
+      }).finally(() => { s.pasting--; refresh() }))
+    }
+    window.addEventListener('dragover',over)
+    window.addEventListener('dragleave',leave)
+    window.addEventListener('drop',drop)
+    return () => {
+      window.removeEventListener('dragover',over)
+      window.removeEventListener('dragleave',leave)
+      window.removeEventListener('drop',drop)
+    }
+  }, [])
   const pasteKey = useRef<number | undefined>(undefined)
   useEffect(() => () => clearTimeout(pasteKey.current), [])
 
@@ -535,7 +568,8 @@ function Composer() {
   return (
     <section className="composer">
       <VoiceStatus />
-      {!!s.pasting && <small>Reading clipboard...</small>}
+      {dragging && <strong role="status">Drop files to attach</strong>}
+      {!!s.pasting && <small>Reading attachments...</small>}
       {s.files.length > 0 && (
         <div className="files">
           {s.files.map((f) => (

@@ -20,7 +20,9 @@ export function Avatar({
   phase,
   mood = 'Auto',
   live = false,
+  appearance,
 }: {
+  appearance?: Record<string,any>
   phase: string
   mood?: string
   live?: boolean
@@ -46,6 +48,7 @@ export function Avatar({
   }
   const {
     renderer,
+    bodyType,
     motion,
     zoom,
     accent,
@@ -65,7 +68,7 @@ export function Avatar({
     charm,
     trim,
     earrings,
-  } = pref
+  } = appearance ? {...pref,...appearance,avatar:true} : pref
   const fps = Math.min(
     targetFps,
     pref.performanceMode === 'Gaming' ? 8 : pref.performanceMode === 'Eco' ? 15 : 60,
@@ -77,7 +80,7 @@ export function Avatar({
     const vector = renderer !== 'ASCII'
     const pixel = renderer === 'Pixel Art'
     const screen = texture(g, renderer)
-    const height = (renderer === 'Chibi' ? 658 : 603) + (ahoge === 'None' ? 0 : 39)
+    const height = (bodyType === 'Chibi' ? 658 : 603) + (ahoge === 'None' ? 0 : 39)
     const map = document.createElement('canvas')
     const c = map.getContext('2d', { willReadFrequently: true })!
     const cols = pixel ? 144 : 160,
@@ -193,6 +196,7 @@ export function Avatar({
             : 0,
         scanHead: focus?.head ?? 0,
         renderer,
+        bodyType,
         nose,
         faceShape,
         iris,
@@ -220,7 +224,7 @@ export function Avatar({
         target.save()
         sketch(target, phase, t, volume, elapsed, look, tilt.current, inks)
         target.restore()
-        const hem = renderer === 'Chibi' ? 652 : 600
+        const hem = bodyType === 'Chibi' ? 652 : 600
         target.globalCompositeOperation = 'destination-out'
         const fade = target.createLinearGradient(0, hem - 54, 0, hem)
         fade.addColorStop(0, 'transparent')
@@ -329,6 +333,7 @@ export function Avatar({
     phase,
     tracking,
     renderer,
+    bodyType,
     motion,
     zoom,
     accent,

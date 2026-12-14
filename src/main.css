@@ -177,7 +177,7 @@ aside,
   container-type: inline-size;
 }
 .companion {
-  flex: 0 0 clamp(270px, var(--split), calc(100% - 390px));
+  flex: 0 0 auto;
   background: radial-gradient(
     ellipse at 50% 38%,
     color-mix(in srgb, var(--accent) 5%, #0a0e14),
@@ -711,7 +711,6 @@ aside > button,
   flex-direction: column;
 }
 .portrait .companion {
-  flex-basis: clamp(200px, var(--split), calc(100% - 295px));
   padding: 0 4% 12px;
 }
 .portrait .stage {
@@ -978,7 +977,6 @@ input[type='checkbox'] {
 }
 @media (max-height: 670px) {
   .portrait .companion {
-    flex-basis: clamp(160px, var(--split), calc(100% - 240px));
   }
   .portrait .stage {
     padding: 2px;
@@ -1292,6 +1290,8 @@ aside > .navScroll {
 }
 .dressingRoom {
   width: min(710px, 95%);
+  height: min(800px, 90vh);
+  scrollbar-gutter: stable;
   border-color: #60425f;
 }
 .dressingRoom header strong {
@@ -1299,7 +1299,7 @@ aside > .navScroll {
 }
 .wardrobe {
   display: grid;
-  grid-template-columns: 1fr 1.15fr;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.15fr);
   gap: 20px;
   align-items: center;
 }
@@ -1880,15 +1880,12 @@ aside > .navScroll {
   padding: 8px 0 12px;
 }
 .portrait .companion {
-  flex-basis: clamp(340px, var(--split), calc(100% - 155px));
   padding: 0 3%;
 }
 .app .panels.solo .companion {
   flex: 1;
 }
-.app .panels.requesting .companion {
-  min-height: min(80vh, 560px);
-}
+
 .app .panels.requesting .dock {
   max-height: 85%;
 }
@@ -1954,17 +1951,20 @@ aside > .navScroll {
 }
 
 .portrait .panels:not(.solo) .companion {
-  flex-basis: clamp(min(505px, 73vh), calc(var(--split) + 135px), calc(100% - 145px));
 }
-.app.portrait .panels.requesting .companion {
-  min-height: min(81vh, 590px);
+.app:not(.hiddenFace) .panels:not(.solo) > .companion {
+  --edge: min(230px, 33%);
+  flex: 0 0 calc(clamp(var(--edge), var(--split), 100% - var(--edge)) - 0.5px);
+  min-height: 0;
+  overflow: auto;
 }
+.app.portrait:not(.hiddenFace) .panels:not(.solo) > .companion { --edge: min(200px, 33%); }
+.panels > .grip { flex: none; z-index: 6; }
+.panels > .grip:focus-visible { outline: 2px solid var(--accent); }
+.panels > .work { overflow: auto; }
 @media (max-height: 610px) {
   .portrait .companion .stage {
     display: none;
-  }
-  .portrait .panels:not(.solo) .companion {
-    flex-basis: 320px;
   }
   .portrait .panels.solo .stage {
     display: flex;
@@ -2080,9 +2080,6 @@ aside > .navScroll {
 }
 
 @media (max-height: 610px) {
-  .portrait .panels:not(.solo) .companion {
-    flex-basis: 365px;
-  }
   .portrait .companion .stage {
     display: flex;
     min-height: 60px;
@@ -2924,11 +2921,11 @@ aside > .navScroll {
 .face:has(.module.Clock) .orbitHud {
   top: clamp(42px, 8cqh, 70px);
 }
-@container (width < 500px) {
-  .instruments:not(.designing) .Clock {
-    margin-left: -12%;
-  }
-}
+.messengerPicker { display:flex; flex-direction:column; gap:6px; padding:10px; overflow:auto; width:100%; }
+.messengerPicker button { justify-content:flex-start; white-space:normal; overflow-wrap:anywhere; }
+.onlineCompanion .localStage p { padding:16px; align-self:center; }
+.onlineCompanion .story { overflow:auto; }
+.onlineCompanion .story small { overflow-wrap:anywhere; }
 .instruments .Clock {
   font-size: clamp(10px, 1.75cqmin, 17px);
 }
@@ -3188,7 +3185,13 @@ aside > .navScroll {
   color: var(--accent);
   background: #82dcf014;
 }
+.backgroundSessions { padding: 6px 4px; font-size: 12px; border-bottom: 1px solid var(--line); }
+.backgroundSessions summary { display: flex; align-items: center; gap: 6px; cursor: pointer; min-height: 30px; }
+.backgroundSessions summary span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.backgroundSessions small { display: block; color: var(--accent); }
+.backgroundSessions code { overflow-wrap: anywhere; user-select: text; }
 .conversation {
+  padding: 0 4px;
   min-width: 0;
   max-width: 100%;
 }
@@ -3324,3 +3327,22 @@ aside > .navScroll {
   .onlineCompanion { flex-direction: row; }
   .onlineCompanion .story { max-height: 100%; width: 60%; }
 }
+
+.workModes{display:flex;align-items:center;gap:5px;padding:4px 12px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,var(--tint),transparent 48%)}
+.workModes button{padding:4px 10px}
+.workModes .modes{border-color:color-mix(in srgb,var(--accent) 30%,transparent)}
+.workColor{display:flex;padding:4px}
+.workColor input {border:0;background:transparent;width:22px;height:22px;padding:0;cursor:pointer}
+.workColor input::-webkit-color-swatch-wrapper{padding:2px}
+.workColor input::-webkit-color-swatch{border:1px solid #ffffff55;border-radius:50%}
+.openWork{display:flex;flex:1;min-height:0;min-width:0}
+.ocCompanion,.ocSurface{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;min-width:0}
+.ocCompanion{width:clamp(245px,29vw,590px);background:radial-gradient(ellipse at center,var(--tint),transparent 75%)}
+.ocSurface{flex:1;color:var(--accent);border-left:1px solid var(--line);padding:0;text-align:center}
+.ocStudio{margin:8px auto;color:var(--muted)}
+@media(max-width:900px),(orientation:portrait){
+.openWork{flex-direction:column}
+.ocCompanion{width:100%;height:min(32vh,420px)}
+.ocStudio{display:none}
+}
+@media(max-height:540px){.ocCompanion{display:none}}

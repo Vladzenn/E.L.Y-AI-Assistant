@@ -7,6 +7,10 @@ import { publicItem, category, activity, approvalResult, delta, requestText } fr
 import { useSyncExternalStore } from 'react'
 import { initialize, rpc, host, listen, inputs, post, type Row } from './client'
 export const defaults = {
+  openCode:false,
+  openCompanion:true,
+  codexColor:'',
+  openCodeColor:'#bba0ff',
   projects: [] as string[],
   cwd: '',
   model: '',
@@ -80,6 +84,7 @@ export const defaults = {
   speedText: 0,
   chatRead: true,
   webChat: false,
+  messenger: false,
   chatReadVersion: 2,
   suggest: true,
   learn: false,
@@ -104,7 +109,7 @@ export const defaults = {
   earrings: 'Drops',
   motion: 70,
   font: 15,
-  split: 39,
+  split: 50,
   nav: 272,
   zoom: 100,
   accent: '#83dafa',
@@ -157,9 +162,14 @@ if (!saved.waveformWidget) {
       })
 }
 if (!saved.wardrobeVersion && saved.trim === 'Sakura') saved.trim = 'Monochrome'
+if (saved.renderer === 'Chibi') {
+  saved.bodyType = 'Chibi'
+  saved.renderer = 'Vector'
+}
 export const pref: Settings = {
   ...defaults,
   ...saved,
+  split: saved.split === 39 || !Number.isFinite(saved.split) ? 50 : saved.split,
   ...(saved.effectsVersion === 2
     ? {}
     : {
@@ -981,9 +991,10 @@ function notifyTask(message: string) {
   return false
 }
 export function respond(x: Row, approve: boolean, values: Row = {}) {
+  if (!state.requests.some(y => y.id === x.id)) return
   const result = approvalResult(x.method, x.params, approve, values)
   post({ id: x.id, result })
-  state.requests = state.requests.filter((y) => y !== x)
+  state.requests = state.requests.filter((y) => y.id !== x.id)
   record(
     {
       type: 'decision',
@@ -1085,6 +1096,7 @@ export function events(x: Row) {
       return
     }
     if (state.talkStage) window.dispatchEvent(new Event('cancelVoice'))
+    if (state.requests.some(y => y.id === x.id)) return
     state.requests.push(x)
     sound('Approval')
     notifyTask('Codex needs your input.')

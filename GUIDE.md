@@ -2,6 +2,12 @@
 
 A Windows x64 companion for Codex. The portable executable embeds React and TypeScript in a .NET 10 WinForms host using Microsoft Edge WebView2. The desktop host launches the official Codex app-server over private standard input and output. No separate API key, web server, or changes to the installed Codex application are required.
 
+## 2.4.0
+
+Work has Codex and OpenCode tabs. Each keeps its own accent. Use the swatch by the tabs to change it or the reset button to return to the default. The companion toggle gives OpenCode the full panel.
+
+OpenCode uses the local OpenCode Desktop v2 CLI, its web interface and its provider settings. Choose Add project to open a folder and New session to start a conversation. Available models, reasoning options and charges depend on the provider selected in OpenCode. A provider linked to the same account can share its limits. No conversation or code is transferred between the two modes. Switching modes keeps the local OpenCode process running until E.L.Y quits. Finish active work before quitting.
+
 ## 2.2.4
 
 Character Studio → Presets saves a named outfit and voice together. The speech visualizer now lives in the HUD and can be repositioned like any other widget. During execution, code enters above the character and continues past the bottom after work stops.

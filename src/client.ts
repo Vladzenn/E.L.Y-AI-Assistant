@@ -1,6 +1,7 @@
 export type Row = Record<string, any>
 type Link = {
   postMessage: (x: Row) => void
+  postMessageWithAdditionalObjects: (x: Row, items: File[]) => void
   addEventListener: (key: string, f: (x: { data: Row }) => void) => void
 }
 const web = (window as any).chrome?.webview as Link
@@ -12,7 +13,8 @@ let serial = 0
 export function post(rpc: Row) {
   web.postMessage({ rpc })
 }
-function call(payload: Row, native: boolean): Promise<any> {
+export const droppedFiles = (files: File[]): Promise<string[]> => call({op:"droppedFiles"}, true, files)
+function call(payload: Row, native: boolean, files?: File[]): Promise<any> {
   return new Promise((resolve, reject) => {
     const id = native ? 'h' + ++serial : ++serial
     const timer = setTimeout(
@@ -32,7 +34,10 @@ function call(payload: Row, native: boolean): Promise<any> {
         reject(e)
       },
     })
-    if (native) web.postMessage({ ...payload, host: id })
+    if (files) {
+      try { web.postMessageWithAdditionalObjects({ ...payload, host: id }, files) }
+      catch (error) { clearTimeout(timer); pending.delete(id); reject(error) }
+    } else if (native) web.postMessage({ ...payload, host: id })
     else post({ ...payload, id })
   })
 }
@@ -68,7 +73,7 @@ function measured(op: string, job: () => Promise<any>) {
 export function host(op: string, data?: any, rank = 1, valid?: () => boolean): Promise<any> {
   const send = () => measured(op, () => call({ op, data }, true))
   if (op === 'dialogueStatus') lastLocal = Date.now()
-  if (!['chatLocal', 'rewrite', 'translateVoice', 'translateEnglish'].includes(op))
+  if (!['chatLocal', 'rewrite', 'translateVoice', 'translateEnglish', 'messengerEnglish'].includes(op))
     return op === 'metrics' ? call({ op, data }, true) : send()
   lastLocal = Date.now()
   return new Promise((resolve, reject) => {

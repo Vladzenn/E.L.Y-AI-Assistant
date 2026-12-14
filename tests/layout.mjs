@@ -639,7 +639,11 @@ try {
     .evaluateAll((list) =>
       list.map((o) => ['Low', 'Medium', 'High'].indexOf(o.text.split(' · ')[1])),
     )
-  assert.equal(styles.length, 13)
+  assert.equal(styles.length, 12)
+  const bodyType=studio.getByLabel('Body type',{exact:true})
+  await bodyType.selectOption('Chibi')
+  await page.waitForFunction(()=>JSON.parse(localStorage.preferences).bodyType==='Chibi')
+  await bodyType.selectOption('Classic')
   assert.equal(costs.includes(-1), false)
   assert.deepEqual(costs, [...costs].sort())
   const nose = studio.getByLabel('Nose', { exact: true })
