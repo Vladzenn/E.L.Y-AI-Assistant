@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { Check, RotateCcw, Trash2, Plus, MoveDiagonal2, RotateCw } from 'lucide-react'
-import { pref, state as s, save, refresh } from './store'
+import { pref, state as s, save, refresh,hudTint } from './store'
 import { host, type Row } from './client'
 import { readArtwork } from './artwork'
 import { amplitude } from './speech'
@@ -136,7 +136,7 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
     : dim[1] > dim[0]
   const slot: Layout = tall ? 'hudTall' : 'hudWide'
   const items = draft ?? pref[slot] ?? defaults(tall)
-  const image = useArtwork(live && pref.imageHud && items.some((w) => w.kind === 'Image'))
+  const image = useArtwork(live && !pref.openCode && pref.imageHud && items.some((w) => w.kind === 'Image'))
   const selected = items.find((w) => w.id === picked) ?? items[0]
   const active =
     s.visible &&
@@ -281,7 +281,7 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
         {
           backgroundSize: edit && grid ? grid + '% ' + grid + '%' : undefined,
           backgroundImage: edit && !grid ? 'none' : undefined,
-          color: pref.hudColor,
+          color: hudTint(),
           '--fx': vl,
           '--glass': pref.hudGlass / 100,
           '--spin':
@@ -613,6 +613,7 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
 }
 
 function Waveform() {
+  const ink=hudTint()
   const ref = useRef<HTMLCanvasElement>(null)
   const playing = s.speaking && !s.paused && s.visible && !s.notebook
   useEffect(() => {
@@ -629,7 +630,7 @@ function Waveform() {
       samples.copyWithin(1, 0)
       samples[0] = playing ? amplitude() : 0
       ctx.clearRect(0, 0, 600, 52)
-      ctx.fillStyle = pref.hudColor
+      ctx.fillStyle = ink
       for (let k = -41; k <= 41; k++) {
         const j = Math.abs(k),
           v = 1 - j / 42
@@ -640,7 +641,7 @@ function Waveform() {
     }
     draw(0)
     return () => cancelAnimationFrame(id)
-  }, [playing, pref.hudColor, pref.visualizer])
+  }, [playing, ink, pref.visualizer])
   return (
     <canvas className="voiceTrace" aria-label="Speech waveform" ref={ref} width={600} height={52} />
   )

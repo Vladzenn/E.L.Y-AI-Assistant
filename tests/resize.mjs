@@ -97,6 +97,14 @@ try {
     Object.defineProperty(window.chrome, 'webview', {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
+          if(op==='openCodeApi'){
+            const session={id:'ses_one',title:'OpenCode test',location:{directory:'R:/Fixtures'},time:{},agent:'build'}
+            const old={type:'assistant',id:'old',finish:'stop',content:[{type:'text',text:'Historic reply'}]}
+            if(data.action==='prompt')window.ocSent=data.body
+            const result={sessions:{data:[session]},projects:[{canonical:'R:/Fixtures'}],models:[{id:'test',providerID:'local',name:'Fixture',variants:['high']}],agents:[{id:'build',name:'Build'}],info:{data:session},permissions:{data:[]},messages:{data:window.ocSent?[{type:'assistant',id:'answer',finish:'stop',content:[{type:'reasoning',text:'Hidden test'},{type:'text',text:'New response.'}]},{type:'user',id:'msg',text:window.ocSent.text},old]:[old]},prompt:{data:{id:'msg'}}}[data.action]
+            setTimeout(()=>incoming({id:host,result}),1)
+            return
+          }
           if(op?.startsWith('openCode')){
              if(op==='openCodeBounds') window.ocArea=data
              setTimeout(()=>incoming({id:host,result:op==='openCodeActivity'?'Ready':true}),1)
@@ -288,14 +296,48 @@ try {
   const mode=name=>page.locator('.workModes').getByRole('button',{name,exact:true})
   await page.getByLabel('Codex accent').fill('#4488dd')
   await mode('OpenCode').click()
-  await page.waitForFunction(()=>window.ocArea?.w>300)
+  await page.locator('.children').getByText('OpenCode test').click()
+  await page.locator('.ocLog').getByText('Historic reply').waitFor()
+  assert.equal(await page.evaluate(()=>window.played.length),0)
+  await page.getByLabel('Model',{exact:true}).selectOption('local/test')
+  await page.getByLabel('Reasoning effort').selectOption('high')
+  await page.locator('#draft').fill('Hello OpenCode')
+  await page.locator('#draft').press('Enter')
+  await page.locator('.ocLog').getByText('New response.').waitFor()
+  await page.waitForFunction(()=>window.played.length===1)
+  assert.ok(await page.evaluate(()=>!window.played[0].includes('Historic')&&!window.played[0].includes('Hidden test')))
+  await page.locator('.children').getByText('OpenCode test').waitFor()
+  await page.screenshot({path:'.test/oc-layout.png'})
+
   await page.getByLabel('OpenCode accent').fill('#bb33cc')
   await page.waitForFunction(()=>document.querySelector('.app').style.getPropertyValue('--accent')==='#bb33cc')
-  assert.equal(await page.locator('#draft:visible').count(),0)
+  assert.equal(await page.locator('#draft:visible').count(),1)
+  const companion=page.locator('.companion')
+  const character=page.getByLabel('OpenCode character color')
+  assert.equal(await character.inputValue(),'#bb33cc')
+  await character.fill('#dbb345')
+  await page.waitForFunction(()=>{
+    const canvas=document.querySelector('.companion .face > canvas')
+    if(!canvas||!canvas.width||!canvas.height)return false
+    const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data
+    let gold=0
+    for(let i=0;i<pixels.length;i+=16)if(pixels[i]>160&&pixels[i+1]>110&&pixels[i+2]<115&&pixels[i+3]>200)gold++
+    return gold>100
+  })
+  assert.equal(await companion.locator('.instruments').evaluate(n=>getComputedStyle(n).color),'rgb(219, 179, 69)')
+  assert.equal(await page.getByLabel('OpenCode accent').inputValue(),'#bb33cc')
+  await companion.screenshot({path:'.test/oc-gold.png'})
+  await page.getByTitle('Match character to mode color').click()
+  await page.waitForFunction(()=>document.querySelector('.characterColor input').value==='#bb33cc')
+
   await page.getByRole('button',{name:'Chat',exact:true}).click()
-  await page.waitForFunction(()=>window.ocArea===null)
+  await page.locator('.ocLog').waitFor({state:'hidden'})
   await page.getByRole('button',{name:'Work',exact:true}).click()
+  await page.locator('.ocLog').waitFor()
+  await page.getByTitle('Switch OpenCode interface').click()
   await page.waitForFunction(()=>window.ocArea?.w>300)
+  await page.getByTitle('Switch OpenCode interface').click()
+  await page.waitForFunction(()=>window.ocArea===null)
   await mode('Codex').click()
   assert.equal(await page.getByLabel('Codex accent').inputValue(),'#4488dd')
   await page.getByTitle('Reset mode color').click()
@@ -334,26 +376,27 @@ try {
   await page.getByRole('button',{name:'Messenger',exact:true}).click()
   await page.getByRole('button',{name:'Assign character',exact:true}).click()
   await page.getByRole('button',{name:/Sample/}).click()
-  const read=page.getByLabel('Read new messages in English')
+  const read=page.getByLabel('Read new messages')
   assert.equal(await read.isChecked(),false)
   await page.getByText('Read past messages',{exact:true}).click()
-  await page.getByLabel(/As written/).check()
+  assert.equal(await page.getByLabel(/As written/).count(),0)
   await page.getByRole('button',{name:/Old/}).click()
   await page.waitForFunction(()=>window.played.includes('Old'))
   assert.equal(await read.isChecked(),false)
+  await page.screenshot({path:'.test/messenger-card.png'})
   await read.click()
   await page.waitForFunction(()=>document.querySelector('.onlineCompanion input[type=checkbox]')?.checked)
   await page.waitForTimeout(1000)
   await page.evaluate(()=>window.messages.push({key:'next',text:'Buenos dias'}))
-  await page.waitForFunction(()=>window.played.includes('Good morning'))
-  assert.deepEqual(await page.evaluate(()=>window.translated),['Buenos dias'])
+  await page.waitForFunction(()=>window.played.includes('Buenos dias'))
+  assert.equal(await page.evaluate(()=>window.translated),undefined)
   await page.evaluate(()=>window.contact='second')
   await page.getByText('No character assigned',{exact:true}).waitFor()
   assert.equal(await read.count(),0)
   await page.evaluate(()=>window.contact='first')
   await read.waitFor()
   assert.equal(await read.isChecked(),true)
-  assert.deepEqual(await page.evaluate(()=>window.translated),['Buenos dias'])
+  assert.equal(await page.evaluate(()=>window.translated),undefined)
   await page.evaluate(()=>window.threadKind='group')
   await page.getByText('Character assignment is disabled in group chats.').waitFor()
   assert.ok(await page.getByRole('button',{name:'Assign character'}).isDisabled())

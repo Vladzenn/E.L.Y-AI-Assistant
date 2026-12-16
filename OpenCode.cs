@@ -31,6 +31,7 @@ sealed partial class Desktop
 
     void CloseWorkServer()
     {
+        openApi?.Dispose();openApi=null;
         workBrowser?.Dispose();
         workBrowser=null;
         var old=workServer;
@@ -106,9 +107,62 @@ sealed partial class Desktop
         };
         core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
         core.NavigationCompleted+=async (_,e)=>{if(e.IsSuccess)try{await WorkAccent(workAccent);}catch{}};
+        openApi=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){BaseAddress=new Uri(origin+"/api/"),Timeout=TimeSpan.FromSeconds(45)};
+        openApi.DefaultRequestHeaders.Authorization=http.DefaultRequestHeaders.Authorization;
         core.Navigate(origin+"/auth/connect/"+Uri.EscapeDataString(code));
     }
 
+    HttpClient? openApi;
+    async Task EnsureOpenWork(){
+        if(workStarting?.IsCompleted==true && workServer is {HasExited:true})CloseWorkServer();
+        var startup=workStarting??=LaunchWorkServer();
+        try{await startup;}catch{if(workStarting==startup)CloseWorkServer();throw;}
+    }
+    async Task<object?> OpenRequest(JsonElement request){
+        await EnsureOpenWork();
+        var http=openApi??throw new IOException("OpenCode is offline");
+        string Field(string key)=>request.TryGetProperty(key,out var x)?x.GetString()??"":"";
+        string Id(string name){
+            var value=Field(name);
+            if(!System.Text.RegularExpressions.Regex.IsMatch(value,@"^[a-zA-Z0-9_-]+$"))throw new ArgumentException("Invalid OpenCode identifier");
+            return value;
+        }
+        var action=Field("action");
+        string Session()=>"session/"+Id("id");
+        var path=action switch{
+            "projects"=>"project",
+            "sessions"=>"session?limit=100&archived=false",
+            "models"=>"model",
+            "agents"=>"agent",
+            "create"=>"session",
+            "info"=>Session(),
+            "messages"=>Session()+"/message?limit=50&order=desc"+(Field("cursor")==""?"":"&cursor="+Uri.EscapeDataString(Field("cursor"))),
+            "permissions"=>Session()+"/permission",
+            "permission"=>Session()+"/permission/"+Id("request")+"/reply",
+            "model" or "agent" or "prompt" or "interrupt"=>Session()+"/"+action,
+            _=>throw new ArgumentException("Unsupported OpenCode operation")
+        };
+        var write=action is "create" or "model" or "agent" or "prompt" or "interrupt" or "permission";
+        using var message=new HttpRequestMessage(write?HttpMethod.Post:HttpMethod.Get,path);
+        if(write)message.Content=new StringContent(request.TryGetProperty("body",out var body)?body.GetRawText():"{}",Encoding.UTF8,"application/json");
+        using var response=await http.SendAsync(message,workExit.Token);
+        var json=await response.Content.ReadAsStringAsync(workExit.Token);
+        if(!response.IsSuccessStatusCode){
+            string reason=response.ReasonPhrase??"Request failed";
+            try{using var err=JsonDocument.Parse(json);if(err.RootElement.TryGetProperty("message",out var m))reason=m.GetString()??reason;}catch(JsonException){}
+            throw new IOException($"OpenCode {action} ({(int)response.StatusCode}) {reason}");
+        }
+        if(string.IsNullOrWhiteSpace(json))return null;
+        var result=JsonSerializer.Deserialize<JsonElement>(json);
+        // Provider settings, headers and native request metadata never leave the host.
+        if(action=="models")return result.GetProperty("data").EnumerateArray()
+            .Where(m=>m.GetProperty("enabled").GetBoolean()&&m.GetProperty("type").GetString()=="chat")
+            .Select(m=>new {id=m.GetProperty("id"),providerID=m.GetProperty("providerID"),name=m.GetProperty("name"),variants=m.GetProperty("variants").EnumerateArray().Select(v=>v.GetProperty("id")).ToArray()}).ToArray();
+        if(action=="agents")return result.GetProperty("data").EnumerateArray()
+            .Where(a=>!(a.TryGetProperty("hidden",out var hide)&&hide.ValueKind==JsonValueKind.True)&&a.GetProperty("mode").GetString()!="subagent")
+            .Select(a=>new{id=a.GetProperty("id"),name=a.GetProperty("name")}).ToArray();
+        return result;
+    }
     async Task PositionOpenCode(JsonElement data)
     {
         if(data.ValueKind==JsonValueKind.Null){
@@ -118,10 +172,7 @@ sealed partial class Desktop
         }
         int Px(string k)=>data.GetProperty(k).GetInt32();
         workArea=Rectangle.Intersect(ClientRectangle,new Rectangle(Px("x"),Px("y"),Px("w"),Px("h")));
-        if(workStarting?.IsCompleted==true && workServer is {HasExited:true})CloseWorkServer();
-        var startup=workStarting??=LaunchWorkServer();
-        try{await startup;}
-        catch{if(workStarting==startup)CloseWorkServer();throw;}
+        await EnsureOpenWork();
         if(IsDisposed||workArea.IsEmpty||workBrowser==null)return;
         workBrowser.Bounds=workArea;
         workBrowser.BringToFront();

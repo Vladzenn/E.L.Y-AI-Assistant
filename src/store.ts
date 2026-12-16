@@ -7,9 +7,13 @@ import { publicItem, category, activity, approvalResult, delta, requestText } fr
 import { useSyncExternalStore } from 'react'
 import { initialize, rpc, host, listen, inputs, post, type Row } from './client'
 export const defaults = {
+  ocDir:'',ocSession:'',ocFolders:[] as string[],ocModel:'',ocVariant:'',ocAgent:'',
   openCode:false,
   openCompanion:true,
   codexColor:'',
+  codexCharacter:'',
+  openCodeCharacter:'',
+  matchWorkHud:true,
   openCodeColor:'#bba0ff',
   projects: [] as string[],
   cwd: '',
@@ -192,6 +196,8 @@ if (!localStorage.getItem('ely.navigation.v2')) {
 }
 const rows = () => [] as Row[]
 export const state = {
+  nativeOpen:false,
+  oc:{id:pref.ocSession,dir:pref.ocDir,model:pref.ocModel,agent:pref.ocAgent,variant:pref.ocVariant,opening:!!pref.ocSession,ready:false,busy:false,sending:false,draft:'',pending:'',pendingId:'',error:'',phase:'Idle',cursor:'',files:[] as string[],folders:[] as string[],history:rows(),sessions:rows(),messages:rows(),models:rows(),agents:rows(),permissions:rows()},
   notebook: false,
   mini: false,
   editHud: false,
@@ -250,6 +256,11 @@ export const state = {
   talkStage: '' as '' | 'Starting microphone' | 'Listening' | 'Transcribing' | 'Cancelling',
   current: null as Row | null,
 }
+export function workTint(){
+  if(state.chatMode || state.notebook)return ''
+  return pref.openCode ? pref.openCodeCharacter || pref.openCodeColor : pref.codexCharacter || pref.codexColor
+}
+export const hudTint=()=> (pref.matchWorkHud && workTint()) || pref.hudColor
 let version = 0,
   queued = false
 const subs = new Set<() => void>()

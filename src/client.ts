@@ -73,7 +73,7 @@ function measured(op: string, job: () => Promise<any>) {
 export function host(op: string, data?: any, rank = 1, valid?: () => boolean): Promise<any> {
   const send = () => measured(op, () => call({ op, data }, true))
   if (op === 'dialogueStatus') lastLocal = Date.now()
-  if (!['chatLocal', 'rewrite', 'translateVoice', 'translateEnglish', 'messengerEnglish'].includes(op))
+  if (!['chatLocal', 'rewrite', 'translateVoice', 'translateEnglish'].includes(op))
     return op === 'metrics' ? call({ op, data }, true) : send()
   lastLocal = Date.now()
   return new Promise((resolve, reject) => {

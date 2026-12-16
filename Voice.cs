@@ -88,6 +88,12 @@ static class Voice
     {
         string Get(string k) => options.GetProperty(k).GetString()!;
         var text = Get("text");
+        if(options.TryGetProperty("messenger",out var flag)&&flag.ValueKind==JsonValueKind.True){
+            text=MessengerPronunciation.Read(text);
+            var payload=System.Text.Json.Nodes.JsonNode.Parse(options.GetRawText())!;
+            payload["text"]=text;
+            options=JsonSerializer.SerializeToElement(payload);
+        }
         int rate = options.GetProperty("rate").GetInt32();
         lock (Gate)
         {

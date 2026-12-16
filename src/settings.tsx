@@ -1,3 +1,4 @@
+import {workTint,hudTint} from './store'
 import { timings, inference } from './client'
 import { filters } from './voiceFilters'
 import { cues, chime } from './sounds'
@@ -1097,12 +1098,13 @@ function HudSettings() {
           <h3>Background</h3>
           <div className="controls">
             <Range name="Ring opacity (%)" field="hudOpacity" min={0} max={100} />
+            {workTint()&&<Check name="Match HUD to Work character" value={pref.matchWorkHud} set={matchWorkHud=>save({matchWorkHud})}/>}
             <label>
               HUD color
               <input
                 type="color"
-                value={pref.hudColor}
-                onChange={(e) => save({ hudColor: e.target.value })}
+                value={hudTint()}
+                onChange={(e) => save({ hudColor: e.target.value,...(workTint()?{matchWorkHud:false}:{}) })}
               />
             </label>
           </div>

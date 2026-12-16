@@ -1,3 +1,4 @@
+import {hudTint} from './store'
 import { memo } from 'react'
 import { pref } from './store'
 
@@ -116,7 +117,6 @@ export function Flairs({ phase }: { phase: string }) {
     hudSpacing,
     hudScale,
     hudSpeed,
-    hudColor,
     hudLift,
   } = pref
   if (!hudPanelOpacity || hudPanels === 'None') return null
@@ -133,7 +133,7 @@ export function Flairs({ phase }: { phase: string }) {
           '--lift': hudLift + '%',
           '--sweep':
             ((phase === 'Executing' ? 2 : phase === 'Thinking' ? 4 : 12) * 100) / hudSpeed + 's',
-          color: /approval/i.test(phase) ? '#ffc975' : phase === 'Error' ? '#ff8598' : hudColor,
+          color: /approval/i.test(phase) ? '#ffc975' : phase === 'Error' ? '#ff8598' : hudTint(),
         } as React.CSSProperties
       }
     >

@@ -434,7 +434,7 @@ function Welcome() {
     </div>
   )
 }
-function Picker({
+export function Picker({
   title,
   value,
   options,

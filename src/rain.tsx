@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from 'react'
-import { pref, state } from './store'
+import { pref, state, workTint } from './store'
 import type { Row } from './client'
 
 const samples: Record<string, string[]> = {
@@ -159,16 +159,18 @@ export function CodeRain({ phase }: { phase: string }) {
   )
     return null
 
-  const rows = state.items
-    .slice(-40)
-    .filter((r) => state.turn && r.key?.startsWith(state.turn + ':'))
+  const rows = pref.openCode
+    ? []
+    : state.items.slice(-40).filter((r) => state.turn && r.key?.startsWith(state.turn + ':'))
   const color =
+    workTint() ||
     (
       { Sakura: '#ff99bf', Mint: '#72f2ce', Lilac: '#c5a3ff', Honey: '#ffd580' } as Record<
         string,
         string
       >
-    )[pref.trim] || pref.accent
+    )[pref.trim] ||
+    pref.accent
   const text = executing ? snippet(rows, pref.waterfall === 'Task').join('\n') : ''
   return (
     <div
@@ -177,7 +179,7 @@ export function CodeRain({ phase }: { phase: string }) {
       style={{ color, opacity: Math.min(1, (pref.fallOpacity * pref.vfx) / 6000) }}
     >
       <Waterfall
-        key={pref.waterfall + ':' + state.thread}
+        key={pref.waterfall + ':' + (pref.openCode ? state.oc.id : state.thread)}
         count={Math.min(6, Math.max(1, pref.fallDensity))}
         text={text}
         speed={pref.fallSpeed}

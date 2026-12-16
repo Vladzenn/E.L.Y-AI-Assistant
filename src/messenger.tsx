@@ -1,3 +1,15 @@
+import {
+  History,
+  UserRound,
+  Unlink2,
+  Volume2,
+  Square,
+  ChevronDown,
+  RefreshCw,
+  ArrowLeft,
+  Play,
+} from 'lucide-react'
+import { VoiceToggle } from './voiceToggle'
 import { useState, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { host, type Row } from './client'
 import { Avatar } from './avatar'
@@ -28,9 +40,8 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
   const slot = useRef<HTMLDivElement>(null)
   const [chat, setChat] = useState({ id: '', name: '', kind: '' })
   const [history, showHistory] = useState<SeenRow[] | null>(null)
-  const [asWritten, setAsWritten] = useState(false)
   const [detected, setDetected] = useState(false)
-  const play = useRef<(source: string, original?: boolean) => void>(() => {})
+  const play = useRef<(source: string) => void>(() => {})
   const [pick, setPick] = useState(false)
   const [bindings, setBindings] = useState(() => local(assignments))
   const [caption, setCaption] = useState('')
@@ -106,7 +117,7 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
       previous: string[] = [],
       chain = Promise.resolve()
 
-    const seen=new Set<string>()
+    const seen = new Set<string>()
     const valid = () =>
       !closed &&
       !pref.mute &&
@@ -123,7 +134,7 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
       setPick(false)
       if (s.current?.messenger) stop()
     }
-    play.current = (source, original = false) => {
+    play.current = (source) => {
       if (!card || !direct || !valid()) return
       chain = chain
         .then(async () => {
@@ -138,17 +149,12 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
             )
           }
           if (!(await same())) return
-          warn(original ? 'Preparing voice…' : 'Translating…')
-          const text =
-            original || !/[\p{L}]/u.test(source) ? source : await host('messengerEnglish', source)
-          if (!(await same())) return
-          if (!text?.trim()) throw Error()
-          setCaption(text)
+          setCaption(source)
           warn('')
-          sayMessenger(text, chat.id, card.look)
+          sayMessenger(source, chat.id, card.look)
         })
         .catch(() => {
-          if (valid()) warn('Could not prepare speech. Try Read past messages → As written.')
+          if (valid()) warn('Could not read this message. Try refreshing Messenger.')
         })
     }
     async function poll() {
@@ -169,9 +175,12 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
           return
         }
         const rows: SeenRow[] = r.rows || []
-        const fresh = additions(previous, rows.map(row=>seen.has(row.key)?{...row,text:''}:row))
-        for(const row of rows) seen.add(row.key)
-        while(seen.size>500)seen.delete(seen.values().next().value!)
+        const fresh = additions(
+          previous,
+          rows.map((row) => (seen.has(row.key) ? { ...row, text: '' } : row)),
+        )
+        for (const row of rows) seen.add(row.key)
+        while (seen.size > 500) seen.delete(seen.values().next().value!)
         previous = rows.map((r) => r.key)
         setDetected(rows.length > 0)
         if (fresh.length) play.current(fresh.join('\n'))
@@ -214,18 +223,17 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
           {history && direct && card ? (
             <div className="messengerPicker">
               <div>
-                <button onClick={() => showHistory(null)}>Back</button>
-                <button onClick={past}>Refresh messages</button>
+                <button onClick={() => showHistory(null)}>
+                  <ArrowLeft />
+                  Back
+                </button>
+                <button onClick={past}>
+                  <RefreshCw />
+                  Refresh messages
+                </button>
               </div>
               <h3>Read past messages</h3>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={asWritten}
-                  onChange={(e) => setAsWritten(e.target.checked)}
-                />
-                As written · skip translation
-              </label>
+
               <small>
                 Scroll Messenger to an older message and refresh. Only incoming messages in view
                 appear here.
@@ -238,10 +246,10 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
                   onClick={() => {
                     stop()
                     showHistory(null)
-                    play.current(row.text, asWritten)
+                    play.current(row.text)
                   }}
                 >
-                  ▶ {row.text}
+                  <Play /> {row.text}
                 </button>
               ))}
             </div>
@@ -282,29 +290,53 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
                   </p>
                 )}
               </div>
-              <section className="story">
-                <b>{chat.name || 'Messenger'}</b>
-                {card && <span>{card.name} &middot; English</span>}
-                <button disabled={!direct} onClick={() => setPick(true)}>
-                  Assign character
-                </button>
-                {card && (
-                  <button disabled={pref.mute} onClick={past}>
-                    Read past messages
+              <section className="story messengerCard">
+                <header>
+                  <div>
+                    <small>MESSENGER</small>
+                    <b>{chat.name || 'Messenger'}</b>
+                  </div>
+                  <VoiceToggle />
+                </header>
+                <div className="mActions">
+                  <button
+                    disabled={!direct}
+                    aria-label={card ? 'Change character' : 'Assign character'}
+                    onClick={() => setPick(true)}
+                  >
+                    <UserRound />
+                    <span>{card?.name || 'Assign character'}</span>
+                    <ChevronDown />
                   </button>
-                )}
-                {bound && <button onClick={() => assign()}>Remove assignment</button>}
+                  {card && (
+                    <button disabled={pref.mute} onClick={past}>
+                      <History />
+                      Read past messages
+                    </button>
+                  )}
+                  {bound && (
+                    <button title="Remove assignment" onClick={() => assign()}>
+                      <Unlink2 />
+                    </button>
+                  )}
+                </div>
                 {card && (
-                  <label>
+                  <label className="mRead">
+                    <Volume2 />
+                    Read new messages
                     <input
                       type="checkbox"
                       checked={!!bound?.read}
                       onChange={(e) => assign(card.key, e.target.checked)}
                     />
-                    Read new messages in English
                   </label>
                 )}
-                {speaking && <button onClick={stop}>Stop voice</button>}
+                {speaking && (
+                  <button onClick={stop}>
+                    <Square />
+                    Stop voice
+                  </button>
+                )}
                 <small role="status">
                   {notice ||
                     (card && s.voiceNotice) ||
@@ -316,8 +348,8 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
                     (read && !detected
                       ? 'No message rows detected. Scroll to the latest messages.'
                       : read
-                        ? 'Listening for new incoming messages in this chat.'
-                        : 'Speech off')}
+                        ? 'Listening for new messages'
+                        : 'Auto-read off')}
                 </small>
               </section>
             </>

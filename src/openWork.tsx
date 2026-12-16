@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { PanelLeft, RefreshCw, RotateCcw } from 'lucide-react'
+import { PanelLeft, RefreshCw, RotateCcw, Link2, Unlink2, UserRound } from 'lucide-react'
 import { host } from './client'
 import { pref, state as s, save, refresh } from './store'
 import { Avatar } from './avatar'
@@ -9,6 +9,9 @@ import { cancelVoice } from './dictation'
 export function WorkModes() {
   const oc = pref.openCode
   const color = oc ? pref.openCodeColor : pref.codexColor || pref.accent
+  const custom = oc ? pref.openCodeCharacter : pref.codexCharacter
+  const character = (value: string) =>
+    save(oc ? { openCodeCharacter: value } : { codexCharacter: value })
   const set = (value: string) => save(oc ? { openCodeColor: value } : { codexColor: value })
   return (
     <div className="workModes">
@@ -23,6 +26,7 @@ export function WorkModes() {
               if (oc === !!i) return
               cancelVoice()
               stop()
+              s.nativeOpen = false
               save({ openCode: !!i })
             }}
           >
@@ -42,14 +46,34 @@ export function WorkModes() {
       <button title="Reset mode color" onClick={() => set(oc ? '#bba0ff' : '')}>
         <RotateCcw />
       </button>
+      <label className="workColor characterColor" title="Character and matching HUD color">
+        <UserRound />
+        <input
+          type="color"
+          aria-label={(oc ? 'OpenCode' : 'Codex') + ' character color'}
+          value={custom || color}
+          onChange={(e) => character(e.target.value)}
+        />
+      </label>
+      <button
+        aria-pressed={!custom}
+        title={custom ? 'Match character to mode color' : 'Unlink character color'}
+        onClick={() => character(custom ? '' : color)}
+      >
+        {custom ? <Unlink2 /> : <Link2 />}
+      </button>
       <div className="spacer" />
       {oc && (
         <button
-          aria-pressed={pref.openCompanion}
-          title="Toggle OpenCode companion"
-          onClick={() => save({ openCompanion: !pref.openCompanion })}
+          aria-pressed={s.nativeOpen}
+          title="Switch OpenCode interface"
+          onClick={() => {
+            stop()
+            s.nativeOpen = !s.nativeOpen
+            refresh()
+          }}
         >
-          <PanelLeft />
+          {s.nativeOpen ? 'E.L.Y' : 'Native'}
         </button>
       )}
     </div>

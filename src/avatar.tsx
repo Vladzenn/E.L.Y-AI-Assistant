@@ -5,7 +5,7 @@ import { stylePalette, texture } from './renderStyles'
 import { useEffect, useRef } from 'react'
 import { sketch } from './portrait'
 import { amplitude } from './speech'
-import { pref, state } from './store'
+import { pref, state, workTint,hudTint } from './store'
 const noise = (x: number, y: number) => ((((x * 73856093) ^ (y * 19349663)) >>> 0) % 100) / 100
 export function emotion(text: string) {
   if (/\b(thank|blush|flustered|embarrassed)\w*/i.test(text)) return 'Blush'
@@ -30,13 +30,13 @@ export function Avatar({
   const ref = useRef<HTMLCanvasElement>(null)
   const pointer = useRef<{ x: number; y: number } | null>(null)
   const tilt = useRef(0)
-  const workPhase = live && state.busy && !state.requests.length ? state.phase : phase
+  const workPhase = live && pref.openCode ? state.oc.phase : live && state.busy && !state.requests.length ? state.phase : phase
   const showHud =
     live && state.editHud ? true : state.mini ? pref.miniHud : !pref.hudHidden && pref.hud !== 'Off'
   const tracking =
     (phase === 'Executing' ||
       phase === 'Editing' ||
-      (state.busy && ['Executing', 'Editing'].includes(state.phase))) &&
+      (live && ['Executing', 'Editing'].includes(workPhase))) &&
     !pref.hudHidden &&
     pref.hud !== 'Off' &&
     (pref.resources || pref.hudPanels !== 'None') &&
@@ -69,6 +69,7 @@ export function Avatar({
     trim,
     earrings,
   } = appearance ? {...pref,...appearance,avatar:true} : pref
+  const tint=appearance?'':workTint()
   const fps = Math.min(
     targetFps,
     pref.performanceMode === 'Gaming' ? 8 : pref.performanceMode === 'Eco' ? 15 : 60,
@@ -96,7 +97,7 @@ export function Avatar({
           ? '#ffcc88'
           : phase === 'Disconnected'
             ? '#91a3b5'
-            : accent
+            : tint||accent
     const palette = [
       '',
       ...Array.from({ length: 15 }, (_, i) => {
@@ -143,8 +144,8 @@ export function Avatar({
       Lilac: ['#c5a3ff', '#663e98'],
       Honey: ['#ffd580', '#ad5923'],
     }
-    colors.push(...(trims[trim] ?? [colors[223], colors[110]]))
-    const inks = stylePalette(renderer, colors)
+    colors.push(...((tint?undefined:trims[trim]) ?? [colors[223], colors[110]]))
+    const inks = stylePalette(renderer, colors,!!tint)
     inks.push('#efab9a', '#ffe3ce', '#f87584')
     const started = performance.now()
     const root = canvas.parentElement!
@@ -331,6 +332,7 @@ export function Avatar({
     }
   }, [
     phase,
+    tint,
     tracking,
     renderer,
     bodyType,
@@ -386,7 +388,7 @@ export function Avatar({
               ? '#ffc975'
               : /error/i.test(workPhase)
                 ? '#ff8598'
-                : pref.hudColor,
+                : hudTint(),
             opacity: pref.hudOpacity / 100,
             animationDuration:
               ((/execut|edit/i.test(workPhase)

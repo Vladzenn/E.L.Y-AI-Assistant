@@ -100,7 +100,7 @@ export function paintNose(
 }
 
 // Remap the existing tone ramp once per appearance, keeping the animated geometry shared.
-export function stylePalette(style: string, base: string[]) {
+export function stylePalette(style: string, base: string[], tinted=false) {
   const stops: Record<string, string[]> = {
     'Full Color': [
       '#151326',
@@ -169,7 +169,8 @@ export function stylePalette(style: string, base: string[]) {
       '#e7fff0',
     ],
   }
-  const range = stops[style]
+  // Keep cel shading and texture while using the selected Work hue.
+  const range = tinted && stops[style] ? stops['Monochrome Anime'] : stops[style]
   if (!range) return base
   return base.map((color, i) =>
     i < 256

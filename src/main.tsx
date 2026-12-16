@@ -1,3 +1,4 @@
+import {useOpenSessions,OpenSidebar,OpenDock,OpenTranscript,ocFolder,ocNew} from './openSessions'
 import {OpenWork,WorkModes} from './openWork'
 import { Conversation, LibraryFilter } from './conversations'
 import { useDialoguePage } from './language'
@@ -490,6 +491,7 @@ function LogLine({ entry, n }: { entry: Row; n: number }) {
   )
 }
 function DialogueLog({ close }: { close: () => void }) {
+ const history=pref.openCode?s.oc.history:s.history
   const [search, setSearch] = useState('')
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
@@ -522,8 +524,8 @@ function DialogueLog({ close }: { close: () => void }) {
           onChange={(e) => setSearch(e.target.value)}
         />
         <div className="logLines">
-          {!s.history.length && <p>New lines will appear here.</p>}
-          {s.history
+          {!history.length && <p>New lines will appear here.</p>}
+          {history
             .slice()
             .reverse()
             .map(
@@ -531,7 +533,7 @@ function DialogueLog({ close }: { close: () => void }) {
                 (entry.text + ' ' + (entry.spoken || ''))
                   .toLowerCase()
                   .includes(search.toLowerCase()) && (
-                  <LogLine key={entry.key} entry={entry} n={s.history.length - i} />
+                  <LogLine key={entry.key} entry={entry} n={history.length - i} />
                 ),
             )}
         </div>
@@ -551,7 +553,7 @@ function Companion() {
     window.addEventListener('steered', follow)
     return () => window.removeEventListener('steered', follow)
   }, [])
-  const all = s.history
+  const all = pref.openCode?s.oc.history:s.history
   const entry = all[index] || (s.current?.kind !== 'Chat' && s.current?.source) || all.at(-1)
   const raw = !!entry && (original === entry.key || !pref.translateDialogue)
   useEffect(() => {
@@ -607,10 +609,10 @@ function Companion() {
     if (subtitle && s.current?.lastCue) flip(pages.length - 1)
   }, [subtitle, s.current?.lastCue, pages.length])
   const pos = all.findIndex((x) => x.key === entry?.key)
-  const phase = status()
+  const phase = pref.openCode?(s.speaking&&!s.paused?'Speaking':s.oc.phase):status()
   useEffect(() => {
     set(-1)
-  }, [all.length, s.thread])
+  }, [all.length, pref.openCode?s.oc.id:s.thread])
   return (
     <section className={s.editHud ? 'companion editingHud' : 'companion'}>
       <button
@@ -729,7 +731,7 @@ function Companion() {
           </button>
         </div>
         <div key={entry?.key} className={'quote ' + (!entry ? 'muted' : '')}>
-          {s.opening
+          {!pref.openCode&&s.opening
             ? 'Opening ' + s.opening.title + '…'
             : subtitle || (shown ? <Rich text={pageText} /> : 'Spoken updates will appear here.')}
         </div>
@@ -796,14 +798,15 @@ function Companion() {
         </footer>
       </div>
       {s.voiceNotice && <small role="status">{s.voiceNotice}</small>}
-      <Dock />
-      <Usage />
+      {pref.openCode?<OpenDock/>:<><Dock/><Usage/></>}
     </section>
   )
 }
 function App() {
   useStore()
   const oc=pref.openCode&&!s.chatMode&&!s.notebook
+  const native=oc&&s.nativeOpen
+  useOpenSessions(oc&&!native)
   useEffect(() => {
     document.title =
       'E.L.Y · ' + (oc?'OpenCode':s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Disconnected')
@@ -850,7 +853,7 @@ function App() {
       setDrawer((v) => !v)
       return
     }
-    if (!pref.side) sync()
+    if (!pref.side&&!oc) sync()
     save({ side: !pref.side })
   }
   useEffect(() => {
@@ -861,7 +864,7 @@ function App() {
         if (!e.repeat) toggle()
         return
       }
-      if ((book||oc) && !['Escape', 'F11', ','].includes(e.key)) return
+      if ((book||native) && !['Escape', 'F11', ','].includes(e.key)) return
       if (e.key === 'F11') {
         e.preventDefault()
         run(host('fullscreen'))
@@ -884,10 +887,10 @@ function App() {
           toggle()
           break
         case 'o':
-          if (!locked()) run(folder())
+          if(oc)void ocFolder();else if (!locked()) run(folder())
           break
         case 'n':
-          fresh()
+          if(oc)ocNew();else fresh()
           break
         case ',':
           s.settingsTab = 'Voice'
@@ -908,7 +911,7 @@ function App() {
       window.removeEventListener('resize', size)
       window.removeEventListener('keydown', key)
     }
-  }, [overlay, book,oc])
+  }, [overlay, book,oc,native])
   return (
     <div
       className={
@@ -928,7 +931,7 @@ function App() {
     >
       <header className="top">
         <button
-          hidden={oc||(!book && s.chatMode && pref.webChat)}
+          hidden={native||(!book && s.chatMode && pref.webChat)}
           title={book ? 'Notebook sidebar · Ctrl B' : 'Projects and conversations · Ctrl B'}
           aria-expanded={book ? pref.notebookSide : undefined}
           onClick={toggle}
@@ -1036,7 +1039,7 @@ function App() {
         </div>
         <Reminders />
         <div className="spacer" />
-        {!oc && !book && !s.chatMode && (
+        {!native && !book && !s.chatMode && (
           <button
             title={pref.transcript ? 'Hide transcript' : 'Show transcript'}
             aria-pressed={pref.transcript}
@@ -1097,27 +1100,27 @@ function App() {
         <Chat />
       </div>
       {!book&&!s.chatMode&&!s.mini&&<WorkModes/>}
-      {oc&&<OpenWork/>}
-      <div className="body" style={oc||s.chatMode || book ? { display: 'none' } : undefined}>
-        {!oc && (overlay ? drawer : pref.side) && (
+      {native&&<OpenWork/>}
+      <div className="body" style={native||s.chatMode || book ? { display: 'none' } : undefined}>
+        {!native && (overlay ? drawer : pref.side) && (
           <>
             {overlay && <div className="shade" onClick={toggle} />}
-            <Sidebar
+            {oc?<OpenSidebar hide={toggle} close={()=>{if(overlay)setDrawer(false)}}/>:<Sidebar
               close={() => {
                 if (overlay) setDrawer(false)
               }}
-            />
+            />}
           </>
         )}
         <div
           className={
             'panels' +
             (pref.transcript && !s.mini ? '' : ' solo') +
-            (s.requests.length ? ' requesting' : '')
+            ((oc?s.oc.permissions.length:s.requests.length) ? ' requesting' : '')
           }
         >
-          {!oc&&<Companion />}
-          {!oc&&pref.transcript && !s.mini && (
+          {!native&&<Companion key={oc?"open":"codex"}/>}
+          {!native&&pref.transcript && !s.mini && (
             <>
               <div className="grip" onPointerDown={(e) => split(e)}
                 role="separator" tabIndex={0} aria-label="Resize panels"
@@ -1131,7 +1134,7 @@ function App() {
                     save({split:delta?Math.min(95,Math.max(5,pref.split+delta)):50})
                   }
                 }} />
-              <section className="work">
+              {oc?<OpenTranscript/>:<section className="work">
                 <header className="bar">
                   <button
                     title={pref.cwd || 'Open a project'}
@@ -1153,7 +1156,7 @@ function App() {
                   </button>
                 </header>
                 <Workspace />
-              </section>
+              </section>}
             </>
           )}
         </div>

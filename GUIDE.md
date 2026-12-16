@@ -2,6 +2,14 @@
 
 A Windows x64 companion for Codex. The portable executable embeds React and TypeScript in a .NET 10 WinForms host using Microsoft Edge WebView2. The desktop host launches the official Codex app-server over private standard input and output. No separate API key, web server, or changes to the installed Codex application are required.
 
+## 2.4.1
+
+OpenCode now opens in the Work layout with project folders, recent sessions, a composer and spoken dialogue. Native opens the embedded OpenCode interface for additional tools. Automatic speech only reads new assistant replies in the Work layout.
+
+Messenger reads incoming text as written. Assign a saved character and use Read past messages for visible messages or enable Read new messages. With the local Misaki dictionaries installed, speech attempts syllable breaks for unfamiliar Latin words.
+
+In Work, the swatch beside the person icon changes character color independently for Codex and OpenCode. The chain button links it back to the mode accent. Character Studio → HUD lets you turn off matching for the HUD. Saved Chat looks stay unchanged.
+
 ## 2.4.0
 
 Work has Codex and OpenCode tabs. Each keeps its own accent. Use the swatch by the tabs to change it or the reset button to return to the default. The companion toggle gives OpenCode the full panel.

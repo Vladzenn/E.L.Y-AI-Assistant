@@ -103,7 +103,8 @@ export function prepare(entry: Row): Promise<string> {
   )
     return entry.job
   const style = key === 'Custom' ? pref.customStyle : persona(key).style
-  const cache = 'ely.line.' + JSON.stringify([s.thread, entry.key])
+  const history=entry.oc?s.oc.history:s.history
+  const cache = 'ely.line.' + JSON.stringify([entry.oc?entry.session:s.thread, entry.key])
   const saved = JSON.parse(localStorage.getItem(cache) || 'null')
   if (!entry.retry && saved?.text === entry.text && saved.signature === signature) {
     Object.assign(entry, {
@@ -116,7 +117,7 @@ export function prepare(entry: Row): Promise<string> {
     })
     return entry.job
   }
-  entry.variation = (entry.variation ?? s.history.indexOf(entry)) + (entry.retry ? 1 : 0)
+  entry.variation = (entry.variation ?? history.indexOf(entry)) + (entry.retry ? 1 : 0)
   entry.retry = false
   const context = workDirection(
     key,
@@ -132,7 +133,7 @@ export function prepare(entry: Row): Promise<string> {
     ticket === generation &&
     key === pref.personality &&
     entry.voiceKey === key &&
-    s.history.includes(entry)
+    (entry.oc?s.oc.history:s.history).includes(entry)
   let section = 0
   const job = renderDialogue(
     entry.text,
@@ -143,8 +144,8 @@ export function prepare(entry: Row): Promise<string> {
         'Change the sentence rhythm and make the speaker’s attitude audible.',
         'Lead with the key detail and turn formal phrasing into a spoken conversation.',
       ][Math.abs(entry.variation + section) % 3]
-      const openings = s.history
-        .slice(Math.max(0, s.history.indexOf(entry) - 4), s.history.indexOf(entry))
+      const openings = history
+        .slice(Math.max(0, history.indexOf(entry) - 4), history.indexOf(entry))
         .map((e) => e.spoken?.match(/^[\p{L}’']{1,16}(?=[,…!])/u)?.[0]?.toLowerCase())
         .filter(Boolean)
       const result = await host(
@@ -163,7 +164,7 @@ export function prepare(entry: Row): Promise<string> {
             ' ' +
             (correction || ''),
         },
-        entry === s.history.at(-1) ? 1 : 2,
+        entry === history.at(-1) ? 1 : 2,
         valid,
       )
       if (!result) return null
@@ -293,10 +294,11 @@ export function speechStart() {
   })
   window.addEventListener('dialogue', (e) => {
     const entry = (e as CustomEvent).detail
+    if(pref.openCode !== !!entry.oc)return
     const text = normalize(entry.text)
     const translated = prepare(entry)
     if (
-      s.chatMode || pref.openCode ||
+      s.chatMode ||
       s.notebook ||
       s.talkStage ||
       !pref.auto ||
@@ -314,7 +316,7 @@ export function speechStart() {
   })
 }
 export function sayMessenger(text:string, id:string, appearance:Row) {
-  const clean = normalize(text)
+  const clean = text.trim()
   if (!clean || pref.mute) return
   if (s.current && s.current.messenger !== id) stop()
   queue.push({kind:'Chat',messenger:id,appearance,text,clean,exact:true,source:{text}})
@@ -463,6 +465,7 @@ async function next() {
           refresh()
         }
         const options = {
+          messenger: !!current.messenger,
           voicevox: pref.voicevox,
           voice,
           engine,

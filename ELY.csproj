@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>E.L.Y</AssemblyName>
     <Product>E.L.Y</Product>
-    <Version>2.4.0</Version>
+    <Version>2.4.1</Version>
     <ApplicationIcon>ELY.ico</ApplicationIcon>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

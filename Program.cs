@@ -319,16 +319,13 @@ sealed partial class Desktop : Form
             object? value = null;
             switch (msg.GetProperty("op").GetString())
             {
+                case "openCodeApi": value=await OpenRequest(msg.GetProperty("data")); break;
                 case "openCodeBounds": await PositionOpenCode(msg.GetProperty("data")); break;
                 case "openCodeActivity": value=await OpenCodeActivity(); break;
                 case "openCodeAccent": await WorkAccent(msg.GetProperty("data").GetString()??""); break;
                 case "messengerBounds": await PositionMessenger(msg.GetProperty("data")); break;
                 case "messengerSnapshot": value=await MessengerSnapshot(msg.GetProperty("data")); break;
                 case "messengerHome": messenger?.CoreWebView2?.Navigate("https://www.facebook.com/messages/"); break;
-                case "messengerEnglish":
-                    if(testInstance) throw new InvalidOperationException("Local translation unavailable");
-                    value=await (await ForRole("Translation")).Translate(msg.GetProperty("data").GetString()??"",false,true);
-                    break;
                 case "webChatBounds": await PositionChat(msg.GetProperty("data")); break;
                 case "webChatReply": value = await ReadChatReply(msg.GetProperty("data").GetBoolean()); break;
                 case "webChatReload": chatView?.CoreWebView2?.Navigate(ChatHome); break;
