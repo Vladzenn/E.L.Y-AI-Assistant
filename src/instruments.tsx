@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { Check, RotateCcw, Trash2, Plus, MoveDiagonal2, RotateCw } from 'lucide-react'
-import { pref, state as s, save, refresh,hudTint } from './store'
+import { pref, state as s, save, refresh, hudTint } from './store'
 import { host, type Row } from './client'
 import { readArtwork } from './artwork'
 import { amplitude } from './speech'
@@ -136,7 +136,9 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
     : dim[1] > dim[0]
   const slot: Layout = tall ? 'hudTall' : 'hudWide'
   const items = draft ?? pref[slot] ?? defaults(tall)
-  const image = useArtwork(live && !pref.openCode && pref.imageHud && items.some((w) => w.kind === 'Image'))
+  const image = useArtwork(
+    live && !pref.workplace && pref.imageHud && items.some((w) => w.kind === 'Image'),
+  )
   const selected = items.find((w) => w.id === picked) ?? items[0]
   const active =
     s.visible &&
@@ -180,6 +182,7 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
     }
   }, [active])
   const [W, H] = dim
+  const portraitSpan = Math.min(W, Math.max(315, H * 1.65))
   const drag = useRef<{ widget: Widget; mode: string; x: number; y: number } | null>(null)
   function update(value: Widget) {
     change(items.map((w) => (w.id === value.id ? value : w)))
@@ -197,17 +200,20 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
     }
     e.currentTarget.setPointerCapture(e.pointerId)
   }
-  function move(e: PointerEvent) {
+  function move(e: PointerEvent<HTMLDivElement>) {
     if (!drag.current || !edit) return
     const { widget: w, x, y, mode } = drag.current,
       dx = e.clientX - x,
       dy = e.clientY - y
+    const panel = w.kind === 'System' || w.kind === 'Storage'
+    const span = panel ? portraitSpan : W
+    const depth = panel ? Math.max(1, (e.currentTarget.offsetHeight * 100) / w.h) : H
     const snap = (v: number) => (grid && !e.altKey ? Math.round(v / grid) * grid : v)
     if (mode === 'resize')
       update({
         ...w,
-        w: clamp(snap(w.w + (200 * dx) / W), 10, 88),
-        h: clamp(snap(w.h + (200 * dy) / H), 7, 92),
+        w: clamp(snap(w.w + (200 * dx) / span), 10, 88),
+        h: clamp(snap(w.h + (200 * dy) / depth), 7, 92),
       })
     else if (mode === 'angle')
       update({
@@ -218,7 +224,7 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
     else
       update({
         ...w,
-        x: clamp(snap(w.x + (dx * 100) / W), 0, 100),
+        x: clamp(snap(w.x + (dx * 100) / span), 0, 100),
         y: clamp(snap(w.y + (dy * 100) / H), 0, 100),
       })
   }
@@ -309,17 +315,19 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
                   : !pref.flareHud)
         )
           return null
+        // Bind both axes to the portrait instead of stretching across a wide stage.
+        const frame = panel ? portraitSpan : W
         const width = clamp(
-          (W * w.w) / 100,
+          (frame * w.w) / 100,
           Math.min(W * 0.4, clock ? 125 : panel ? 102 : 48),
           panel && w.w === defaults(tall)[0].w ? Math.min(375, W * 0.43) : W * 0.92,
         )
         const height = clamp(
-          (H * w.h) / 100,
-          Math.min(H * 0.38, clock ? 55 : panel ? 94 : 34),
-          panel && w.h === defaults(tall)[0].h ? 240 : H * 0.94,
+          panel ? (width * 0.69 * w.h) / defaults(tall)[0].h : (H * w.h) / 100,
+          Math.min(H * 0.38, clock ? 55 : panel ? 69 : 34),
+          panel && w.h === defaults(tall)[0].h ? Math.min(260, H * 0.94) : H * 0.94,
         )
-        const x = clamp((w.x * W) / 100, width / 2 + 4, W - width / 2 - 4),
+        const x = clamp(W / 2 + ((w.x - 50) * frame) / 100, width / 2 + 4, W - width / 2 - 4),
           y = clamp((w.y * H) / 100, height / 2 + 3, H - height / 2 - 4)
         const style = {
           width,
@@ -330,7 +338,7 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
           zIndex: (w.behind ? 0 : 3) + (edit && w.id === selected?.id ? 1 : 0),
           transform:
             'translate(-50%,-50%) perspective(' +
-            Math.max(420, W * 0.96) +
+            Math.max(420, frame * 0.96) +
             'px) rotateY(' +
             w.angle +
             'deg) rotateZ(' +
@@ -341,9 +349,12 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
             : clamp(
                 Math.min(
                   width / 11,
-                  height / (w.kind === 'Storage' && info.drives?.length > 3 ? 12 : 9),
+                  height /
+                    (w.kind === 'Storage'
+                      ? Math.max(10, 4 + 2.05 * (info.drives?.length ?? 0))
+                      : 10),
                 ),
-                9,
+                6,
                 18,
               ),
         } as CSSProperties
@@ -613,7 +624,7 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
 }
 
 function Waveform() {
-  const ink=hudTint()
+  const ink = hudTint()
   const ref = useRef<HTMLCanvasElement>(null)
   const playing = s.speaking && !s.paused && s.visible && !s.notebook
   useEffect(() => {

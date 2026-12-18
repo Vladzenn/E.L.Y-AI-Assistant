@@ -2,19 +2,20 @@
 
 A Windows x64 companion for Codex. The portable executable embeds React and TypeScript in a .NET 10 WinForms host using Microsoft Edge WebView2. The desktop host launches the official Codex app-server over private standard input and output. No separate API key, web server, or changes to the installed Codex application are required.
 
-## 2.4.1
+## Workplace 3.0
 
-OpenCode now opens in the Work layout with project folders, recent sessions, a composer and spoken dialogue. Native opens the embedded OpenCode interface for additional tools. Automatic speech only reads new assistant replies in the Work layout.
+Use the four tabs at the top. Connection status refers to the Codex app-server. Workplace providers have their own state. The panel icons beside New chat and the conversation title toggle the sidebar and transcript. Use the transcript header to preview CSV or ZIP files or fork a chat. The sidebar includes Plugins, Skills, Code Review and Space. Click local image links or direct HTTPS image links to open the viewer. Ctrl+Shift+B toggles both Codex panels. A worktree starts at HEAD on a new branch. Local uncommitted edits remain in the original folder. An interrupted thread can reopen on the same account within 24 hours. Recovery does not resend prompts.
 
-Messenger reads incoming text as written. Assign a saved character and use Read past messages for visible messages or enable Read new messages. With the local Misaki dictionaries installed, speech attempts syllable breaks for unfamiliar Latin words.
+Open Notebook and choose Dayline. Desktop data stays in the local WebView profile. Use Export backup and Import .dayline to exchange unencrypted planner snapshots with Android. Import replaces the desktop planner after confirmation. Choose Set alarm for a specific occurrence and manage alerts in Notebook under Alarms. Desktop alarms are independent copies. Keep the app in the tray for alerts.
 
-In Work, the swatch beside the person icon changes character color independently for Codex and OpenCode. The chain button links it back to the mode accent. Character Studio → HUD lets you turn off matching for the HUD. Saved Chat looks stay unchanged.
+Select Workplace and choose a project. Providers lists models from your local OpenCode setup. Free only requires an explicit free model ID and reported zero rates. Provider quotas still apply.
 
-## 2.4.0
+- Click a resident to talk. Right-click to leave. Personal conversations are local per resident and project. Assign moves the draft to the work composer.
+- Bottom portraits open activity. Check Tasks for assignments and permissions. Household movement and ambient dialogue use no model calls.
+- Drag to orbit, pan with WASD and scroll to zoom. Click the house canvas and press T for overhead or Home to reset. Cycle the wall control from Auto to Full for the enclosed house, then Off and Low for the previous floor. Cascade House has a ground-floor office, living and pool level, four suites and a rooftop terrace. Open Estate settings and select Floor plan to see the drawings. Camera position and floor settings are saved locally. Click the clock to cycle between local time, day, dusk and night. The choice is saved locally.
+- Adjust the avatar in Character Studio with the six face controls. The studio offers six clothing choices. All house residents wear their original outfits.
 
-Work has Codex and OpenCode tabs. Each keeps its own accent. Use the swatch by the tabs to change it or the reset button to return to the default. The companion toggle gives OpenCode the full panel.
-
-OpenCode uses the local OpenCode Desktop v2 CLI, its web interface and its provider settings. Choose Add project to open a folder and New session to start a conversation. Available models, reasoning options and charges depend on the provider selected in OpenCode. A provider linked to the same account can share its limits. No conversation or code is transferred between the two modes. Switching modes keeps the local OpenCode process running until E.L.Y quits. Finish active work before quitting.
+The Blender source is design/Cascade.blend. Use design/cascade.json as the plan and run node design/plan.mjs to render the diagrams. Run blender -b --factory-startup -P design/cascade.py from the project directory to regenerate the model and its indexed web mesh. Build with npm.cmd run build and run npm.cmd test, node tests/estate-layout.mjs and node tests/layout.mjs. Run node design/compile-residents.mjs to pack the painted sheets into eight columns and fourteen rows of 256 px cells. The shared rig bakes eight walk frames in each of six directions and a separate overhead cycle. Run node design/nano.mjs to pack the illustrated pet sheet. Open design/walk-preview.html locally to compare the results.
 
 ## 2.2.4
 
@@ -129,7 +130,7 @@ While a task runs, send a follow-up to steer it. Auto-allow routes upcoming step
 
 ## Face and voice options
 
-Choose Face shape in Appearance. Classic is the default for older cards. All outfits use the same portrait framing. Under Voice → Kokoro the first six voices are anime-inspired blends of English and Japanese speaker styles with English pronunciation. Your previous voice remains selected. Long silences in Kokoro are shortened and the next chunk is prepared during playback.
+Under Appearance, use Face shape to adjust cheek width and height, jaw width and angle, and chin width and length. Each control accepts 0 through 100. Older cards start at 50 for all six values. All outfits use the same portrait framing. Under Voice → Kokoro the first six voices are anime-inspired blends of English and Japanese speaker styles with English pronunciation. Your previous voice remains selected. Long silences in Kokoro are shortened and the next chunk is prepared during playback.
 
 ## Local voice
 

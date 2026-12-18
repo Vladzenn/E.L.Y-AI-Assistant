@@ -48,6 +48,7 @@ sealed partial class Desktop : Form
     readonly Dictation dictation;
     PushToTalk? capture;
     readonly bool testInstance;
+    Uri? previewUrl;
     DialogueModel? dialogue;
     string inferenceProfile = "Balanced";
     string? localModelPath;
@@ -216,9 +217,14 @@ sealed partial class Desktop : Form
             core.WebResourceRequested += (_, args) =>
             {
                 var uri = new Uri(args.Request.Uri);
+                if (args.ResourceContext == CoreWebView2WebResourceContext.Image && previewUrl == uri && uri.Host != "ely.local")
+                {
+                    previewUrl = null;
+                    return;
+                }
                 var name = uri.AbsolutePath.TrimStart('/');
                 var stream = uri.Host == "ely.local" ? Assembly.GetExecutingAssembly().GetManifestResourceStream(name) : null;
-                var mime = name.EndsWith(".js") ? "text/javascript" : name.EndsWith(".css") ? "text/css" : "text/html";
+                var mime = name.EndsWith(".png") ? "image/png" : name.EndsWith(".js") ? "text/javascript" : name.EndsWith(".css") ? "text/css" : "text/html";
                 args.Response = environment.CreateWebResourceResponse(stream, stream == null ? 404 : 200, stream == null ? "Missing" : "OK", "Content-Type: " + mime + "; charset=utf-8\r\nCache-Control: no-store");
             };
             core.NavigationStarting += (_, a) => a.Cancel = a.Uri != "https://ely.local/index.html";
@@ -319,10 +325,6 @@ sealed partial class Desktop : Form
             object? value = null;
             switch (msg.GetProperty("op").GetString())
             {
-                case "openCodeApi": value=await OpenRequest(msg.GetProperty("data")); break;
-                case "openCodeBounds": await PositionOpenCode(msg.GetProperty("data")); break;
-                case "openCodeActivity": value=await OpenCodeActivity(); break;
-                case "openCodeAccent": await WorkAccent(msg.GetProperty("data").GetString()??""); break;
                 case "messengerBounds": await PositionMessenger(msg.GetProperty("data")); break;
                 case "messengerSnapshot": value=await MessengerSnapshot(msg.GetProperty("data")); break;
                 case "messengerHome": messenger?.CoreWebView2?.Navigate("https://www.facebook.com/messages/"); break;
@@ -355,6 +357,41 @@ sealed partial class Desktop : Form
                             value=true;
                         }
                     }
+                    break;
+                case "newWorktree":
+                    var workingDir = msg.GetProperty("data").GetString() ?? "";
+                    if (MessageBox.Show(this,"Create a new branch and sibling worktree from HEAD for "+workingDir+"?", "Fork conversation", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                        value = await NewWorktree(workingDir);
+                    break;
+                case "allowPicture":
+                    if (!Uri.TryCreate(msg.GetProperty("data").GetString(), UriKind.Absolute, out var allowedPicture) ||
+                        allowedPicture.Scheme != "https" || allowedPicture.UserInfo.Length != 0 ||
+                        !System.Text.RegularExpressions.Regex.IsMatch(allowedPicture.AbsolutePath, @"(?i)\.(gif|png|jpe?g|bmp|webp|avif)$"))
+                        throw new ArgumentException("Invalid picture link.");
+                    previewUrl = allowedPicture;
+                    break;
+                case "previewPicture":
+                    var picturePath = Uri.UnescapeDataString((msg.GetProperty("data").GetString() ?? "").TrimStart('/'));
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(picturePath, @"^[a-zA-Z]:[\\/]") ||
+                        picturePath.Any(char.IsControl) || picturePath.IndexOf(':',2)>=0)
+                        throw new ArgumentException("Choose an image on a local drive.");
+                    picturePath = Path.GetFullPath(picturePath);
+                    var pictureType = Path.GetExtension(picturePath).ToLowerInvariant() switch {
+                        ".jpg" or ".jpeg" => "jpeg", ".png"=>"png", ".gif"=>"gif",
+                        ".webp"=>"webp", ".bmp"=>"bmp", ".avif"=>"avif",
+                        _=>throw new ArgumentException("Unsupported picture type.")
+                    };
+                    value = await Task.Run(() => {
+                        using var stream = File.OpenRead(picturePath);
+                        if(stream.Length>32*1024*1024) throw new IOException("Image exceeds the 32 MB preview limit.");
+                        var buffer = new byte[(int)stream.Length];
+                        stream.ReadExactly(buffer);
+                        return "data:image/"+pictureType+";base64,"+Convert.ToBase64String(buffer);
+                    });
+                    break;
+                case "previewTable":
+                    using(var chooseTable=new OpenFileDialog{Filter="CSV and ZIP|*.csv;*.zip",Title="Preview local file"})
+                        if(chooseTable.ShowDialog(this)==DialogResult.OK) value=await Task.Run(()=>PreviewTable(chooseTable.FileName));
                     break;
                 case "reminders":
                     if(msg.TryGetProperty("data",out var reminder)){
@@ -448,6 +485,7 @@ sealed partial class Desktop : Form
                     if (dropPaths.Length == 0) throw new InvalidOperationException("Drop local files, not folders.");
                     value = dropPaths;
                     break;
+                case "workplaceProvider": value=await OpenRequest(msg.GetProperty("data")); break;
                 case "files":
                     using (var files = new OpenFileDialog { Multiselect = true, Title = "Attach images or reference local files" })
                         if (files.ShowDialog(this) == DialogResult.OK) value = files.FileNames;

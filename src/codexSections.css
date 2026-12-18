@@ -1,0 +1,221 @@
+.codexSections {
+  display: grid;
+  gap: 2px;
+  margin: 5px 3px;
+  flex: none;
+}
+.codexSections button,
+.codexDialog .spaceEntry {
+  justify-content: flex-start;
+  gap: 11px;
+  padding: 7px 10px;
+  color: #c7dce7;
+}
+.codexSections svg,
+.restorePanels svg,
+.codexDialog svg,
+.pictureDialog svg,
+.sideHead svg,
+.bar svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.codexSections svg,
+.codexDialog svg {
+  color: #82c6cd;
+}
+.restorePanels {
+  display: flex;
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  gap: 3px;
+  z-index: 7;
+}
+.restorePanels button,
+.bar > button:not(:first-child),
+.sideHead button:not(.outline) {
+  background: transparent;
+  color: #b5d4e0;
+  padding: 6px;
+  border: none;
+  border-radius: 6px;
+}
+.app :is(.restorePanels, .bar, .sideHead, .codexSections) button:hover,
+.codexDialog button:hover,
+.pictureDialog button:hover {
+  background: var(--tint);
+  color: var(--accent);
+}
+.app .work .bar {
+  gap: 5px;
+  padding: 0 10px;
+  height: 46px;
+}
+.work .bar button:first-child {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.work .bar button:first-child span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work {
+  container-type: inline-size;
+}
+@container (max-width:420px) {
+  .app .work .bar {
+    gap: 1px;
+    padding: 0 4px;
+  }
+  .work .bar button:first-child {
+    max-width: 30%;
+  }
+  .bar > button:not(:first-child) {
+    padding: 4px;
+  }
+}
+.codexDialog,
+.pictureDialog {
+  padding: 0;
+  background: #0a1722;
+  color: #deecf3;
+  border: 1px solid #30505e;
+  border-radius: 15px;
+  box-shadow: 0 18px 70px #0009;
+  max-width: 94vw;
+  max-height: 90vh;
+}
+.codexDialog {
+  width: 660px;
+  padding: 20px;
+  overflow: auto;
+}
+.codexDialog::backdrop,
+.pictureDialog::backdrop {
+  background: #02070dc9;
+}
+.codexDialog header,
+.pictureDialog header {
+  gap: 9px;
+  min-height: 36px;
+  font-size: 18px;
+}
+.pictureDialog header {
+  padding: 8px 13px;
+  font-size: 14px;
+  background: #0e202f;
+}
+.codexDialog header strong,
+.pictureDialog header strong,
+.catalogList article div,
+.spaceEntry span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.codexDialog p,
+.catalogList small {
+  color: #a9bdca;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.codexDialog p[role='alert'] {
+  color: #ffb3a7;
+}
+.codexDialog form {
+  display: grid;
+  gap: 12px;
+}
+.codexDialog form label {
+  display: grid;
+  gap: 8px;
+}
+.codexDialog :is(input, select) {
+  width: 100%;
+  border: 1px solid #284454;
+  background: #07111a;
+  border-radius: 8px;
+  padding: 10px;
+  color: inherit;
+}
+.catalogBar,
+.catalogFilter,
+.catalogList article {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.catalogFilter {
+  position: relative;
+  margin-bottom: 14px;
+}
+.catalogFilter svg {
+  position: absolute;
+  left: 12px;
+}
+.catalogFilter input {
+  padding-left: 38px;
+}
+.catalogBar button[aria-pressed='true'],
+.codexDialog .accent {
+  color: var(--accent);
+  background: var(--tint);
+}
+.catalogList {
+  display: grid;
+  max-height: 54vh;
+  overflow: auto;
+}
+.catalogList article {
+  padding: 12px 7px;
+  border-bottom: 1px solid #1b3442;
+  margin: 0;
+  gap: 16px;
+}
+.catalogList article small {
+  display: block;
+  font-size: 12px;
+  white-space: normal;
+}
+.catalogList article > svg {
+  width: 24px;
+  height: 24px;
+}
+.pictureDialog > div {
+  overflow: auto;
+  max-height: calc(90vh - 56px);
+  background: #050b10;
+}
+.pictureDialog p {
+  padding: 20px;
+}
+.pictureDialog img {
+  display: block;
+  max-height: calc(90vh - 56px);
+  max-width: 92vw;
+  cursor: zoom-in;
+  margin: auto;
+}
+.pictureDialog img.actual {
+  max-height: none;
+  max-width: none;
+  cursor: zoom-out;
+}
+.pictureLink {
+  color: var(--accent);
+  text-decoration: underline;
+  display: inline;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .codexDialog[open],
+  .pictureDialog[open] {
+    animation: popPanel 0.18s ease-out;
+  }
+}

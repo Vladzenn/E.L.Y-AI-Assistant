@@ -1,5 +1,9 @@
-import {useOpenSessions,OpenSidebar,OpenDock,OpenTranscript,ocFolder,ocNew} from './openSessions'
-import {OpenWork,WorkModes} from './openWork'
+import {ImageViewer} from './imageViewer'
+import {CodexSections} from './codexSections'
+import {now as renderStore} from './store'
+import {ThreadTools} from './threadTools'
+import {flushSync} from "react-dom"
+import {WorkModes,Workplace,TeamDock,TeamNav,chooseProject} from './workplace'
 import { Conversation, LibraryFilter } from './conversations'
 import { useDialoguePage } from './language'
 import { Notebook, Reminders } from './dashboard'
@@ -130,7 +134,7 @@ function BackgroundSessions() {
       const jobs = [host('backgroundRuns').then(rows => {
         if (!disposed) { setRuns(Array.isArray(rows) ? rows : []); setError('') }
       }).catch(() => { if (!disposed) setError('Local session status unavailable') })]
-      if (s.online) jobs.push(fetchThreads({limit: 50}).then(r => {
+      if (s.online) jobs.push(fetchThreads().then(r => {
         if (!disposed) setLive(r.data.filter((t: Row) => t.status?.type === 'active'))
       }).catch(() => { if (!disposed) setLive([]) }))
       await Promise.allSettled(jobs)
@@ -358,7 +362,7 @@ function Usage() {
     </button>
   )
 }
-function Sidebar({ close }: { close: () => void }) {
+function Sidebar({ close, collapse }: { close: () => void; collapse:()=>void }) {
   const projects = allProjects()
   const [all, showAll] = useState(false)
   const [expanded, expand] = useState(true)
@@ -371,6 +375,7 @@ function Sidebar({ close }: { close: () => void }) {
   return (
     <aside>
       <div className="line sideHead">
+        <button title="Projects and conversations" aria-expanded="true" onClick={collapse}><PanelLeft/></button>
         <button
           className="outline"
           disabled={locked()}
@@ -388,6 +393,7 @@ function Sidebar({ close }: { close: () => void }) {
           <RefreshCw />
         </button>
       </div>
+      <CodexSections closeDrawer={close}/>
       <LibraryFilter value={term} set={search} archived={archived} toggle={toggle} />
       <div className="navScroll">
         <BackgroundSessions />
@@ -491,7 +497,7 @@ function LogLine({ entry, n }: { entry: Row; n: number }) {
   )
 }
 function DialogueLog({ close }: { close: () => void }) {
- const history=pref.openCode?s.oc.history:s.history
+ const history=pref.workplace?s.team.history:s.history
   const [search, setSearch] = useState('')
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
@@ -553,7 +559,7 @@ function Companion() {
     window.addEventListener('steered', follow)
     return () => window.removeEventListener('steered', follow)
   }, [])
-  const all = pref.openCode?s.oc.history:s.history
+  const all = pref.workplace?s.team.history:s.history
   const entry = all[index] || (s.current?.kind !== 'Chat' && s.current?.source) || all.at(-1)
   const raw = !!entry && (original === entry.key || !pref.translateDialogue)
   useEffect(() => {
@@ -579,7 +585,7 @@ function Companion() {
       : ''
   const [page, flip] = useState(0)
   const pages =
-    pref.workPages &&
+    !pref.workplace && pref.workPages &&
     shown.length > 520 &&
     !shown.includes('~~~') &&
     !shown.includes(String.fromCharCode(96))
@@ -589,7 +595,7 @@ function Companion() {
   const pageText = useDialoguePage(
     entry,
     pages[p] || '',
-    !s.settings &&
+    !pref.workplace && !s.settings &&
       !s.chatMode &&
       !s.notebook &&
       !s.speaking &&
@@ -609,10 +615,10 @@ function Companion() {
     if (subtitle && s.current?.lastCue) flip(pages.length - 1)
   }, [subtitle, s.current?.lastCue, pages.length])
   const pos = all.findIndex((x) => x.key === entry?.key)
-  const phase = pref.openCode?(s.speaking&&!s.paused?'Speaking':s.oc.phase):status()
+  const phase = pref.workplace?(s.speaking&&!s.paused?'Speaking':s.team.phase):status()
   useEffect(() => {
     set(-1)
-  }, [all.length, pref.openCode?s.oc.id:s.thread])
+  }, [all.length, pref.workplace?s.team.id:s.thread])
   return (
     <section className={s.editHud ? 'companion editingHud' : 'companion'}>
       <button
@@ -683,6 +689,7 @@ function Companion() {
           {phase}
         </div>
       </div>
+      {pref.workplace && <TeamNav/>}
       {log && <DialogueLog close={() => openLog(false)} />}
       <div className="dialogue">
         <div id="instrumentDock" />
@@ -731,9 +738,9 @@ function Companion() {
           </button>
         </div>
         <div key={entry?.key} className={'quote ' + (!entry ? 'muted' : '')}>
-          {!pref.openCode&&s.opening
+          {!pref.workplace&&s.opening
             ? 'Opening ' + s.opening.title + '…'
-            : subtitle || (shown ? <Rich text={pageText} /> : 'Spoken updates will appear here.')}
+            : subtitle || (shown ? <Rich text={pageText} /> : pref.workplace ? 'Choose a resident below to view their activity.' : 'Spoken updates will appear here.')}
         </div>
         {!subtitle && pages.length > 1 && (
           <div className="leaf">
@@ -746,7 +753,7 @@ function Companion() {
             </button>
           </div>
         )}
-        <footer>
+        {pref.workplace ? <footer><button onClick={()=>{s.team.page='Tasks';s.team.inspector='';refresh()}}>View tasks</button><div className="spacer"/>{entry&&<CopyButton text={shown}/>}</footer> : <footer>
           <button
             title="Toggle audio visualizer"
             aria-pressed={pref.visualizer}
@@ -795,22 +802,44 @@ function Companion() {
             </button>
           )}
           {entry && <CopyButton text={shown} />}
-        </footer>
+        </footer>}
       </div>
       {s.voiceNotice && <small role="status">{s.voiceNotice}</small>}
-      {pref.openCode?<OpenDock/>:<><Dock/><Usage/></>}
+      {pref.workplace?<TeamDock/>:<><Dock/><Usage/></>}
     </section>
   )
 }
+import {Dayline} from './dayline'
+import './refresh.css'
+let transitionId=0
+function transition(change:()=>void){
+  const selected = () => Array.from(document.querySelectorAll('.workModes button')).findIndex(b=>b.matches('.chosen'))
+  const before = selected()
+  flushSync(()=>{change();renderStore()})
+  const delta = selected() - before
+  if (!delta || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const generation=++transitionId
+  requestAnimationFrame(()=>{
+  if(generation!==transitionId)return
+  const groups = ['.body>aside .navScroll,.localNav,.notebook nav,.plannerNav','.companion,.notebook main,.planner article,.localChat>main,.houseWorld','.work .log,.teamDock']
+  groups.forEach((selector,i)=>{
+    for(const panel of document.querySelectorAll<HTMLElement>(selector)){
+      if (!panel.offsetWidth) continue
+      const from = i===2 ? 'translateY(24px)' : 'translateX('+ (i ? Math.sign(delta)*46 : -32)+'px)'
+      panel.animate([{opacity:0,transform:from+' scale(.982)'},{opacity:1,transform:'none'}],
+        {duration:310,delay:40*i,easing:'cubic-bezier(.18,.82,.24,1)',fill:'backwards'})
+    }
+  })
+  })
+}
 function App() {
   useStore()
-  const oc=pref.openCode&&!s.chatMode&&!s.notebook
-  const native=oc&&s.nativeOpen
-  useOpenSessions(oc&&!native)
+  const [planner,showPlanner]=useState(false)
+  const workplace=pref.workplace&&!s.chatMode&&!s.notebook
   useEffect(() => {
     document.title =
-      'E.L.Y · ' + (oc?'OpenCode':s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Disconnected')
-  }, [s.online, s.connecting,oc])
+      'E.L.Y · ' + (workplace?'Workplace':s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Disconnected')
+  }, [s.online, s.connecting,workplace])
   const [book, showBook] = useState(false),
     [opened, mark] = useState(false)
   const [, resize] = useState(0)
@@ -822,7 +851,8 @@ function App() {
   const [drawer, setDrawer] = useState(false)
   useEffect(() => {
     const dictate = (event: Event) => {
-      if (s.chatMode || s.notebook || pref.openCode) return
+      if (s.chatMode || s.notebook) return
+      if(pref.workplace){void voiceTyping();return}
       setDrawer(false)
       if (pref.pushToTalk && !(event as CustomEvent).detail) void pushToTalk('key')
       else void voiceTyping()
@@ -849,11 +879,12 @@ function App() {
       refresh()
       return
     }
+    if (workplace) return
     if (overlay) {
       setDrawer((v) => !v)
       return
     }
-    if (!pref.side&&!oc) sync()
+    if (!pref.side&&!workplace) sync()
     save({ side: !pref.side })
   }
   useEffect(() => {
@@ -864,7 +895,7 @@ function App() {
         if (!e.repeat) toggle()
         return
       }
-      if ((book||native) && !['Escape', 'F11', ','].includes(e.key)) return
+      if ((book) && !['Escape', 'F11', ','].includes(e.key)) return
       if (e.key === 'F11') {
         e.preventDefault()
         run(host('fullscreen'))
@@ -880,6 +911,7 @@ function App() {
         if (overlay) setDrawer(false)
         refresh()
       }
+      if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='b'&&!s.chatMode&&!workplace&&!s.settings){e.preventDefault();const show=!pref.side&&!pref.transcript;save({side:show,transcript:show});setDrawer(false);return}
       if (!e.ctrlKey || (s.settings && e.key !== ',')) return
       if (s.chatMode && ![',', 'b'].includes(e.key.toLowerCase())) return
       switch (e.key.toLowerCase()) {
@@ -887,10 +919,10 @@ function App() {
           toggle()
           break
         case 'o':
-          if(oc)void ocFolder();else if (!locked()) run(folder())
+          if(workplace)void chooseProject();else if (!locked()) run(folder())
           break
         case 'n':
-          if(oc)ocNew();else fresh()
+          if(!workplace) fresh()
           break
         case ',':
           s.settingsTab = 'Voice'
@@ -911,7 +943,7 @@ function App() {
       window.removeEventListener('resize', size)
       window.removeEventListener('keydown', key)
     }
-  }, [overlay, book,oc,native])
+  }, [overlay, book,workplace])
   return (
     <div
       className={
@@ -922,7 +954,7 @@ function App() {
       }
       style={
         {
-          '--accent': oc?pref.openCodeColor:s.chatMode||book?pref.accent:pref.codexColor||pref.accent,
+          '--accent': pref.accent,
           '--font': pref.font + 'px',
           '--split': pref.split + '%',
           '--nav': pref.nav + 'px',
@@ -930,14 +962,6 @@ function App() {
       }
     >
       <header className="top">
-        <button
-          hidden={native||(!book && s.chatMode && pref.webChat)}
-          title={book ? 'Notebook sidebar · Ctrl B' : 'Projects and conversations · Ctrl B'}
-          aria-expanded={book ? pref.notebookSide : undefined}
-          onClick={toggle}
-        >
-          <PanelLeft />
-        </button>
         <Mark />
         {s.wake && (
           <button
@@ -955,26 +979,29 @@ function App() {
           </button>
         )}
         <b>E.L.Y</b>
-        {!oc && !s.chatMode && (
+        {(
           <span className={'connection ' + (!s.online ? 'off' : '')}>
             <i />
             {s.online ? 'Connected' : s.connecting ? 'Connecting' : 'Offline'}
           </span>
         )}
-        {!oc && !s.chatMode && !s.online && !s.connecting && (
+        {!s.online && !s.connecting && (
           <button onClick={() => run(connect())}>
             <RefreshCw />
             Reconnect
           </button>
         )}
         <div className="spacer" />
-        <div className="modes">
-          {['Work', 'Chat'].map((m, i) => (
+        <div className="modes workModes" aria-label="Workspace">
+          {['Codex','Workplace','Chat'].map((m, index) => {const i=index===2?1:0;const active=!book&&(i?s.chatMode:!s.chatMode&&pref.workplace===(index===1));return (
             <button
               key={m}
-              aria-pressed={!book && s.chatMode === !!i}
-              className={!book && s.chatMode === !!i ? 'chosen' : ''}
-              onClick={() => {
+              aria-pressed={active} disabled={s.editHud&&!active}
+              className={active ? 'chosen' : ''}
+              onClick={() => transition(() => {
+                if(active)return
+                setDrawer(false)
+                if(!i&&pref.workplace!==(index===1)){cancelVoice();stop();save({workplace:index===1})}
                 s.notebook = false
                 showBook(false)
                 if (s.chatMode === !!i) return
@@ -1010,45 +1037,28 @@ function App() {
                   })
                 else if (!s.chatMode && !pref.translateDialogue && !s.localBusy)
                   void host('dialogueStatus', false)
-              }}
+              })}
             >
               {m}
-              {!i &&
-                (s.chatMode || book) &&
-                (s.requests.length
-                  ? ' • Approval'
-                  : s.busy
-                    ? ' • Busy'
-                    : s.phase === 'Completed'
-                      ? ' ✓'
-                      : '')}
+              {index===0?(s.requests.length?' \u2022 Approval':s.busy?' \u2022 Busy':''):index===1?(s.team.jobs.some(j=>j.permission)?' \u2022 Approval':s.team.busy?' \u2022 Busy':''):''}
             </button>
-          ))}
+          )})}
           <button
-            className={book ? 'chosen' : ''}
-            onClick={() => {
+            aria-pressed={book} disabled={s.editHud} className={book ? 'chosen' : ''}
+            onClick={() => transition(() => {
               stop()
               cancelVoice()
               mark(true)
               s.notebook = true
               showBook(true)
-            }}
+            })}
           >
             Notebook
           </button>
         </div>
-        <Reminders />
+
         <div className="spacer" />
-        {!native && !book && !s.chatMode && (
-          <button
-            title={pref.transcript ? 'Hide transcript' : 'Show transcript'}
-            aria-pressed={pref.transcript}
-            onClick={() => save({ transcript: !pref.transcript })}
-          >
-            <PanelRight />
-          </button>
-        )}
-        {!oc && s.notices.length > 0 && (
+        {!workplace && s.notices.length > 0 && (
           <button
             title="Codex configuration notices"
             className="noticeButton"
@@ -1091,36 +1101,49 @@ function App() {
         </button>
       </header>
       {s.settings && <Settings />}
+      <ImageViewer/>
+      <div className="pageTools bookTools" style={s.mini||!(book||s.chatMode&&!pref.webChat)?{display:"contents"}:undefined}>
+        {!s.mini && (book||s.chatMode&&!pref.webChat) && <>
+        {(!book||!planner)&&<button title={book?'Notebook sidebar \u00b7 Ctrl B':'Conversations'} aria-expanded={book?pref.notebookSide:s.chatDrawer} onClick={toggle}><PanelLeft/></button>}
+        {book?<><button aria-pressed={!planner} onClick={()=>showPlanner(false)}>Notes</button><button aria-pressed={planner} onClick={()=>showPlanner(true)}>Dayline</button><div className="spacer"/></>:<strong>Conversations</strong>}
+        </>}
+        <Reminders visible={book&&!s.mini}/>
+      </div>
       {opened && (
-        <div style={{ display: book ? 'contents' : 'none' }}>
+        <div style={{ display: book&&!planner ? 'contents' : 'none' }}>
           <Notebook />
         </div>
       )}
       <div style={{ display: s.chatMode && !book ? 'contents' : 'none' }}>
         <Chat />
       </div>
-      {!book&&!s.chatMode&&!s.mini&&<WorkModes/>}
-      {native&&<OpenWork/>}
-      <div className="body" style={native||s.chatMode || book ? { display: 'none' } : undefined}>
-        {!native && (overlay ? drawer : pref.side) && (
+      {workplace&&!s.mini&&<WorkModes/>}
+      {book&&planner&&<Dayline/>}
+      {workplace&&<Workplace companion={<Companion key="team"/>}/>}
+      <div className="body" style={workplace||s.chatMode || book ? { display: 'none' } : undefined}>
+        {!workplace && (overlay ? drawer : pref.side) && (
           <>
             {overlay && <div className="shade" onClick={toggle} />}
-            {oc?<OpenSidebar hide={toggle} close={()=>{if(overlay)setDrawer(false)}}/>:<Sidebar
+            <Sidebar collapse={toggle}
               close={() => {
                 if (overlay) setDrawer(false)
               }}
-            />}
+            />
           </>
         )}
         <div
           className={
             'panels' +
             (pref.transcript && !s.mini ? '' : ' solo') +
-            ((oc?s.oc.permissions.length:s.requests.length) ? ' requesting' : '')
+            (s.requests.length ? ' requesting' : '')
           }
         >
-          {!native&&<Companion key={oc?"open":"codex"}/>}
-          {!native&&pref.transcript && !s.mini && (
+          {!workplace&&!s.mini&&<div className="restorePanels">
+            {!(overlay?drawer:pref.side)&&<button title="Projects and conversations" aria-expanded="false" onClick={toggle}><PanelLeft/></button>}
+            {!pref.transcript&&<button title="Show transcript" onClick={()=>save({transcript:true})}><PanelRight/></button>}
+          </div>}
+          {!workplace&&<Companion key="codex"/>}
+          {!workplace&&pref.transcript && !s.mini && (
             <>
               <div className="grip" onPointerDown={(e) => split(e)}
                 role="separator" tabIndex={0} aria-label="Resize panels"
@@ -1134,7 +1157,7 @@ function App() {
                     save({split:delta?Math.min(95,Math.max(5,pref.split+delta)):50})
                   }
                 }} />
-              {oc?<OpenTranscript/>:<section className="work">
+              <section className="work">
                 <header className="bar">
                   <button
                     title={pref.cwd || 'Open a project'}
@@ -1154,9 +1177,11 @@ function App() {
                   >
                     <Plus />
                   </button>
+                  <ThreadTools/>
+                  <button title="Hide transcript" onClick={()=>save({transcript:false})}><PanelRight/></button>
                 </header>
                 <Workspace />
-              </section>}
+              </section>
             </>
           )}
         </div>

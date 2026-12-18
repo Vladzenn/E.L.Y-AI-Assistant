@@ -159,7 +159,7 @@ export function CodeRain({ phase }: { phase: string }) {
   )
     return null
 
-  const rows = pref.openCode
+  const rows = pref.workplace
     ? []
     : state.items.slice(-40).filter((r) => state.turn && r.key?.startsWith(state.turn + ':'))
   const color =
@@ -179,7 +179,7 @@ export function CodeRain({ phase }: { phase: string }) {
       style={{ color, opacity: Math.min(1, (pref.fallOpacity * pref.vfx) / 6000) }}
     >
       <Waterfall
-        key={pref.waterfall + ':' + (pref.openCode ? state.oc.id : state.thread)}
+        key={pref.waterfall + ':' + (pref.workplace ? state.team.id : state.thread)}
         count={Math.min(6, Math.max(1, pref.fallDensity))}
         text={text}
         speed={pref.fallSpeed}

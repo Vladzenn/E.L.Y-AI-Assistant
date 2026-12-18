@@ -1,3 +1,7 @@
+import {localPath,picture,showImage} from './imageViewer'
+import math from 'remark-math'
+import katex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
 import { droppedFiles } from './client'
 import { readArtwork } from './artwork'
 import { Microphone, VoiceStatus } from './dictation'
@@ -74,23 +78,23 @@ export function CopyButton({ text }: { text: string }) {
     </button>
   )
 }
-const localPath = /^\/?[a-z]:[\\/]/i
 export function Rich({ text }: { text: string }) {
   return (
     <Markdown
-      remarkPlugins={[gfm]}
+      remarkPlugins={[gfm,math]} rehypePlugins={[[katex,{trust:false,strict:false,maxExpand:400,maxSize:20}]]}
       urlTransform={(url) => (localPath.test(url) ? url : defaultUrlTransform(url))}
       components={{
-        img: ({ alt }) => <span>{alt}</span>,
+        img: ({alt,src})=>typeof src==="string"&&picture(src)?<button className="pictureLink" onClick={()=>showImage(src)}>{alt||"View image"}</button>:<span>{alt}</span>,
         a: ({ href, children }) => (
           <span className="link" title={href}>
             {href && (/^https?:\/\//i.test(href) || localPath.test(href)) ? (
               <a
                 href={href}
-                title={localPath.test(href) ? 'Show in Explorer · ' + href : href}
+                title={picture(href)?'Preview image':localPath.test(href) ? 'Show in Explorer · ' + href : href}
                 onClick={(event) => {
                   event.preventDefault()
-                  run(host('openLink', href))
+                  if(picture(href))showImage(href)
+                  else run(host('openLink', href))
                 }}
               >
                 {children}
@@ -206,6 +210,7 @@ function GeneratedImage({ i }: { i: Row }) {
   )
 }
 function Entry({ i }: { i: Row }) {
+  if(i.type==='exitedReviewMode'||i.type==='enteredReviewMode')return <article className="agent"><header>{i.type==='exitedReviewMode'?'Review findings':'Code review'}</header><Rich text={i.review||''}/></article>
   if (i.type === 'imageGeneration') return <GeneratedImage i={i} />
   const user = i.type === 'userMessage'
   if (user || i.type === 'agentMessage') {
@@ -222,7 +227,7 @@ function Entry({ i }: { i: Row }) {
         {user &&
           i.content?.map((part: Row, index: number) =>
             part.type === 'image' && part.url?.startsWith('data:image/') ? (
-              <img key={index} className="sentImage" src={part.url} alt="Attached image" />
+              <button key={index} title="Preview attachment" onClick={()=>showImage(part.url)}><img className="sentImage" src={part.url} alt="Attached image" /></button>
             ) : null,
           )}
         {user ? <div className="plain">{text}</div> : <Rich text={text} />}

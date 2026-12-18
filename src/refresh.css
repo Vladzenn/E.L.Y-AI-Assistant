@@ -1,0 +1,405 @@
+﻿.app {
+  --bg: #071019;
+  --line: #1b3644;
+  --muted: #9db6c5;
+  --surface: #0d1d29;
+  --tint: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: radial-gradient(ellipse at 35% 0%, #0c2430, transparent 70%), var(--bg);
+}
+.app .top {
+  background: linear-gradient(105deg, #0b1b26, #08131f 60%, #08121b);
+  height: 54px;
+  box-shadow: 0 4px 22px #0003;
+  padding: 0 16px;
+}
+.top .brand {
+  margin-left: 0;
+  filter: drop-shadow(0 0 6px var(--accent));
+}
+.app .top .connection {
+  display: flex;
+  color: #bdd9e1;
+  border-color: var(--line);
+}
+.top .connection i {
+  box-shadow: 0 0 9px #42ebb699;
+}
+.top .off i {
+  box-shadow: none;
+}
+.top .workModes {
+  padding: 3px;
+  background: #050f19;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  gap: 3px;
+  display: flex;
+}
+.top .workModes button {
+  font-weight: 500;
+  min-height: 29px;
+  padding: 5px 17px;
+  color: #b2c7d3;
+}
+.top .workModes button.chosen,
+.pageTools button[aria-pressed='true'],
+.planner button[aria-pressed='true'],
+.houseNav button[aria-pressed='true'] {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 18%, #081622), #0b1c2a);
+  color: var(--accent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent),
+    inset 0 0 15px var(--tint);
+}
+.pageTools,
+.projectTools {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 1px solid var(--line);
+  padding: 4px 14px;
+  background: #081522;
+  min-height: 37px;
+}
+.pageTools strong {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pageTools button,
+.projectTools button {
+  padding: 5px 9px;
+}
+.app [hidden] {
+  display: none !important;
+}
+.app :is(.houseWorld, .houseLayout .companion, .planner article, .planner .plannerNav, .teamDock) {
+  background: linear-gradient(150deg, #10253199, #07121ef2 60%);
+  border: 1px solid #21414e;
+  box-shadow:
+    inset 0 1px #bfdfff0a,
+    0 7px 22px #0002;
+  border-radius: 13px;
+}
+.app :is(.houseHead, .houseFoot, .teamDock, .houseNav button, .dialogue, .bar, .localTools) {
+  border-color: var(--line);
+  background-color: #0a1824;
+}
+.app .houseHead svg,
+.app .houseNav svg,
+.pageTools svg,
+.planner strong,
+.projectTools svg {
+  color: var(--accent);
+}
+.app :is(.work, .notebook, .body, .houseLayout, .localChat, .companion) {
+  background-color: var(--bg);
+}
+.app :is(.sidebar, .localNav, .notebook nav) {
+  background: #091621;
+}
+.app .houseLayout .stage {
+  background: radial-gradient(ellipse at 50% 50%, var(--tint), transparent 68%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes revealPage {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes popPanel {
+    from {
+      opacity: 0;
+      scale: 0.97;
+    }
+    to {
+      opacity: 1;
+      scale: 1;
+    }
+  }
+  .app :is(.housePanel, .planner article, .talkBox, .notebook main) {
+    animation: revealPage 0.22s ease-out;
+  }
+  .app :is(dialog[open], .settings, .houseMenu) {
+    animation: popPanel 0.18s ease-out;
+  }
+  .app button:active:not(:disabled) {
+    scale: 0.965;
+  }
+}
+@media (max-width: 980px) {
+  .top .workModes button {
+    padding: 5px 10px;
+  }
+  .app .top {
+    gap: 3px;
+    padding: 0 8px;
+  }
+  .app .top .connection {
+    padding-left: 7px;
+  }
+}
+@media (max-width: 760px) {
+  .app .top .connection {
+    font-size: 11px;
+    gap: 4px;
+    border: 0;
+    padding: 0;
+  }
+  .top b,
+  .top [title^='Always-on-top'],
+  .top [title^='Fullscreen'] {
+    display: none;
+  }
+  .top .workModes button {
+    font-size: 12px;
+    padding: 4px 7px;
+  }
+}
+@media (max-width: 535px) {
+  .app .top {
+    height: auto;
+    min-height: 72px;
+    flex-wrap: wrap;
+    padding: 3px 8px;
+  }
+  .top .workModes {
+    order: 10;
+    flex: 0 0 100%;
+    justify-content: space-evenly;
+  }
+  .top .workModes button {
+    flex: 1;
+    padding: 3px;
+  }
+  .app .top .spacer {
+    display: block;
+  }
+  .projectTools button {
+    font-size: 11px;
+  }
+}
+.planner {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 15px;
+  padding: 16px;
+  overflow: auto;
+  color: #d8e7ed;
+}
+.planner article,
+.planner .plannerNav {
+  padding: 18px;
+  min-width: 0;
+  overflow: auto;
+}
+.planner h2 {
+  margin: 0 0 14px;
+  font-size: 20px;
+}
+.planner :is(header, section, form, .row) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 9px 0;
+}
+.planner section {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.planner :is(input:not([type='checkbox']), textarea, select) {
+  min-width: 0;
+  background: #05111a;
+  border: 1px solid #254653;
+  padding: 9px;
+  border-radius: 8px;
+}
+.planner textarea {
+  width: 100%;
+  min-height: 135px;
+  resize: vertical;
+}
+.planner .plannerNav > button,
+.planner .plannerNav > input {
+  width: 100%;
+  justify-content: start;
+}
+.planner .grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  align-items: center;
+  font-size: 11px;
+  margin-bottom: 16px;
+}
+.planner .grid button {
+  font-size: 12px;
+  padding: 6px 0;
+}
+.planner .grid .marked {
+  box-shadow: inset 0 -2px var(--accent);
+}
+.planner small,
+.planner p {
+  color: var(--muted);
+}
+.planner .primary {
+  background: var(--accent);
+  color: #061724;
+  font-weight: 600;
+}
+.planner img {
+  max-width: 160px;
+  border-radius: 9px;
+}
+.planner .grow {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 740px) {
+  .planner {
+    display: block;
+    padding: 8px;
+  }
+  .planner .plannerNav,
+  .planner article {
+    overflow: visible;
+    margin-bottom: 9px;
+  }
+  .planner .plannerNav > button {
+    width: auto;
+  }
+  .planner .grid {
+    max-width: 335px;
+  }
+}
+
+.threadTool {
+  color: #deeff6;
+  background: #0a1b28;
+  max-width: 90vw;
+  max-height: 86vh;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 21px;
+}
+.threadTool::backdrop {
+  background: #02080fba;
+}
+.threadTool .scroll,
+.threadTool pre {
+  overflow: auto;
+  max-height: 65vh;
+}
+.threadTool td {
+  border-bottom: 1px solid var(--line);
+  padding: 8px;
+  max-width: 340px;
+  overflow-wrap: anywhere;
+}
+.threadTool tr:first-child {
+  position: sticky;
+  top: 0;
+  background: #143341;
+  color: var(--accent);
+}
+.threadTool button {
+  background: var(--tint);
+  margin: 3px;
+  color: var(--accent);
+}
+.katex-display {
+  overflow: auto;
+}
+
+.app .top .workModes {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+@media (max-width: 925px) {
+  .app .top .workModes {
+    position: static;
+    transform: none;
+  }
+}
+
+.planner .plannerNav hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 15px 0;
+}
+.planner details {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+.planner summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.planner details label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 5px;
+}
+@media (max-width: 740px) {
+  .planner .plannerNav {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex-wrap: wrap;
+    padding: 10px;
+  }
+  .planner .plannerNav header {
+    flex: 1;
+    min-width: 180px;
+    margin: 0;
+  }
+  .planner .plannerNav h2 {
+    margin: 0;
+  }
+  .planner .grid {
+    flex-basis: 100%;
+    margin: 8px auto;
+  }
+  .planner .plannerNav p,
+  .planner .plannerNav hr {
+    display: none;
+  }
+  .planner .plannerNav button {
+    padding: 5px;
+    font-size: 12px;
+  }
+}
+
+.app .pageTools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 720px) {
+  .pageTools button span {
+    display: none;
+  }
+}
+
+.pageTools button[aria-expanded='true'] strong {
+  color: var(--accent);
+}
+@media (max-width: 395px) {
+  .pageTools button strong {
+    display: none;
+  }
+}

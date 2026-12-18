@@ -1,0 +1,580 @@
+import { chromium } from 'playwright-core'
+import { strict as assert } from 'node:assert'
+import { mkdir } from 'node:fs/promises'
+await mkdir('.test', { recursive: true })
+const browser = await chromium.launch({
+  channel: 'msedge',
+  headless: true,
+  args: ['--autoplay-policy=no-user-gesture-required'],
+})
+const page = await browser.newPage()
+page.setDefaultTimeout(4500)
+const errors = []
+page.on('pageerror', (e) => errors.push(e.message))
+try {
+  if (process.argv.includes('--perf'))
+    await page.addInitScript(() => {
+      window.frames = []
+      let draws = 0,
+        tris = 0,
+        start = 0
+      for (const name of [
+        'drawArrays',
+        'drawElements',
+        'drawArraysInstanced',
+        'drawElementsInstanced',
+      ]) {
+        const proto = WebGL2RenderingContext.prototype,
+          draw = proto[name]
+        proto[name] = function (...args) {
+          if (!draws) {
+            start = performance.now()
+            requestAnimationFrame(() => {
+              window.frames.push([draws, tris, start])
+              draws = tris = 0
+            })
+          }
+          draws++
+          if (args[0] === 4)
+            tris +=
+              (args[name.startsWith('drawArrays') ? 2 : 1] *
+                (name.endsWith('Instanced') ? args.at(-1) : 1)) /
+              3
+          return draw.apply(this, args)
+        }
+      }
+    })
+  await page.addInitScript(() => {
+    window.dictationCalls = []
+    window.played = []
+    window.sent = []
+    let receive
+    const incoming = (window.incoming = (data) => receive({ data }))
+    const rpc = (m, params) =>
+      ({
+        initialize: { codexHome: 'R:/Tests' },
+        'fs/readFile': { dataBase64: window.png },
+        'config/read': { config: { developer_instructions: 'Keep project guidance.' } },
+        'account/read': { account: { type: 'chatgpt', planType: 'plus' } },
+        'model/list': {
+          data: [
+            {
+              model: 'test',
+              displayName: 'GPT-6.2 Sol',
+              defaultReasoningEffort: 'medium',
+              supportedReasoningEfforts: [{ reasoningEffort: 'medium' }],
+              serviceTiers: [{ id: 'fast', name: 'Fast' }],
+            },
+          ],
+        },
+        'plugin/list':{marketplaces:[{name:'test',plugins:[{name:'Example plugin',installed:true,enabled:true}]}]},
+        'skills/list':{data:[{skills:[{name:'Example skill',enabled:true}]}]},
+        'mcpServer/tool/call':{structuredContent:{items:params?.arguments?.space_id?[{page_id:'p',title:'My drawing',url:'https://example.org'}]:[{id:'s',name:'Personal space'}]}},
+        'review/start':{turn:{id:'rev'}},
+        'project/list': {
+          data: [
+            { id: 'p1', name: 'Workspace', roots: [{ path: 'R:\\Tests' }] },
+            { id: 'p2', name: 'Studio', roots: [{ path: 'R:\\Media' }] },
+          ],
+        },
+        'thread/list': {
+          data: [
+            { id: 'first', name: 'Review a component', cwd: 'R:\\Tests', updatedAt: 1000 },
+            {
+              id: 'second',
+              name: 'Render the timeline',
+              cwd: 'R:\\Elsewhere',
+              projectId: 'p2',
+              updatedAt: 800,
+            },
+            { id: 'loose', name: 'Standalone chat', cwd: 'R:\\Loose', updatedAt: 500 },
+          ],
+        },
+        'thread/resume': {
+          thread: {
+            id: 'first',
+            name: 'Review a component',
+            cwd: 'R:\\Tests',
+            turns: [
+              {
+                id: '1',
+                items: [
+                  {
+                    type: 'agentMessage',
+                    text: 'Restored the conversation. [Nano proof](R:/Tests/Nano.gif)\n\n[Visit example](https://example.org) [Unsafe](javascript:alert)',
+                    id: 'old1',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        'thread/turns/list':
+          m === 'thread/turns/list' && params?.itemsView === 'full'
+            ? { data: rpc('thread/resume').thread.turns.slice().reverse(), nextCursor: 'next' }
+            : { data: [{ id: window.lastTurn || 'turn', status: 'failed' }] },
+        'account/rateLimits/read': {
+          rateLimitsByLimitId: {
+            codex: {
+              primary: window.limit || {
+                windowDurationMins: 300,
+                usedPercent: 20,
+                resetsAt: 1900000000,
+              },
+              secondary: { windowDurationMins: 10080, usedPercent: 6, resetsAt: 1900000100 },
+            },
+          },
+        },
+        'thread/start': { thread: { id: 'test', cwd: 'R:\\Tests' } },
+        'turn/settings/update': { status: 'applied' },
+        'turn/start': { turn: { id: 'turn' } },
+      })[m]
+    Object.defineProperty(window.chrome, 'webview', {
+      value: {
+        postMessage: ({ rpc: r, op, host, data }) => {
+          if(op==='previewPicture'){incoming({id:host,result:'data:image/gif;base64,'+window.proof});return}
+          if (op === 'workplaceProvider') {
+            const model = { providerID: 'orcarouter', id: 'orcarouter/free', zeroCost: true }
+            const { action, id, body } = data
+            window.calls ??= []
+            window.calls.push(data)
+            let result
+            if (action === 'chat') result = { data: { text: 'Hello friend' } }
+            if (action === 'models')
+              result = [model, { id: 'premium', providerID: 'router', zeroCost: false }]
+            if (action === 'create')
+              result = {
+                data: { id: String(window.calls.filter((x) => x.action === 'create').length) },
+              }
+            if (action === 'info') result = { data: { model, time: { idle: 9, busy: 2 } } }
+            if (action === 'permission') window.decision = body.decision
+            if (action === 'permissions')
+              result = {
+                data:
+                  id === '2' && !window.decision
+                    ? [{ id: 'ask', action: 'Run tests', resources: ['sample'] }]
+                    : [],
+              }
+            if (action === 'messages')
+              result = {
+                data: [
+                  { type: 'idle' },
+                  {
+                    type: 'assistant',
+                    content: [
+                      { type: 'text', text: ['', 'Miku done', 'Reviewed', 'Review complete'][id] },
+                    ],
+                  },
+                ],
+              }
+            setTimeout(() => incoming({ id: host, result }), 2)
+            return
+          }
+
+          if (op === 'notify') {
+            ;(window.taskAlerts ??= []).push(data)
+            setTimeout(() => incoming({ id: host, result: true }), 1)
+            return
+          }
+          if (op === 'metrics') {
+            setTimeout(
+              () =>
+                incoming({
+                  id: host,
+                  result: {
+                    cpu: 18,
+                    gpu: 12,
+                    ram: 42,
+                    drives: [{ name: 'C:', free: 70000000000, total: 200000000000 }],
+                  },
+                }),
+              1,
+            )
+            return
+          }
+          if (op === 'notebook' || op === 'reminders') {
+            const result =
+              op === 'reminders'
+                ? data
+                  ? [data]
+                  : []
+                : data.file
+                  ? {
+                      text:
+                        data.file === 'Board.canvas'
+                          ? '{"nodes":[],"edges":[]}'
+                          : data.file === 'Example.md'
+                            ? '### Example\n[[Next]]'
+                            : 'Next note',
+                      hash: 'hash',
+                    }
+                  : { title: 'Vault', files: ['Example.md', 'Folder/Next.md', 'Board.canvas'] }
+            setTimeout(() => incoming({ id: host, result }), 1)
+            return
+          }
+          if (op === 'translateVoice') {
+            setTimeout(
+              () =>
+                incoming({
+                  id: host,
+                  result: window.badTranslation ? 'ABC' : '日本語のセリフです。',
+                }),
+              1,
+            )
+            return
+          }
+          if (op === 'rewrite') window.rewriteRequest = data
+          if (op === 'dialogueStatus' || op === 'rewrite') {
+            const line =
+              op === 'dialogueStatus'
+                ? data
+                  ? 'Ready'
+                  : 'Off'
+                : data.text.startsWith('The build passed.')
+                  ? 'Case update. ' + data.text
+                  : data.text.includes('hmph')
+                    ? data.text.replace('I will test', 'I will carefully test')
+                    : data.text
+            setTimeout(() => incoming({ id: host, result: line }), 1)
+            return
+          }
+          if (op === 'webChatReply') {
+            const result = {
+              path: '/c/test',
+              busy: window.generating,
+              text: data ? 'Online reply!' : '',
+            }
+            setTimeout(() => incoming({ id: host, result }), 1)
+            return
+          }
+          if (op === 'chatLocal') {
+            window.localRequest = data
+            setTimeout(() => incoming({ id: host, result: window.longReply || 'Local reply!' }), 1)
+            return
+          }
+          if (op === 'clipboardFiles') {
+            if (window.clipboardFailure) {
+              setTimeout(() => incoming({ id: host, error: { message: 'Error' } }), 1)
+              return
+            }
+            setTimeout(() => incoming({ id: host, result: window.copiedPaths || [] }), 1)
+            return
+          }
+          if (op === 'openLink') window.opened = data
+          if (op === 'talk') {
+            window.completeSpeech = (result, error) => {
+              incoming({ voiceStage: 'Transcribing' })
+              setTimeout(() => incoming({ id: host, result, error }), 80)
+            }
+            setTimeout(() => incoming({ voiceStage: 'Listening' }), 20)
+            return
+          }
+          if (op === 'cancelTalk') window.completeSpeech('cancelled result')
+          if (op === 'releaseTalk') window.completeSpeech('Build the project.')
+          if (op === 'dictationKey' || op === 'dictate' || op === 'openSpeechSettings') {
+            window.dictationCalls.push({ op, data, focused: document.activeElement.id })
+            if (data === 'Ctrl+Alt+X') {
+              setTimeout(
+                () => incoming({ id: host, error: { message: 'Shortcut already in use' } }),
+                1,
+              )
+              return
+            }
+          }
+          if (op === 'speak') {
+            window.lastVoice = data
+            window.played.push(data.text)
+            if (window.longReply) setTimeout(() => incoming({ id: host, result: 'dummy' }), 5)
+            return
+          }
+          if (r) window.sent.push(r)
+          if (r?.method === 'thread/list' && !window.retried) {
+            window.retried = true
+            setTimeout(() => incoming({ id: r.id, error: { message: 'thread/list timed out' } }), 5)
+            return
+          }
+          if (r?.method === 'thread/list' && (r.params.searchTerm || r.params.archived)) {
+            const item = window.sample
+            const data =
+              item &&
+              !!item.archived === !!r.params.archived &&
+              item.name.includes(r.params.searchTerm || '')
+                ? [item]
+                : []
+            setTimeout(() => incoming({ id: r.id, result: { data } }), 5)
+            return
+          }
+          if (r?.params?.threadId === 'sample') {
+            if (r.method === 'thread/name/set') window.sample.name = r.params.name
+            else if (r.method === 'thread/delete') window.sample = null
+            else if (['thread/archive', 'thread/unarchive'].includes(r.method))
+              window.sample.archived = r.method === 'thread/archive'
+            else throw Error(r.method)
+            setTimeout(() => incoming({ id: r.id, result: {} }), 5)
+            return
+          }
+          if (r?.method === 'thread/resume') {
+            setTimeout(
+              () =>
+                incoming({
+                  id: r.id,
+                  result: { thread: { ...rpc('thread/resume').thread, turns: [] } },
+                }),
+              650,
+            )
+            return
+          }
+          if (r?.method === 'turn/steer' && window.rejectSteer) {
+            window.rejectSteer = false
+            setTimeout(() => incoming({ id: r.id, error: { message: 'Steer rejected' } }), 10)
+            return
+          }
+          if (host)
+            setTimeout(
+              () =>
+                incoming({
+                  id: host,
+                  result:
+                    op === 'workplaceProvider'
+                      ? [{ providerID: 'orcarouter', id: 'orcarouter/free', zeroCost: true }]
+                      : op === 'folder'
+                        ? 'R:\\Tests'
+                        : op === 'voices'
+                          ? [{ name: 'Test voice', gender: 'Female', language: 'en-US' }]
+                          : null,
+                }),
+              1,
+            )
+          if (r?.id) setTimeout(() => incoming({ id: r.id, result: rpc(r.method, r.params) }), 1)
+        },
+        addEventListener: (k, f) => (receive = f),
+      },
+    })
+  })
+  await page.route('https://ely.local/**', (route) =>
+    route.fulfill({ path: 'dist/' + new URL(route.request().url()).pathname.slice(1) }),
+  )
+  if(process.argv.includes('--tools'))await page.addInitScript(p=>window.proof=p,(await import('node:fs')).readFileSync('design/rc4-walk.gif','base64'))
+  await page.goto('https://ely.local/index.html')
+  await page.waitForSelector('.picker', { timeout: 6000 }).catch(() => {
+    throw Error('Startup ' + errors)
+  })
+
+  page.setDefaultTimeout(16000)
+  await page.setViewportSize({ width: 1400, height: 860 })
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text().slice(0, 550))
+  })
+  if(process.argv.includes('--tools')){
+    const button=title=>page.getByTitle(title,{exact:true}).click()
+    const capture=async n=>{await page.waitForTimeout(550);await page.screenshot({path:'.test/rc5-'+n+'.png'})}
+    const tool=n=>page.locator('.codexSections').getByText(n,{exact:true}).click()
+    const tabs=page.locator('.workModes button')
+    await capture('codex')
+    assert.equal(await page.locator('.pageTools:visible').count(),0)
+    await button('Hide transcript')
+    await button('Projects and conversations')
+    await button('Show transcript')
+    await button('Projects and conversations')
+    await tool('Plugins')
+    await page.getByText('Example plugin').waitFor()
+    await page.getByText('Skills',{exact:true}).click()
+    await page.getByText('Example skill').waitFor()
+    await button('Close section')
+    await tool('Space')
+    await page.getByText('Personal space').click()
+    await page.getByText('My drawing').waitFor()
+    await button('Close section')
+    if(await page.getByTitle('Expand Workspace',{exact:true}).isVisible())await button('Expand Workspace')
+    await page.locator('.children').getByText('Review a component').first().click()
+    await page.locator('.work .log a').filter({hasText:'Nano proof'}).first().click()
+    await page.waitForTimeout(600)
+    await page.waitForFunction(()=>document.querySelector('.pictureDialog img')?.naturalWidth>0)
+    await button('Actual size')
+    await capture('viewer')
+    await page.keyboard.press('Escape')
+    await tool('Code Review')
+    await page.getByText('Start review').click()
+    await page.waitForFunction(()=>window.sent.some(x=>x.method==='review/start'&&x.params.threadId==='first'))
+    await page.evaluate(()=>window.incoming({method:'turn/completed',params:{threadId:'first',turn:{id:'rev',status:'completed'}}}))
+    await tabs.nth(1).click()
+    await button('Estate settings')
+    await button('View floor plan')
+    await page.waitForFunction(()=>document.querySelector('.pictureDialog img')?.naturalWidth===1900)
+    await button('Close preview')
+    await button('Suites')
+    await button('Walls: Cutaway')
+    await button('Walls: Full')
+    await button('Walls: Hidden')
+    await button('Ambient conversations')
+    const canvas=page.locator('.diorama')
+    await canvas.hover()
+    await page.mouse.wheel(0,-360)
+    await page.waitForTimeout(1050)
+    const camera=()=>page.evaluate(()=>JSON.parse(localStorage['ely.house.camera']))
+    const view=await camera()
+    assert.ok(view[2]>1)
+    async function verify(){
+      await page.locator('.diorama').waitFor()
+      await page.waitForTimeout(950)
+      assert.equal(await page.getByTitle('Suites',{exact:true}).getAttribute('aria-pressed'),'true')
+      assert.equal(await page.getByTitle('Ambient conversations').getAttribute('aria-pressed'),'false')
+      assert.ok(await page.getByTitle('Walls: Partial').isVisible())
+      assert.deepEqual(await camera(),view)
+    }
+    await tabs.nth(0).click()
+    await tabs.nth(1).click()
+    await verify()
+    await page.locator('.roster button').nth(1).click()
+    await page.getByRole('button',{name:'Chat',exact:true}).last().click()
+    await page.waitForTimeout(1050)
+    assert.deepEqual(await camera(),view)
+    await page.reload()
+    await page.waitForSelector('.workModes')
+    if(!await canvas.isVisible())await tabs.nth(1).click()
+    await verify()
+    await capture('restored')
+    assert.deepEqual(errors,[])
+    console.log('Tools, images, camera, chat and reload passed')
+  } else {
+  await page.locator('.workModes button').nth(1).click()
+  await page.waitForSelector('.residentHit[data-pose]', { state: 'attached' })
+  if (process.argv.includes('--perf')) {
+    async function bench(label) {
+      await page.waitForTimeout(1200)
+      await page.evaluate(() => (window.frames = []))
+      await page.waitForTimeout(3500)
+      console.log(
+        label,
+        await page.evaluate(() => {
+          let f = window.frames
+          return [
+            f.length,
+            f.at(-1),
+            f.length > 1 ? (f.at(-1)[2] - f[0][2]) / (f.length - 1) : null,
+          ]
+        }),
+      )
+    }
+    await bench('ground')
+    await page.getByTitle('Estate settings', { exact: true }).click()
+    await page.getByTitle('Exterior', { exact: true }).click()
+    await bench('exterior')
+  } else {
+    const shot = async (n) => {
+      await page.waitForTimeout(1200)
+      await page.screenshot({ path: '.test/3-' + n + '.png' })
+    }
+    const btn = async (title) => page.getByTitle(title, { exact: true }).click()
+    await page.locator('.houseClock').click()
+    await page.locator('.workModes button').first().click()
+    await page.locator('.houseClock').waitFor({state:'detached'})
+    await page.locator('.workModes button').nth(1).click()
+    assert.equal((await page.locator('.houseClock').innerText()).trim(),'Day')
+    assert.equal(await page.locator('.sceneTools').count(),0)
+    await shot('all')
+    const houseCanvas = page.locator('canvas.diorama')
+    await houseCanvas.focus()
+    await page.keyboard.press('t')
+    await page.waitForTimeout(1200)
+    await shot('overhead')
+    await page.keyboard.press('Home')
+    await page.waitForTimeout(1000)
+    await btn('Estate settings')
+    await btn('Exterior')
+    await shot('outside')
+    await btn('Walls: Full')
+    await btn('Walls: Hidden')
+    await btn('Walls: Partial')
+    await btn('Roof terrace')
+    await shot('studio')
+    await btn('Living floor')
+    await btn('Estate settings')
+    await page.locator('input[type=date]').fill('2026-09-15')
+    await btn('Estate settings')
+    await shot('party')
+    await btn('All floors')
+    await btn('Estate settings')
+    await page.getByText('Separate all floors').locator('input').check()
+    await btn('Estate settings')
+    await shot('exploded')
+    await btn('Estate settings')
+    await page.getByText('Separate all floors').locator('input').uncheck()
+    await btn('Estate settings')
+    await btn('Suites')
+    await shot('rooms')
+    await btn('Walls: Cutaway')
+    await shot('doors')
+    assert.equal(await page.getByTitle('All floors',{exact:true}).getAttribute('aria-pressed'),'true')
+    await btn('Walls: Full')
+    assert.equal(await page.getByTitle('Suites',{exact:true}).getAttribute('aria-pressed'),'true')
+    await btn('Walls: Hidden')
+    await btn('Walls: Partial')
+    await btn('Ground floor')
+    const draft = page.locator('#draft')
+    await draft.evaluate((el) => {
+      const clip = new DataTransfer()
+      clip.items.add(new File([new Uint8Array([1, 2])], 'mock.png', { type: 'image/png' }))
+      el.dispatchEvent(
+        new ClipboardEvent('paste', { bubbles: true, clipboardData: clip, cancelable: true }),
+      )
+    })
+    await page.locator('.teamDock img').waitFor()
+    await page.locator('.teamDock button:has(img)').click()
+    await page.locator('#draft').fill('A site')
+    await page.locator('#draft').press('Home')
+    await page.keyboard.type('make ')
+    assert.equal(await page.inputValue('#draft'), 'make A site')
+    await page.press('#draft', 'Enter')
+    await page.locator('.roster button').nth(1).click()
+    await page.getByRole('button', { name: 'Chat', exact: true }).last().click()
+    await page.fill('.talkBox textarea', 'hey')
+    await page.press('.talkBox textarea', 'Enter')
+    await page.getByText('Hello friend', { exact: true }).waitFor()
+    await shot('chat')
+    await page.fill('.talkBox textarea', 'Save this draft')
+    await btn('Follow this resident')
+    await shot('follow')
+    await page.locator('.stopFollow').click()
+    await page.locator('.roster button').nth(1).click()
+    await page.getByText('Miku done', { exact: true }).waitFor()
+    assert.equal(
+      await page.evaluate(() => window.calls.filter((x) => x.action === 'prompt').length),
+      1,
+    )
+    await shot('log')
+    await btn('Return to house')
+    await page.setViewportSize({ width: 620, height: 1080 })
+    await shot('portrait')
+    await btn('Estate settings')
+    await page.locator('summary').filter({ hasText: 'Scrapbook' }).click()
+    await page.getByText('Save this view').click()
+    await page.waitForFunction(() => localStorage.getItem('ely.photos3'))
+    await page.fill('#draft', 'apply edits')
+    await page.press('#draft', 'Enter')
+    await page.locator('.roster button').nth(1).click()
+    await page.getByRole('button', { name: 'Chat', exact: true }).last().click()
+    assert.equal(await page.inputValue('.talkBox textarea'), 'Save this draft')
+    await page.getByText('Allow once', { exact: true }).click()
+    await btn('Return to team')
+    await page.waitForFunction(() => window.decision === 'once')
+    await page.setViewportSize({ width: 1400, height: 860 })
+    await btn('Suites')
+    await page.locator('.houseClock').click()
+    await page.locator('.houseClock').click()
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-pose="Sleeping"]').length === 4,
+      null,
+      { timeout: 115000 },
+    )
+    await shot('sleep')
+    await page.locator('.workModes button').first().click()
+    await page.waitForSelector('.composer')
+  }
+  }
+  assert.deepEqual(errors, [])
+  console.log('pass')
+} finally {
+  console.log(errors)
+  await browser.close()
+}

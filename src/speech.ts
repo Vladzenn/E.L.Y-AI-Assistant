@@ -103,8 +103,8 @@ export function prepare(entry: Row): Promise<string> {
   )
     return entry.job
   const style = key === 'Custom' ? pref.customStyle : persona(key).style
-  const history=entry.oc?s.oc.history:s.history
-  const cache = 'ely.line.' + JSON.stringify([entry.oc?entry.session:s.thread, entry.key])
+  const history=entry.workplace?s.team.history:s.history
+  const cache = 'ely.line.' + JSON.stringify([entry.workplace?entry.session:s.thread, entry.key])
   const saved = JSON.parse(localStorage.getItem(cache) || 'null')
   if (!entry.retry && saved?.text === entry.text && saved.signature === signature) {
     Object.assign(entry, {
@@ -133,7 +133,7 @@ export function prepare(entry: Row): Promise<string> {
     ticket === generation &&
     key === pref.personality &&
     entry.voiceKey === key &&
-    (entry.oc?s.oc.history:s.history).includes(entry)
+    (entry.workplace?s.team.history:s.history).includes(entry)
   let section = 0
   const job = renderDialogue(
     entry.text,
@@ -294,7 +294,7 @@ export function speechStart() {
   })
   window.addEventListener('dialogue', (e) => {
     const entry = (e as CustomEvent).detail
-    if(pref.openCode !== !!entry.oc)return
+    if(pref.workplace !== !!entry.workplace || entry.workplace)return
     const text = normalize(entry.text)
     const translated = prepare(entry)
     if (

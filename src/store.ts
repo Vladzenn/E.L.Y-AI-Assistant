@@ -1,3 +1,5 @@
+import { normalizeFace } from './faceShapes'
+import {team} from './team'
 import { cue, cues, chime, stopEffects } from './sounds'
 import { portraitDefaults } from './renderStyles'
 import { quotaError, resetTime } from './usage'
@@ -7,14 +9,14 @@ import { publicItem, category, activity, approvalResult, delta, requestText } fr
 import { useSyncExternalStore } from 'react'
 import { initialize, rpc, host, listen, inputs, post, type Row } from './client'
 export const defaults = {
-  ocDir:'',ocSession:'',ocFolders:[] as string[],ocModel:'',ocVariant:'',ocAgent:'',
-  openCode:false,
-  openCompanion:true,
-  codexColor:'',
-  codexCharacter:'',
-  openCodeCharacter:'',
+  workplace:false,
+  houseFolder:'',
+  houseModel:'',
+  houseFree:true,
+  agentModels:{} as Record<string,string>,
+  agentNotes:{} as Record<string,string>,
+  houseMemory:{} as Record<string,string>,
   matchWorkHud:true,
-  openCodeColor:'#bba0ff',
   projects: [] as string[],
   cwd: '',
   model: '',
@@ -97,7 +99,7 @@ export const defaults = {
   idleMinutes: 10,
   workPages: true,
   proactive: false,
-  faceShape: 'Classic',
+  faceShape: normalizeFace(),
   iris: 'Natural',
   expression: 'Auto',
   autoPage: false,
@@ -106,9 +108,9 @@ export const defaults = {
   relation: 'Friend',
   hair: 'Long straight',
   glasses: 'Round',
-  outfit: 'Cloud hoodie',
+  outfit: 'Ribbon blazer',
   pin: 'Bunny',
-  trim: 'Monochrome',
+  trim: 'Mint',
   charm: 'None',
   earrings: 'Drops',
   motion: 70,
@@ -116,7 +118,7 @@ export const defaults = {
   split: 50,
   nav: 272,
   zoom: 100,
-  accent: '#83dafa',
+  accent: '#77e9e4',
   resumeAfterReset: true,
   auto: true,
   mute: false,
@@ -173,6 +175,10 @@ if (saved.renderer === 'Chibi') {
 export const pref: Settings = {
   ...defaults,
   ...saved,
+  workplace:saved.workplace ?? !!saved.openCode,
+  accent:saved.accent==='#c59bff'?defaults.accent:saved.accent || saved.codexColor || defaults.accent,
+  faceShape: normalizeFace(saved.faceShape),
+  outfit:['Ribbon blazer','Cloud hoodie','Ribbed pullover','Haori','Celestial','Flight suit'].includes(saved.outfit)?saved.outfit:defaults.outfit,
   split: saved.split === 39 || !Number.isFinite(saved.split) ? 50 : saved.split,
   ...(saved.effectsVersion === 2
     ? {}
@@ -196,8 +202,7 @@ if (!localStorage.getItem('ely.navigation.v2')) {
 }
 const rows = () => [] as Row[]
 export const state = {
-  nativeOpen:false,
-  oc:{id:pref.ocSession,dir:pref.ocDir,model:pref.ocModel,agent:pref.ocAgent,variant:pref.ocVariant,opening:!!pref.ocSession,ready:false,busy:false,sending:false,draft:'',pending:'',pendingId:'',error:'',phase:'Idle',cursor:'',files:[] as string[],folders:[] as string[],history:rows(),sessions:rows(),messages:rows(),models:rows(),agents:rows(),permissions:rows()},
+  team,
   notebook: false,
   mini: false,
   editHud: false,
@@ -258,7 +263,7 @@ export const state = {
 }
 export function workTint(){
   if(state.chatMode || state.notebook)return ''
-  return pref.openCode ? pref.openCodeCharacter || pref.openCodeColor : pref.codexCharacter || pref.codexColor
+  return pref.accent
 }
 export const hudTint=()=> (pref.matchWorkHud && workTint()) || pref.hudColor
 let version = 0,
@@ -289,6 +294,7 @@ export function useStore() {
 }
 export function save(p: Partial<Settings>) {
   Object.assign(pref, p)
+  if (Object.hasOwn(p, 'faceShape')) pref.faceShape = normalizeFace(p.faceShape)
   if (p.mute) stopEffects()
   if (pref.linkPersona) {
     if (p.chatPersona && !p.personality) pref.personality = p.chatPersona
@@ -338,7 +344,12 @@ export async function connect() {
     run(loadProjects())
     run(list())
     readLimits().catch(() => {})
-    if (state.thread) {
+    if(!state.thread&&recentKey){
+      try{
+        const pending=JSON.parse(localStorage.getItem(activeKey())||'null')
+        if(pending?.id&&Date.now()-pending.at<86400000&&!state.draft)await resume(pending.id)
+      }catch(e){fail(e)}
+    }else if (state.thread) {
       const { draft, files } = state
       await resume(state.thread)
       state.draft = draft
@@ -532,6 +543,33 @@ export function fetchThreads(filter: Row = {}, cursor?: string) {
   return job
 }
 let recentKey = ''
+const activeKey=()=>recentKey+'.active'
+function checkpointTurn(active:boolean){
+ if(!recentKey)return
+ try{
+ if(active&&state.thread)localStorage.setItem(activeKey(),JSON.stringify({id:state.thread,at:Date.now()}))
+ else localStorage.removeItem(activeKey())
+ }catch{}
+}
+export async function forkChat(separate=false){
+ if(locked()||!state.thread||!state.online)return
+ if(state.draft||state.files.length)throw Error('Save or send the current draft before branching.')
+ const id=state.thread
+ state.loading=true;refresh()
+ let cwd=pref.cwd,created=false,next=''
+ try{
+ if(separate){
+ cwd=await host('newWorktree',cwd)
+ if(!cwd)return
+ created=true
+ }
+ const r=await rpc('thread/fork',{threadId:id,cwd,excludeTurns:true,...await options(cwd)})
+ next=r.thread.id
+ }catch(e){throw Error(String(e)+(created?' The Git worktree remains at '+cwd:''))}
+ finally{state.loading=false;refresh()}
+ if(next){await resume(next);run(list())}
+}
+
 const previews = new Map<string, Row[]>()
 async function restoreRecents(account: Row) {
   state.conversationRevision++
@@ -739,6 +777,7 @@ export async function resume(id: string) {
       }
       if (t.error) record({ type: 'warning', text: t.error.message, id: t.id }, t.id, true, true)
     }
+    checkpointTurn(state.busy)
     state.opening = null
     for (const event of opening.events) events(event)
   } finally {
@@ -814,6 +853,7 @@ export async function send(spoken?: string) {
       state.title = text.slice(0, 85) || 'Attachments'
     }
     state.busy = true
+    checkpointTurn(true)
     const r = await rpc('turn/start', {
       approvalsReviewer: state.autoReview ? 'auto_review' : 'user',
       threadId: state.thread,
@@ -835,6 +875,27 @@ export async function send(spoken?: string) {
     state.loading = false
     refresh()
   }
+}
+export async function startReview(target:Row) {
+ if(!state.online||locked()||!pref.cwd) throw Error("Open an idle project conversation to start a review.")
+ state.loading=true
+ state.error=''
+ refresh()
+ try{
+  if(!state.thread){
+   opened(await rpc('thread/start',{cwd:pref.cwd,projectId:currentProject()?.id,...await options(pref.cwd)}))
+   state.title='Code review'
+  }
+  save({transcript:true})
+  state.busy=true
+  state.phase='Thinking'
+  const r=await rpc('review/start',{threadId:state.thread,target,delivery:'inline'})
+  if(state.busy){state.turn=r.turn.id;checkpointTurn(true)}
+ }catch(e){
+  state.busy=false
+  state.phase='Idle'
+  throw e
+ }finally{state.loading=false;refresh()}
 }
 export async function toggleReview() {
   if (state.changingReview || !state.online) return
@@ -1183,6 +1244,7 @@ export function events(x: Row) {
       window.dispatchEvent(new Event('newTurn'))
       state.turn = p.turn.id
       state.busy = true
+      checkpointTurn(true)
       state.phase = 'Thinking'
       sound('Thinking')
       break
@@ -1194,6 +1256,7 @@ export function events(x: Row) {
       } else if (p.turn.status === 'completed' && !notifyTask('A task finished.'))
         sound('Completed')
       state.busy = false
+      checkpointTurn(false)
       state.turn = ''
       state.phase =
         p.turn.status === 'failed' ? 'Error' : p.turn.status === 'completed' ? 'Completed' : 'Idle'
@@ -1244,6 +1307,7 @@ export function start() {
     },
     true,
   )
+  team.connect(host,refresh)
   listen(events)
   run(connect())
 }

@@ -593,9 +593,9 @@ try {
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Customize character' }).click()
   await page.getByText('Character studio').waitFor()
-  assert.equal(await page.getByLabel('Trim', { exact: true }).inputValue(), 'Monochrome')
+  assert.equal(await page.getByLabel('Trim', { exact: true }).inputValue(), 'Mint')
   assert.equal(await page.getByLabel('Hair', { exact: true }).locator('option').count(), 12)
-  assert.equal(await page.getByLabel('Clothing', { exact: true }).locator('option').count(), 23)
+  assert.equal(await page.getByLabel('Clothing', { exact: true }).locator('option').count(), 6)
   await page.getByRole('button', { name: 'Personality', exact: true }).click()
   await page.getByText(/A cool, deadpan anime detective/).waitFor({ state: 'attached' })
   const studio = page.getByRole('dialog')
@@ -640,6 +640,11 @@ try {
       list.map((o) => ['Low', 'Medium', 'High'].indexOf(o.text.split(' · ')[1])),
     )
   assert.equal(styles.length, 12)
+  const jaw = studio.getByLabel('Jaw width value', { exact: true })
+  const initialJaw = await jaw.inputValue()
+  await jaw.fill('73')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.preferences).faceShape.jawWidth), 73)
+  await jaw.fill(initialJaw)
   const bodyType=studio.getByLabel('Body type',{exact:true})
   await bodyType.selectOption('Chibi')
   await page.waitForFunction(()=>JSON.parse(localStorage.preferences).bodyType==='Chibi')
@@ -658,22 +663,14 @@ try {
   }
   await render.selectOption('Monochrome Anime')
   await nose.selectOption('Minimal')
-  for (const [shape, outfit] of Object.entries({
-    Classic: 'Ribbon blazer',
-    Round: 'Ribbed pullover',
-    Heart: 'Cloud hoodie',
-    Angular: 'Blazer',
-    Petite: 'Sailor',
-    Oval: 'Celestial',
-  })) {
-    await page.getByLabel('Face shape', { exact: true }).selectOption(shape)
-    await page.getByLabel('Clothing', { exact: true }).selectOption(outfit)
+  assert.equal(await page.getByLabel('Face shape',{exact:true}).count(),0)
+  for(const outfit of ['Ribbon blazer','Cloud hoodie','Ribbed pullover','Haori','Flight suit','Celestial']){
+    await page.getByLabel('Clothing',{exact:true}).selectOption(outfit)
     await page.waitForTimeout(95)
-    await page.locator('.avatarPreview').screenshot({ path: '.test/face-' + shape + '.png' })
+    await page.locator('.avatarPreview').screenshot({path:'.test/face-'+outfit+'.png'})
   }
-  await page.getByLabel('Face shape', { exact: true }).selectOption('Classic')
   await page.getByLabel('Hair', { exact: true }).selectOption('Long waves')
-  await page.getByLabel('Clothing').selectOption('Hoodie')
+  await page.getByLabel('Clothing').selectOption('Cloud hoodie')
   await page.waitForTimeout(250)
   await page.locator('.avatarPreview').screenshot({ path: '.test/hood.png' })
   await page.getByLabel('Renderer', { exact: true }).selectOption('ASCII')
@@ -690,7 +687,7 @@ try {
     'Hair clip': ['Bunny', 'Cross', 'None', 'Star'],
     Charm: ['Moon', 'Heart', 'None', 'Star'],
     Trim: ['Mint', 'Lilac', 'Honey', 'Monochrome', 'Sakura'],
-    Clothing: ['Celestial', 'Sailor', 'Hoodie', 'Turtleneck', 'Blazer'],
+    Clothing: ['Celestial', 'Haori', 'Cloud hoodie', 'Flight suit', 'Ribbon blazer'],
     Earrings: ['Hoops', 'None', 'Drops'],
   })) {
     for (const value of values) await page.getByLabel(name, { exact: true }).selectOption(value)
@@ -1240,7 +1237,7 @@ try {
   await setLanguage('Japanese', 'English')
   assert.equal(await page.evaluate(() => window.lastVoice), null)
   assert.equal((await turns()).length, calls.length)
-  await page.getByRole('button', { name: 'Work', exact: true }).click()
+  await page.getByRole('button', { name: 'Codex', exact: true }).click()
   assert.equal(await draft.inputValue(), 'Keep this private draft')
   console.log('Passed offline mode, local chat isolation and temporary memory')
   await page.setViewportSize({ width: 1360, height: 840 })
@@ -1334,7 +1331,7 @@ try {
   await page.getByText('Add alarm', { exact: true }).click()
   await page.getByTitle('Delete alarm').waitFor()
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Work', exact: true }).click()
+  await page.getByRole('button', { name: 'Codex', exact: true }).click()
   assert.deepEqual(errors, [])
   console.log(
     'Passed nine states, rapid typing, permissions, queue, virtualization and manual layout',

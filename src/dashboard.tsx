@@ -4,7 +4,7 @@ import { host, type Row } from './client'
 import { Tree, Editor, CanvasView, Reading, resolveNote } from './notes'
 import { AlarmClock, X, FolderOpen, Save } from 'lucide-react'
 
-export function Reminders() {
+export function Reminders({visible}:{visible:boolean}) {
   const ref = useRef<HTMLDialogElement>(null)
   const [items, set] = useState<Row[]>([]),
     [due, alert] = useState<Row[]>([]),
@@ -32,13 +32,13 @@ export function Reminders() {
   return (
     <>
       <button
-        title="Schedules and alarms"
+        hidden={!visible} title="Schedules and alarms"
         onClick={() => {
           void update()
           ref.current?.showModal()
         }}
       >
-        <AlarmClock />
+        <AlarmClock /> Alarms
         {due.length || ''}
       </button>
       <dialog className="alarms" ref={ref}>

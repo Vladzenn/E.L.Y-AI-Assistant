@@ -132,7 +132,7 @@ export function stylePalette(style: string, base: string[], tinted=false) {
       base[134],
       base[166],
       base[207],
-      base[229],
+      '#ceeaee',
       base[255],
     ],
     Manga: [

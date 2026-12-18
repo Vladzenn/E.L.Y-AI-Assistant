@@ -1,0 +1,768 @@
+.houseLayout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+  padding: 12px;
+  background: radial-gradient(ellipse at top left, var(--tint), transparent 60%), var(--bg);
+  --edge: color-mix(in srgb, var(--accent) 36%, var(--line));
+}
+.houseLayout .companion,
+.houseWorld,
+.houseNav button,
+.teamDock,
+.housePanel article {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.houseLayout .companion {
+  width: clamp(340px, 28vw, 510px);
+  padding: 0 10px 10px;
+  gap: 8px;
+  overflow: auto;
+}
+.houseLayout .companion .stage {
+  min-height: 128px;
+  padding: 3px 0;
+}
+.houseLayout .companion .dialogue {
+  margin: 0;
+  height: clamp(136px, 24%, 240px);
+  background: var(--tint);
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+}
+.houseLayout .companion .dialogue footer {
+  flex-wrap: wrap;
+}
+.houseNav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.houseNav button {
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  padding: 7px 0;
+  border-radius: 8px;
+  background: linear-gradient(var(--tint), transparent);
+}
+.houseNav button svg,
+.houseHead svg,
+.houseFoot svg,
+.providerLink {
+  color: var(--accent);
+}
+.houseNav button[aria-pressed='true'],
+.houseNav button:hover {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.houseWorld {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--bg);
+  overflow: hidden;
+}
+.houseHead,
+.houseFoot,
+.teamTools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.houseHead,
+.houseFoot {
+  padding: 0 14px;
+  background: var(--tint);
+  min-height: 44px;
+}
+.houseFoot {
+  min-height: 34px;
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+.housePanel {
+  overflow: auto;
+  padding: 20px;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.housePanel article,
+.housePanel details {
+  margin: 12px 0;
+  padding: 14px;
+  background: var(--tint);
+  border-radius: 8px;
+}
+.housePanel summary {
+  cursor: pointer;
+}
+.housePanel details button {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.teamDock {
+  flex: none;
+  padding: 7px;
+  background: var(--tint);
+  max-height: 42%;
+  overflow: auto;
+}
+.teamDock textarea,
+.housePanel textarea {
+  background: transparent;
+  border: none;
+  resize: none;
+  width: 100%;
+  height: 40px;
+  padding: 4px;
+}
+.housePanel textarea {
+  height: 60%;
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 12px;
+}
+.teamTools {
+  gap: 4px;
+}
+.teamTools select {
+  background: var(--surface);
+  padding: 5px 2px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.teamTools select {
+  min-width: 0;
+  flex: 1;
+}
+.teamTools button {
+  padding: 6px;
+}
+.teamDock [role='alert'] {
+  color: #ffc1bc;
+  overflow-wrap: anywhere;
+}
+.houseLayout.expanded .companion {
+  display: none;
+}
+.houseLayout.compact {
+  padding: 0;
+}
+.houseLayout.compact .companion {
+  width: 100%;
+}
+.compact .houseNav {
+  display: none;
+}
+@media (max-height: 730px) {
+  .houseNav button {
+    flex-direction: row;
+    padding: 6px 0;
+    font-size: 11px;
+  }
+  .houseLayout {
+    padding: 6px;
+    gap: 6px;
+  }
+  .houseLayout .companion {
+    gap: 4px;
+  }
+  .teamDock textarea {
+    height: 30px;
+  }
+}
+.portrait .houseLayout:not(.expanded):not(.compact) {
+  flex-direction: column;
+  overflow: auto;
+}
+.portrait .houseLayout .companion {
+  width: 100%;
+  min-height: 446px;
+  flex: 1;
+}
+.portrait .houseWorld {
+  min-height: 320px;
+}
+@media (max-width: 630px) {
+  .providerLink {
+    display: none;
+  }
+  .workModes {
+    padding: 4px;
+    overflow: auto;
+  }
+  .workModes button {
+    white-space: nowrap;
+  }
+  .houseLayout {
+    padding: 4px;
+  }
+}
+
+.portrait .houseLayout:not(.expanded):not(.compact) .companion {
+  min-height: 482px;
+}
+.portrait .houseNav button {
+  flex-direction: row;
+  padding: 6px 0;
+  font-size: 11px;
+}
+.portrait .houseLayout:not(.expanded) .houseWorld {
+  min-height: 250px;
+  flex: 0 0 clamp(250px, 35vh, 49vw);
+}
+.houseLayout .teamDock {
+  flex-shrink: 0;
+}
+.houseLayout .houseNav {
+  flex-shrink: 0;
+}
+.houseScene {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: size;
+  background: #26213a;
+}
+.diorama {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.diorama:active {
+  cursor: grabbing;
+}
+.houseClock,
+.talkBox {
+  background: #121120ed;
+  border: 1px solid #ffffff36;
+  border-radius: 12px;
+  box-shadow: 0 4px 24px #14082638;
+  color: #edeafa;
+  position: absolute;
+}
+.houseClock {
+  top: 10px;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  z-index: 2;
+}
+.houseClock {
+  left: 10px;
+  padding: 8px 11px;
+  font-size: 12px;
+}
+.houseClock svg {
+  width: 15px;
+  height: 15px;
+}
+.houseClock:hover:not(:disabled) {
+  background: #312848;
+}
+.houseScene .residentHit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  background: transparent !important;
+  align-items: flex-start;
+  padding: 0;
+  border: 0;
+  will-change: transform;
+}
+.residentHit[hidden] {
+  display: none;
+}
+.residentHit span {
+  background: #14101eef;
+  border-radius: 6px;
+  color: white;
+  box-shadow: 0 2px 4px #150c2640;
+  padding: 2px 6px;
+  font:
+    600 11px 'Segoe UI',
+    sans-serif;
+  border-bottom: 2px solid;
+  transform: translateY(-95%);
+}
+.residentHit:hover span {
+  background: #382854;
+  scale: 1.1;
+}
+.talking .residentHit {
+  pointer-events: none;
+  visibility: hidden;
+}
+.roster {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg);
+}
+.roster button {
+  background: var(--tint);
+  border: 1px solid var(--line);
+  justify-content: start;
+  gap: 8px;
+  padding: 6px 10px;
+  white-space: nowrap;
+  min-width: 0;
+}
+.roster button[aria-pressed='true'],
+.roster button:hover {
+  border-color: var(--accent);
+}
+.roster button > span + span {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+}
+.residentFace {
+  display: block;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  background-repeat: no-repeat;
+  image-rendering: auto;
+}
+.talkBox {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 10px;
+  width: min(570px, 96%);
+  max-height: 51%;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 12px;
+  overflow: auto;
+}
+.talkBox header,
+.agentTitle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.talkBox .teamDock {
+  background: none;
+  border: none;
+  max-height: none;
+  padding: 0;
+  border-radius: 0;
+}
+.talkBox textarea {
+  border-bottom: 1px solid #ffffff25;
+  padding-top: 9px;
+}
+.talkHistory {
+  overflow: auto;
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+.talkHistory:not(:empty) {
+  min-height: 42px;
+}
+.talkHistory b {
+  font-size: 12px;
+  color: var(--accent);
+}
+.talkHistory p {
+  margin: 3px 0 7px;
+}
+.talkBox .teamTools {
+  padding-top: 3px;
+}
+
+.backTeam {
+  background: var(--tint);
+  padding: 14px;
+  color: var(--accent);
+}
+.housePanel article select {
+  max-width: 80%;
+  margin: 6px;
+  background: var(--surface);
+}
+.housePanel article textarea {
+  height: 70px;
+  display: block;
+  margin-top: 5px;
+  background: var(--bg);
+}
+.sceneFault {
+  position: absolute;
+  top: 40%;
+  left: 15%;
+  width: 70%;
+}
+@container (max-height:360px) {
+  .talkBox {
+    max-height: 60%;
+    bottom: 2px;
+    padding: 2px 8px;
+  }
+  .talkBox textarea {
+    height: 30px;
+  }
+    .houseClock {
+    top: 3px;
+  }
+  .talkBox header button {
+    padding: 3px;
+  }
+  .talkBox .teamTools {
+    padding: 0;
+  }
+}
+@media (max-width: 1150px) {
+  .roster button {
+    padding: 4px;
+    gap: 4px;
+  }
+  .residentFace {
+    width: 34px;
+    height: 34px;
+  }
+  .roster {
+    gap: 3px;
+    padding: 5px;
+  }
+  .roster b {
+    font-size: 12px;
+  }
+}
+@media (max-width: 850px) {
+  .roster button {
+    flex-direction: column;
+    gap: 0;
+  }
+  .roster button > span + span {
+    text-align: center;
+    gap: 1px;
+  }
+  .roster small {
+    font-size: 10px;
+  }
+  .residentFace {
+    height: 29px;
+    width: 29px;
+  }
+}
+.portrait .houseLayout:not(.expanded) .houseWorld {
+  min-height: 365px;
+  flex-basis: clamp(365px, 45vh, 85vw);
+}
+
+.houseViewport {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.houseViewport[hidden] {
+  display: none;
+}
+.portrait .houseLayout:not(.compact):not(.pendingApproval):has(.houseViewport:not([hidden]) .talkBox) .companion {
+  display: none;
+}
+.portrait .houseLayout:not(.compact):not(.pendingApproval):has(.houseViewport:not([hidden]) .talkBox) .houseWorld {
+  flex: 1;
+  min-height: 0;
+}
+.talkBox header button {
+  font-size: 12px;
+}
+.housePanel article label {
+  display: block;
+  margin: 8px 0;
+}
+.houseWorld:has(.sceneFault) .residentHit {
+  display: none;
+}
+.talkBox .teamDock {
+  max-height: 70%;
+  flex-shrink: 0;
+}
+.houseHead small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.roster button > span + span {
+  min-width: 0;
+}
+.roster small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.housePanel article select {
+  min-width: 0;
+}
+.residentHit {
+  touch-action: manipulation;
+}
+.estateTools {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  display: grid;
+  background: #171426ef;
+  border: 1px solid #ffffff38;
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+  z-index: 2;
+}
+.estateTools button {
+  width: 32px;
+  min-height: 31px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: #e6e1f4;
+  font-size: 13px;
+}
+.estateTools svg {
+  width: 16px;
+  height: 16px;
+}
+.estateTools small {
+  font-size: 9px;
+}
+.estateTools button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--accent);
+}
+.residentHit em {
+  position: absolute;
+  bottom: calc(100% + 21px);
+  border-radius: 12px 12px 12px 3px;
+  padding: 6px 10px;
+  color: #221f31;
+  background: #fff7df;
+  font:
+    600 12px 'Segoe UI',
+    sans-serif;
+  box-shadow: 0 2px 7px #22162b50;
+  max-width: 152px;
+  white-space: normal;
+  width: max-content;
+  pointer-events: none;
+}
+.residentHit em:empty {
+  display: none;
+}
+.houseScene .residentHit span {
+  font-size: 10px;
+  padding: 1px 5px;
+}
+.diorama:focus {
+  outline: none;
+}
+@container (max-width:390px) {
+  .estateTools {
+    right: 3px;
+    top: 4px;
+  }
+  .estateTools button {
+    min-height: 24px;
+    width: 25px;
+  }
+}
+
+.dispatch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.dispatch select {
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.housePanel p {
+  user-select: text;
+}
+.houseLayout .teamDock {
+  max-height: 55%;
+}
+.houseLayout .teamDock textarea {
+  min-height: 40px;
+}
+.houseLayout .roster {
+  display: flex;
+  overflow: auto;
+}
+.roster button {
+  flex: 1;
+  min-width: 84px;
+}
+@media (min-width: 490px) {
+  .portrait .houseLayout:not(.expanded):not(.compact) .companion {
+    display: grid;
+    grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
+    grid-template-rows: minmax(152px, 1fr) auto;
+    min-height: 354px;
+    padding: 8px;
+    flex: 0 0 43%;
+  }
+  .portrait .houseLayout .companion .stage {
+    grid-area: 1/1;
+    min-width: 0;
+  }
+  .portrait .houseLayout .companion .dialogue {
+    grid-area: 1/2;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+  }
+  .portrait .houseLayout .houseNav {
+    grid-area: 2/1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .portrait .houseNav button {
+    font-size: 10px;
+    flex-direction: column;
+    padding: 3px 0;
+    overflow: hidden;
+  }
+  .portrait .houseLayout .teamDock,
+  .portrait .houseLayout .backTeam {
+    grid-area: 2/2;
+    max-height: 165px;
+    min-width: 0;
+  }
+  .portrait .houseLayout .teamTools {
+    gap: 3px;
+  }
+  .portrait .houseLayout .teamTools select {
+    min-width: 0;
+  }
+}
+.estateMenu {
+  position: absolute;
+  left: 10px;
+  top: 51px;
+  z-index: 7;
+  font-size: 12px;
+  max-width: calc(100% - 58px);
+  max-height: calc(100% - 60px);
+  overflow: auto;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  color: var(--fg);
+}
+.estateMenu.clean {
+  opacity: 0.45;
+}
+.estateMenu section {
+  padding: 10px;
+  width: 270px;
+  max-width: 100%;
+  line-height: 1.6;
+}
+.estateMenu button,
+.estateMenu summary {
+  padding: 6px;
+  cursor: pointer;
+}
+.estateMenu label,
+.estateMenu section > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 8px 0;
+}
+.estateMenu input,
+.estateMenu select {
+  max-width: 142px;
+  background: var(--tint);
+  color: inherit;
+  border: 1px solid var(--line);
+  padding: 4px;
+}
+.estateMenu svg {
+  width: 15px;
+  height: 15px;
+}
+.estateTools {
+  max-height: calc(100% - 62px);
+  overflow: auto;
+}
+
+.houseLayout .personalitySwitch {
+  display: none;
+}
+.houseLayout .dialogue .quote {
+  overflow: auto;
+  user-select: text;
+}
+@media (min-width: 490px) {
+  .portrait .houseLayout .companion > .quickHud {
+    left: 6px;
+    right: auto;
+    padding-right: 0;
+  }
+  .portrait .houseLayout .companion > .customize {
+    right: 62%;
+  }
+}
+.houseLayout .talkBox header {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.houseLayout .talkBox header button {
+  font-size: 12px;
+}
+.houseLayout .talkBox header small {
+  max-width: 20%;
+  overflow: hidden;
+}
+.houseLayout .talkBox .teamDock {
+  max-height: none;
+}
+.houseLayout .talkBox {
+  max-height: 62%;
+}
+.houseLayout .housePanel details p {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.houseLayout .teamTools select {
+  min-width: 0;
+}
+.houseLayout .houseViewport[hidden] {
+  display: none;
+}
+.houseLayout .roster button[aria-pressed='true'] {
+  background: var(--tint);
+}
+
+.stopFollow {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg);
+  padding: 8px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+}

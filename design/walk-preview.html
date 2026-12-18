@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Estate walk cycle</title
+  ><style>
+    body {
+      margin: 0;
+      background: #0b121f;
+      color: #e6edf5;
+      font: 15px system-ui;
+    }
+    main {
+      max-width: 1120px;
+      margin: 2vh auto;
+      padding: 0 14px;
+    }
+    header,
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+    }
+    h1 {
+      font-size: 22px;
+      font-weight: 600;
+    }
+    button,
+    select {
+      background: #1c3143;
+      color: inherit;
+      border: 1px solid #426073;
+      border-radius: 8px;
+      padding: 0.6em 1em;
+    }
+    input {
+      accent-color: #66dccc;
+    }
+    canvas {
+      width: 100%;
+      border-radius: 14px;
+    }
+    footer {
+      margin: 12px 0;
+      color: #a7bacd;
+    }
+    button {
+      cursor: pointer;
+    }
+  </style>
+  <main>
+    <header>
+      <h1>Estate walk cycle</h1>
+      <nav>
+        <button id="play">Pause</button
+        ><select id="speed" aria-label="Playback speed">
+          <option value="115">Normal speed</option>
+          <option value="230">Half speed</option>
+          <option value="460">Quarter speed</option></select
+        ><input id="step" aria-label="Step" type="range" min="0" max="7" value="0" /><output
+          id="index"
+        ></output>
+      </nav>
+    </header>
+    <canvas width="2240" height="1410"></canvas>
+    <footer>
+      Each row uses the same eight poses. Pause and drag the slider to compare foot contact, arm
+      swing and hair placement.
+    </footer>
+  </main>
+  <script>
+    const names = ['Ely', 'Miku', 'Teto', 'Neru'],
+      el = (id) => document.getElementById(id)
+    const pics = names.map((n) => {
+      const im = new Image()
+      im.src = '../src/actor' + n + '.png'
+      return im
+    })
+    const c = document.querySelector('canvas').getContext('2d')
+    let t = 0,
+      running = true,
+      prev = 0
+    function paint() {
+      c.fillStyle = '#142336'
+      c.fillRect(0, 0, 2240, 1410)
+      c.textAlign = 'center'
+      c.font = '26px system-ui'
+      c.fillStyle = '#b1c7dc'
+      const views = ['Front', 'Right', 'Rear right', 'Back', 'Rear left', 'Left', 'Overhead']
+      views.forEach((v, d) => c.fillText(v, 284 + 296 * d, 60))
+      pics.forEach((im, j) => {
+        const y = 112 + j * 322
+        c.fillStyle = ['#d0a2fa', '#6aefe3', '#ff8a9b', '#ffdb65'][j]
+        c.fillText(names[j], 76, y + 154)
+        for (let d = 0; d < 7; d++) {
+          const x = 284 + d * 296,
+            id = d === 6 ? 104 + t : 6 + 8 * d + t
+          c.fillStyle = '#0c1727'
+          c.beginPath()
+          c.ellipse(x, y + 250, 86, 17, 0, 0, 2 * Math.PI)
+          c.fill()
+          c.drawImage(im, (id % 8) * 256, Math.floor(id / 8) * 256, 256, 256, x - 136, y, 272, 272)
+        }
+      })
+      el('step').value = t
+      el('index').value = t + 1 + ' / 8'
+    }
+    function toggle(on) {
+      running = on
+      el('play').textContent = on ? 'Pause' : 'Play'
+    }
+    el('play').onclick = () => toggle(!running)
+    el('step').oninput = (e) => {
+      toggle(false)
+      t = +e.target.value
+      paint()
+    }
+    function tick(now) {
+      if (running && now - prev >= +el('speed').value) {
+        prev = now
+        t = (t + 1) % 8
+        paint()
+      }
+      requestAnimationFrame(tick)
+    }
+    Promise.all(pics.map((p) => p.decode())).then(() => {
+      paint()
+      requestAnimationFrame(tick)
+    })
+  </script>
+</html>

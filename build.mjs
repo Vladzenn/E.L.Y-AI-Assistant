@@ -4,6 +4,8 @@ await build({
   entryPoints: ['src/main.tsx'],
   outdir: 'dist',
   bundle: true,
+  loader: {'.png':'file','.woff2':'dataurl','.woff':'dataurl','.ttf':'dataurl'},
+  assetNames:'[name]',
   minify: true,
   legalComments: 'none',
   target: 'es2022',
@@ -13,3 +15,5 @@ await build({
   },
 })
 await copyFile('src/index.html', 'dist/index.html')
+
+await copyFile('design/Cascade.png','dist/Cascade.png')

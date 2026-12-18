@@ -1,3 +1,5 @@
+import { normalizeFace } from './faceShapes'
+import { FaceEditor } from './FaceEditor'
 import {workTint,hudTint} from './store'
 import { timings, inference } from './client'
 import { filters } from './voiceFilters'
@@ -730,11 +732,12 @@ function Cards() {
             try {
               const data = {
                 ...card(),
-                faceShape: 'Classic',
+                faceShape: normalizeFace(),
                 exaggeration: 1,
                 ...portraitDefaults,
                 ...JSON.parse(await f.text()),
               }
+              data.faceShape = normalizeFace(data.faceShape)
               if (data.renderer === 'Chibi') {
                 data.renderer = 'Vector'
                 data.bodyType = 'Chibi'
@@ -1229,14 +1232,7 @@ function Appearance() {
                 options={['Classic','Chibi'].map(x => [x])}
                 set={(bodyType) => save({ bodyType })} />
               {(category === 'All' || category === 'Face') && (
-                <Select
-                  name="Face shape"
-                  value={pref.faceShape}
-                  options={['Classic', 'Round', 'Heart', 'Oval', 'Angular', 'Petite'].map((x) => [
-                    x,
-                  ])}
-                  set={(faceShape) => save({ faceShape })}
-                />
+                <FaceEditor />
               )}
               {(category === 'All' || category === 'Face') && (
                 <Select

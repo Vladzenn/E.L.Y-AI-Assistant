@@ -14,28 +14,11 @@ export const cuts = [
 ]
 export const clothes = [
   ['Ribbon blazer'],
-  ['Ribbed pullover'],
   ['Cloud hoodie'],
-  ['Varsity'],
-  ['Crew neck'],
-  ['V-neck'],
-  ['Oxford shirt'],
-  ['Polo'],
-  ['Cardigan'],
-  ['Cable sweater'],
-  ['Roll neck'],
-  ['Suit jacket'],
-  ['Denim jacket'],
-  ['Zip hoodie'],
-  ['Track jacket'],
-  ['Trench coat'],
-  ['Blazer', 'Academy blazer'],
-  ['Sailor', 'Sailor club'],
-  ['Celestial', 'Moon mage'],
-  ['Hoodie', 'Neko hoodie'],
-  ['Turtleneck', 'Cyber knit'],
+  ['Ribbed pullover'],
   ['Flight suit'],
   ['Haori'],
+  ['Celestial', 'Moon mage'],
 ]
 type Path = (d: string, fill: number | null, stroke?: number, w?: number) => void
 type Oval = (x: number, y: number, a: number, b: number, v: number) => void
@@ -204,13 +187,14 @@ export function dress(
       } else {
         mirror(() => {
           path('M6 430 Q16 496 69 528 L49 499 L76 504 Q39 477 24 427Z', shadow, trim, 3)
-          path('M3 427 C82 372 88 403 77 457 Q55 470 3 438Z', shadow, trim, 3)
-          path('M12 433 Q39 414 62 425 Q36 425 20 437 L61 448 Q35 451 12 433', trim)
+          path('M3 426 C43 395 73 393 72 414 L65 452 Q59 465 3 438Z', shadow, trim, 3)
+          path('M12 430 Q36 414 62 420 Q36 423 21 433 L59 446 Q34 446 12 430', trim)
         })
         path('M237 418 Q250 414 263 418 L265 443 Q250 451 235 443Z', 51, trim, 3)
       }
       if (!sailor) {
-        path('M336 511 L393 504 L394 517 L337 524Z', 56, trim, 3)
+        path('M332 491 L395 484 L397 502 L334 509Z', 56, trim, 3)
+        path('M339 497 L366 494 M373 493 L390 491', null, 229, 3)
         oval(250, 578, 8, 8, trim)
       }
       return tie ? 412 : 432

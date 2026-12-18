@@ -30,7 +30,7 @@ export function Avatar({
   const ref = useRef<HTMLCanvasElement>(null)
   const pointer = useRef<{ x: number; y: number } | null>(null)
   const tilt = useRef(0)
-  const workPhase = live && pref.openCode ? state.oc.phase : live && state.busy && !state.requests.length ? state.phase : phase
+  const workPhase = live && pref.workplace ? state.team.phase : live && state.busy && !state.requests.length ? state.phase : phase
   const showHud =
     live && state.editHud ? true : state.mini ? pref.miniHud : !pref.hudHidden && pref.hud !== 'Off'
   const tracking =
@@ -307,7 +307,7 @@ export function Avatar({
     }
     const observer = new ResizeObserver(() => {
       const ratio = Math.min(
-        Math.max(vector ? 1 : 1.5, devicePixelRatio),
+        Math.max(vector && pref.performanceMode!=='Eco' ? 1.65 : 1.5, devicePixelRatio),
         (pixel ? 840 : vector ? 1440 : 2400) / Math.max(1, canvas.clientWidth, canvas.clientHeight),
       )
       canvas.width = Math.ceil(canvas.clientWidth * ratio)

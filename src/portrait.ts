@@ -1,3 +1,4 @@
+import { faceGeometry } from './faceShapes'
 import { paintNose } from './renderStyles'
 import { dress } from './wardrobe'
 // Cache fixed outlines. Moving features have per-frame coordinates.
@@ -265,52 +266,18 @@ export function sketch(
     2,
   )
   c.restore()
-  // Both cheeks use the same profile. All variants share eye, ear and temple anchors.
-  const [cheek, jaw, corner, chin] =
-    faceShape === 'Round'
-      ? [119, 109, 67, 345]
-      : faceShape === 'Heart'
-        ? [117, 94, 29, 350]
-        : faceShape === 'Oval'
-          ? [106, 94, 58, 367]
-          : faceShape === 'Angular'
-            ? [115, 111, 39, 359]
-            : faceShape === 'Petite'
-              ? [102, 88, 40, 339]
-              : [106, 99, 43, 356]
-  const edge = (d: number) => 250 + d
-  const contour =
-    'M123 163 Q127 68 242 67 Q384 70 377 163 L' +
-    edge(cheek) +
-    ' 257 C' +
-    edge(jaw) +
-    ' 307 ' +
-    edge(corner) +
-    ' ' +
-    (chin - 5) +
-    ' 250 ' +
-    chin +
-    ' C' +
-    edge(-corner) +
-    ' ' +
-    (chin - 5) +
-    ' ' +
-    edge(-jaw) +
-    ' 307 ' +
-    edge(-cheek) +
-    ' 257Z'
+  const { contour, shadow } = faceGeometry(faceShape)
   face = true
-  path(contour, full ? 259 : silhouette || neon ? 19 : 203, silhouette ? 105 : 231, 3)
+  path(
+    contour,
+    full ? 259 : silhouette || neon ? 19 : renderer === 'Monochrome Anime' ? 234 : 203,
+    silhouette ? 105 : 231,
+    3,
+  )
   c.save()
   c.clip(outlines.get(contour) ?? new Path2D(contour))
   path(
-    'M123 165 L' +
-      edge(-cheek + 14) +
-      ' 259 Q' +
-      edge(-jaw + 20) +
-      ' 301 245 ' +
-      chin +
-      ' L115 346Z',
+    shadow,
     full ? 258 : silhouette || neon ? 23 : 129,
   )
   if (cel) {
@@ -326,11 +293,15 @@ export function sketch(
   }
   c.restore()
   paintNose(c, look, full ? '#9c505a' : color(silhouette || neon ? 208 : 51), color(255))
-  if (chin > 350) path('M242 325 L257 324', null, 124, 2)
   for (const side of [-1, 1]) {
     c.save()
     c.translate(250, 0)
     c.scale(side, 1)
+    if (!chibi) {
+      c.translate(58, 220)
+      c.scale(0.97, 1.18)
+      c.translate(-58, -220)
+    }
     if (chibi) {
       c.translate(60, 220)
       c.scale(1.09, 1.34)
@@ -367,11 +338,12 @@ export function sketch(
       c.clip(new Path2D('M25 225 Q55 199 93 213 Q74 246 27 229Z'))
       const x = 58 + gaze * side,
         y = 220 + down
-      oval(x, y, 20, 22, 32)
+      oval(x, y, 22, 23, 32)
       oval(x, y - 3, 15, 15, iris === 'Trim' ? bright : iris === 'Ink' ? 63 : 140)
       oval(x, y - 3, 8, 12, 3)
       oval(x - side * 6, y - 9, 7, 6, 255)
-      oval(x + side * 7, y + 6, 3, 3, 255)
+      oval(x + side * 7, y + 6, 4, 3, 255)
+      oval(x + side * 11, y - 7, 2, 2, 251)
       c.restore()
       c.restore()
     }
@@ -399,11 +371,11 @@ export function sketch(
     c.restore()
   } else
     path(
-      (phase === 'Speaking' ? 'M234 ' : 'M225 ') +
+      (phase === 'Speaking' ? 'M234 ' : 'M229 ') +
         (300 - smile) +
         ' Q250 ' +
         (303 + smile * 0.5) +
-        (phase === 'Speaking' ? ' 266 ' : ' 275 ') +
+        (phase === 'Speaking' ? ' 266 ' : ' 271 ') +
         (300 - smile),
       null,
       silhouette || neon ? 216 : 32,
@@ -421,7 +393,7 @@ export function sketch(
     bangs === 'Natural'
       ? hair === 'Bob'
         ? 'Blunt'
-        : ['Pixie', 'Ponytail', 'Side part'].includes(hair)
+        : ['Pixie', 'Ponytail', 'Side part', 'Long straight'].includes(hair)
           ? 'Swept'
           : 'Wispy'
       : bangs
@@ -448,12 +420,12 @@ export function sketch(
     mirror(() => path('M7 54 Q49 80 57 148 M15 55 Q84 91 89 149', null, 117, 2))
   } else if (fringe === 'Swept') {
     path(
-      'M119 205 Q119 65 279 42 Q360 53 376 178 Q322 144 303 99 Q255 169 153 177 L185 152 Q136 169 119 205',
+      'M116 204 C111 112 203 35 257 39 C307 38 379 84 383 188 Q322 151 274 91 C250 131 193 156 145 180 L165 159 Q135 175 116 204',
       56,
       201,
       3,
     )
-    path('M144 149 Q181 72 280 54 M187 151 Q275 110 287 64 M312 75 Q327 118 356 144', null, 143, 3)
+    path('M141 157 Q179 82 252 55 M184 150 Q250 106 266 63 M288 68 Q313 124 362 154', null, 143, 3)
   } else {
     mirror(() => {
       path('M0 52 C45 43 57 144 98 178 Q50 155 32 118 L53 166 Q7 143 0 63', 58, 178, 2)
@@ -476,7 +448,7 @@ export function sketch(
     path(
       ahoge === 'Heart'
         ? 'M0 0 C-75 -52 -16 -72 0 -46 C19 -76 65 -43 0 0Z'
-        : 'M0 0 C-72 -27 -4 -103 27 -42 C-8 -85 -45 -23 0 0',
+        : 'M0 0 C-82 -21 -10 -114 45 -46 C8 -78 -52 -38 0 0',
       ahoge === 'Heart' ? null : 201,
       217,
       3,
@@ -497,10 +469,10 @@ export function sketch(
           ? 'M8 204 Q8 188 24 188 H104 Q120 188 118 204 L113 246 Q111 260 94 260 H32 Q13 260 12 243Z'
           : glasses === 'Cat-eye'
             ? 'M8 217 Q17 188 72 189 L132 173 L114 233 Q102 269 54 265 Q10 263 8 217Z'
-            : 'M8 224 C8 161 116 159 118 220 C120 295 10 294 8 224Z'
+            : 'M9 223 C10 164 111 164 112 220 C113 286 10 286 9 223Z'
       path(rim, null, 20, 4)
 
-      path('M116 214 L137 207 M8 220 Q3 215 -1 216', null, 20, 4)
+      path('M112 214 L137 207 M8 220 Q3 215 -1 216', null, 20, 4)
       path('M18 213 Q25 192 51 188 M89 255 L103 237', null, 160, 4)
       if (adjust && elapsed < 0.5) {
         c.globalAlpha = 0.55 * Math.sin(elapsed * Math.PI * 2)
