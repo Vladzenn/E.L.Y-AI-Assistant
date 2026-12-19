@@ -1,8 +1,20 @@
+import { speakResident, stop } from './speech'
+import { state as s } from './store'
 import { atlasRows } from './animation'
 import { EstateMenu } from './EstateMenu'
 import { estate, household, saveEstate } from './life'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Layers, PanelsTopLeft, MessagesSquare, Sun, Moon, Clock3, Sunset, X } from 'lucide-react'
+import {
+  Layers3,
+  Layers,
+  PanelsTopLeft,
+  MessagesSquare,
+  Sun,
+  Moon,
+  Clock3,
+  Sunset,
+  X,
+} from 'lucide-react'
 import { names, team as t } from './team'
 import { sheets, palette } from './sprites'
 import { openHouse, type CameraControls } from './houseView'
@@ -37,6 +49,7 @@ export function Diorama({
   const canvas = useRef<HTMLCanvasElement>(null)
   const controls = useRef<CameraControls | null>(null)
   const [fault, setFault] = useState(false)
+  const [, redraw] = useState(0)
   const [floor, setFloor] = useState(estate.floor)
   const previousFloor = useRef(estate.previousFloor)
   const [walls, setWalls] = useState(estate.walls)
@@ -48,6 +61,12 @@ export function Diorama({
   const [stamp, setStamp] = useState(new Date())
   const i = t.group ? -1 : names.indexOf(t.target)
   const recent = t.jobs.find((j) => j.agent === t.target)
+  useEffect(
+    () => () => {
+      if (s.current?.resident) stop()
+    },
+    [i],
+  )
   const thread = t.privateLines[t.target] || []
   useEffect(() => {
     const c = canvas.current!
@@ -163,22 +182,57 @@ export function Diorama({
       <div className="estateTools">
         {i < 0 && (
           <>
-            {['All floors', 'Ground floor', 'Living floor', 'Suites', 'Roof terrace'].map(
-              (v, k) => (
-                <button
-                  title={v}
-                  key={v}
-                  aria-pressed={floor === k}
-                  onClick={() => {
-                    if (walls === 1) setWalls(0)
-                    setFloor(k)
-                    controls.current?.reset()
-                  }}
-                >
-                  {!k ? <Layers /> : k}
-                </button>
-              ),
-            )}
+            {(
+              [
+                ['All floors', 0],
+                ['Roof terrace', 4],
+                ['Suites', 3],
+                ['Living floor', 2],
+                ['Ground floor', 1],
+              ] as const
+            ).map(([v, k]) => (
+              <button
+                title={v}
+                key={v}
+                aria-pressed={floor === k}
+                onClick={() => {
+                  if (walls === 1) setWalls(0)
+                  if (k) estate.spread = false
+                  setFloor(k)
+                  controls.current?.reset()
+                }}
+              >
+                {!k ? <Layers /> : k}
+              </button>
+            ))}
+            <button
+              title="Separate all floors"
+              aria-pressed={floor === 0 && estate.spread}
+              onClick={() => {
+                estate.spread = !(floor === 0 && estate.spread)
+                setFloor(0)
+                setWalls(0)
+                saveEstate()
+                redraw((x) => x + 1)
+                controls.current?.reset()
+              }}
+            >
+              <Layers3 />
+              <small>Split</small>
+            </button>
+            <button
+              title="Include floors below"
+              disabled={!floor}
+              aria-pressed={estate.below}
+              onClick={() => {
+                estate.below = !estate.below
+                saveEstate()
+                redraw((x) => x + 1)
+              }}
+            >
+              <Layers />
+              <small>Below</small>
+            </button>
           </>
         )}
         <button
@@ -273,7 +327,20 @@ export function Diorama({
             {(t.log ? thread : thread.slice(-2)).map((line, k) => (
               <div key={k}>
                 <b>{line.from}</b>
+                {line.from === t.target && (
+                  <button
+                    onClick={() =>
+                      s.current?.resident ? stop() : speakResident(line.from, line.text, false)
+                    }
+                  >
+                    {s.current?.resident ? 'Stop' : 'Read aloud'}
+                  </button>
+                )}
                 <Rich text={line.text} />
+                {s.current?.resident === line.from &&
+                  s.current?.text === line.text &&
+                  s.current?.subtitle &&
+                  s.current.subtitle !== line.text && <small>{s.current.subtitle}</small>}
               </div>
             ))}
             {t.pending.has(t.target) && <small>Replying...</small>}

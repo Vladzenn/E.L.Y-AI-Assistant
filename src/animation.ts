@@ -5,7 +5,10 @@ export function spriteFrame(direction: number, over: boolean, step: number, acti
   if (over) {
     if (action === 1) return 101
     if (action === 2 || action === 6) return 102
-    if (action >= 3) return 103
+    if (action === 3) return 103
+    if (action === 7) return 97
+    if (action === 4) return 98
+    if (action === 5) return 99
     return step < 0 ? 100 : 104 + (step % 8)
   }
   if (action === 1) return 96

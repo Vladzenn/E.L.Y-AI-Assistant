@@ -19,7 +19,7 @@ sealed partial class Desktop
             if (chatView != null)
             {
                 chatView.Visible = false;
-                if (chatView.CoreWebView2 is { } core) core.IsMuted = true;
+                if (chatView.CoreWebView2 is { } core) { core.IsMuted = true; await core.TrySuspendAsync(); }
             }
             return;
         }
@@ -37,6 +37,7 @@ sealed partial class Desktop
         if (IsDisposed || chatBounds.IsEmpty || chatView == null) return;
         chatView.Bounds = chatBounds;
         chatView.BringToFront();
+        chatView.CoreWebView2.Resume();
         chatView.Visible = true;
         chatView.CoreWebView2.IsMuted = false;
     }

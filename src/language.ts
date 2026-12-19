@@ -3,8 +3,8 @@ import { host } from './client'
 import { pref } from './store'
 import { subtitles } from './filter'
 
-export function japaneseAudio() {
-  return pref.engine === 'Voicevox' || (pref.engine === 'Kokoro' && /^j[fm]_/.test(pref.kokoro))
+export function japaneseAudio(settings=pref) {
+  return settings.engine === 'Voicevox' || (settings.engine === 'Kokoro' && /^j[fm]_/.test(settings.kokoro))
 }
 const kana = /[ぁ-んァ-ヶ一-龯]/
 const readings: Record<string, string> = {

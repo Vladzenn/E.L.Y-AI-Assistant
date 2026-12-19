@@ -16,6 +16,7 @@ try {
       'data:image/png;base64,' + fs.readFileSync('design/sleep-full.png').toString('base64'),
     )
     urls.push('data:image/png;base64,' + fs.readFileSync('src/overhead.png').toString('base64'))
+    urls.push("data:image/png;base64,"+fs.readFileSync("design/Heads.png").toString("base64"))
     const data = await page.evaluate(
       async ({ name, urls }) => {
         const canvas = (w, h) => {
@@ -127,6 +128,7 @@ try {
         const actor = ['Ely', 'Miku', 'Teto', 'Neru'].indexOf(name)
         for (let v = 0; v < 4; v++) sleep(actor, v, 48 + v)
         for (let a = 0; a < 4; a++) top(actor, a, 52 + a)
+        sources[4](actor,3,4)
         return bakeCast(atlas, actor, canvas)
       },
       { name, urls },

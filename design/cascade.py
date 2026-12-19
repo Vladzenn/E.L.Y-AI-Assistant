@@ -169,10 +169,6 @@ def furnish(name,x,z,w,d,c):
     if name=='seat':
         solid(x,.32,z,w,.6,d,jade,radius=.29)
         solid(x,.73,z+.41,w,.88,.16,jade)
-    if name=='pool':
-        solid(x,.26,z,w,.48,d,ivory,radius=.21)
-        solid(x,.51,z,w-.26,.052,d-.27,'319db7',radius=.19)
-        for j in range(18):solid(x+rng.uniform(-4.9,4.9),.54,z+rng.uniform(-.97,.97),.74,.01,.024,sky)
     if name=='pergola':
         for a in [-1,1]:
             for b in [-1,1]:solid(x+a*w*.48,1.52,z+b*d*.47,.136,3.04,.136,metal)

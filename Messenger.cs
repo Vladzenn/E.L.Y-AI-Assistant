@@ -21,6 +21,7 @@ sealed partial class Desktop
         Controls.Add(view);
         await view.EnsureCoreWebView2Async(env);
         var core = view.CoreWebView2;
+        core.IsMuted=messengerBounds.IsEmpty;
         core.Settings.IsWebMessageEnabled=false;
         core.Settings.AreHostObjectsAllowed=false;
         core.Settings.AreDevToolsEnabled=false;
@@ -39,7 +40,7 @@ sealed partial class Desktop
             messengerBounds = Rectangle.Empty;
             if(messenger != null) {
                 messenger.Visible=false;
-                if(messenger.CoreWebView2 is {} hidden) hidden.IsMuted=true;
+                if(messenger.CoreWebView2 is {} hidden){ hidden.IsMuted=true; if(watchedThread.Length==0)await hidden.TrySuspendAsync(); }
             }
             return;
         }
@@ -50,6 +51,7 @@ sealed partial class Desktop
         if(IsDisposed || messengerBounds.IsEmpty || messenger == null) return;
         messenger.Bounds=messengerBounds;
         messenger.BringToFront();
+        messenger.CoreWebView2.Resume();
         messenger.Visible=true;
         messenger.CoreWebView2.IsMuted=false;
     }
@@ -110,6 +112,61 @@ sealed partial class Desktop
           })()
           """);
         if (core.Source != start || !messenger.Visible) return null;
+        return JsonSerializer.Deserialize<JsonElement?>(json);
+    }
+    string watchedThread = "";
+    async Task<JsonElement?> WatchMessenger(JsonElement data)
+    {
+        var id = data.GetString() ?? "";
+        watchedThread = id;
+        if (id.Length == 0)
+        {
+            if (messengerBounds.IsEmpty && messenger?.CoreWebView2 is {} idle)
+                await idle.TrySuspendAsync();
+            return null;
+        }
+        try { await (messengerStart ??= StartMessenger()); }
+        catch { messenger?.Dispose(); messenger=null; messengerStart=null; throw; }
+        if (id != watchedThread || messenger?.CoreWebView2 is not {} core) return null;
+        core.Resume();
+        if (!FacebookPage(core.Source)) return null;
+        var start = core.Source;
+        var json = await core.ExecuteScriptAsync($$"""
+          (() => {
+            if (!['www.facebook.com','facebook.com'].includes(location.hostname)) return null;
+            const id={{JsonSerializer.Serialize(id)}};
+            const route=p=>p.match(/^\/messages\/(?:(?:e2ee|archived|requests|filtered)\/)*t\/([a-zA-Z0-9._-]+)(?:\/|$)/)?.[1];
+            const link=Array.from(document.querySelectorAll('a[href*="/messages/"]')).find(a=>route(a.pathname)===id);
+            const current=route(location.pathname);
+            const open=current===id || (!current && !!link?.closest('[aria-current="page"],[aria-selected="true"]'));
+            // Keep text in the Facebook page. Only send an opaque change indicator.
+            const stamp=value=>{
+              let h=17;
+              for(const c of value)h=(31*h+c.charCodeAt(0))|0;
+              return String(h)
+            };
+            if(open){
+              const list=document.querySelector('main [role="log"],[role="main"] [role="log"],main [role="grid"],[role="main"] [aria-label^="Messages in" i]');
+              if(list && !list.querySelector('a[href*="/messages/"]')){
+                const nodes=Array.from(list.querySelectorAll('[role="row"],[data-message-id],[role="listitem"]'));
+                const last=nodes.at(-1);
+                const bubble=last?.querySelector('[dir="auto"]');
+                if(bubble){
+                  const rect=bubble.getBoundingClientRect(),frame=list.getBoundingClientRect();
+                  const outgoing=[last,...last.querySelectorAll('[aria-label]')].some(n=>/^(you (sent|replied)|sent by you|you:)/i.test(n.getAttribute('aria-label')||''));
+                  const incoming=!outgoing && rect.width>0 && rect.left-frame.left < frame.width*.28 && rect.left-frame.left+12<frame.right-rect.right;
+                  return {open,source:'row',incoming,key:stamp(last.dataset.messageId||nodes.slice(-3).map(n=>n.querySelector('[dir="auto"]')?.textContent).join('|'))};
+                }
+              }
+            }
+            if(!link)return null;
+            const row=link.closest('[role="row"]')||link;
+            const incoming=!!row.querySelector('[aria-label*="unread" i],[data-testid="unread"]')||/\bunread\b/i.test(row.getAttribute('aria-label')||link.getAttribute('aria-label')||'');
+            const preview=Array.from(link.querySelectorAll('[dir="auto"]')).filter(n=>!n.querySelector('[dir="auto"]')&&!n.closest('time,abbr')).map(n=>n.textContent).slice(0,2).join('|');
+            return {open,source:'sidebar',incoming,key:stamp(preview)};
+          })()
+          """);
+        if (watchedThread != id || core.Source != start) return null;
         return JsonSerializer.Deserialize<JsonElement?>(json);
     }
 }

@@ -224,7 +224,7 @@ sealed partial class Desktop : Form
                 }
                 var name = uri.AbsolutePath.TrimStart('/');
                 var stream = uri.Host == "ely.local" ? Assembly.GetExecutingAssembly().GetManifestResourceStream(name) : null;
-                var mime = name.EndsWith(".png") ? "image/png" : name.EndsWith(".js") ? "text/javascript" : name.EndsWith(".css") ? "text/css" : "text/html";
+                var mime = name.EndsWith(".ogg") ? "audio/ogg" : name.EndsWith(".png") ? "image/png" : name.EndsWith(".js") ? "text/javascript" : name.EndsWith(".css") ? "text/css" : "text/html";
                 args.Response = environment.CreateWebResourceResponse(stream, stream == null ? 404 : 200, stream == null ? "Missing" : "OK", "Content-Type: " + mime + "; charset=utf-8\r\nCache-Control: no-store");
             };
             core.NavigationStarting += (_, a) => a.Cancel = a.Uri != "https://ely.local/index.html";
@@ -325,6 +325,7 @@ sealed partial class Desktop : Form
             object? value = null;
             switch (msg.GetProperty("op").GetString())
             {
+                case "messengerWatch": value=await WatchMessenger(msg.GetProperty("data")); break;
                 case "messengerBounds": await PositionMessenger(msg.GetProperty("data")); break;
                 case "messengerSnapshot": value=await MessengerSnapshot(msg.GetProperty("data")); break;
                 case "messengerHome": messenger?.CoreWebView2?.Navigate("https://www.facebook.com/messages/"); break;

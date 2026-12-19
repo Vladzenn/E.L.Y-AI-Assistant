@@ -1,7 +1,7 @@
 import * as T from 'three'
 import dog from './actorNano.png'
 import { petSpots, pathBetween, type Point, type Station } from './residentRoutes'
-import { estate, remember, today, household, milestone } from './life'
+import { estate, remember, today, milestone } from './life'
 import { soundscape } from './soundscape'
 export function lifeScene(
   scene: T.Scene,
@@ -199,15 +199,13 @@ export function lifeScene(
         precipitation.attributes.position.needsUpdate = true
       }
       const night = hour < 6 || hour >= 23
-      if (household.greet && !night) delay = 0
       if (!steps.length && leap <= 0 && (delay -= dt) <= 0) {
         const choices = [1, 2, 1, 3, 4, 0, 3, 1]
         const next = night ? 0 : choices[index++ % choices.length]
         let dest = petSpots[next]
         if (next === 1 && people.some((p) => p.loc.distanceTo(new T.Vector3(-1, 0, 7.28)) < 0.56))
           dest = petSpots[3]
-        if (!night && (index % 3 === 0 || household.greet)) {
-          household.greet = false
+        if (!night && index % 3 === 0) {
           const friend = people.find(
             (p) => !p.steps.length && !p.loc.y && Math.abs(p.loc.x) < 7 && p.home.pose !== 'Eating',
           )

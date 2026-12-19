@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>E.L.Y</AssemblyName>
     <Product>E.L.Y</Product>
-    <Version>3.0.0</Version>
+    <Version>3.0.1</Version>
     <ApplicationIcon>ELY.ico</ApplicationIcon>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
@@ -20,7 +20,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" />
     <PackageReference Include="System.Speech" Version="10.0.0" />
-    <EmbeddedResource Include="dist\main.js;dist\main.css;dist\index.html;dist\actorEly.png;dist\actorTeto.png;dist\actorNeru.png;dist\actorMiku.png;dist\actorNano.png;dist\Cascade.png" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="dist\main.js;dist\main.css;dist\index.html;dist\actorEly.png;dist\actorTeto.png;dist\actorNeru.png;dist\actorMiku.png;dist\actorNano.png;dist\birds.ogg;dist\rain.ogg" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="kokoro_worker.py" LogicalName="kokoro_worker.py" />
   </ItemGroup>
   <Target Name="SkipWpf" BeforeTargets="ResolveAssemblyReferences"><ItemGroup><Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'"/></ItemGroup></Target>

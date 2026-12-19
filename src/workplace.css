@@ -766,3 +766,12 @@
   border: 1px solid var(--edge);
   border-radius: 18px;
 }
+
+.estateSound {max-width:540px;margin:auto;padding:14px}
+.estateSound label{display:grid;grid-template-columns:minmax(110px,1fr) minmax(66px,1fr) 46px;gap:10px;align-items:center;padding:12px 0}
+.estateSound input[type=range]{width:100%;min-width:0}
+.estateSound button{margin-right:6px}
+.estateTools{max-height:calc(100% - 20px);scrollbar-width:thin}
+.estateTools button{min-height:26px}
+.houseScene .residentHit:has(em:not(:empty)){z-index:3;overflow:visible}
+.houseScene .residentHit em{max-width:min(215px,50vw);line-height:1.34;text-align:left;left:50%;transform:translateX(-50%);white-space:normal;overflow:visible}

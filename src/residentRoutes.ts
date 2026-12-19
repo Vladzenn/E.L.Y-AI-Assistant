@@ -85,7 +85,7 @@ const outdoor = [
   station('Fountain', Math.PI / 2, ...garden, pt(-4.28, 7.28), pt(-4.28, 10.6)),
   station('Garden', Math.PI, ...lawn, pt(12.98, 10.6), pt(12.98, 5)),
   station('Roof garden', Math.PI, ...terrace, roof(-5, -4)),
-  station('Pool terrace', Math.PI, ...living, at(6, -3), at(6, 6.45), at(4, 6.45)),
+  station('Balcony', Math.PI, ...living, at(6, -3), at(6, 6.45), at(4, 6.45)),
 ]
 const wings = [
   station('Library', Math.PI, ...foyer, pt(-1, 1.5), pt(4.76, 1.5), pt(5.4, 0.36)),

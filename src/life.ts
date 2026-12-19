@@ -149,7 +149,7 @@ const local: Record<string, string[][]> = {
     ['How’s that sketch coming along?', 'Almost there. I’m fixing the hands.'],
     ['Did you water the herbs?', 'Just the basil. The mint is fine.'],
     ['Where’s Nano?', 'Asleep under the table.'],
-    ['I found our old photos.', 'Let’s put them in the scrapbook.'],
+    ['I found our old photos.', 'Let’s frame the one with Nano.'],
     ['Any plans for tomorrow?', 'A walk before breakfast sounds good.'],
     ['The hallway smells amazing.', 'Fresh laundry. I changed the sheets.'],
     ['Do we have lemons?', 'Two left in the fridge.'],
@@ -186,7 +186,75 @@ const local: Record<string, string[][]> = {
     ['Another rematch?', 'Best of five this time.'],
   ],
 }
-const used: string[] = []
+// Each invitation branches into a plan and an answer from the initiator.
+const invitations = [
+  ['bake some bread', 'try the cinnamon swirl', 'save a slice for breakfast'],
+  ['record a duet', 'start with the harmony', 'warm up first'],
+  ['go for a walk', 'take the long way home', 'bring an umbrella'],
+  ['watch a mystery', 'guess the ending halfway through', 'hide the remote from Nano'],
+  ['make a playlist', 'pick one song each', 'start with that old demo'],
+  ['sketch the garden', 'draw it in ink', 'try a sunset version'],
+  ['make pancakes', 'try lemon and sugar', 'flip them this time'],
+  ['practice piano', 'play the bridge slowly', 'record a take'],
+  ['paint mugs', 'use the blue glaze', 'sign the bottoms'],
+  ['build a blanket fort', 'use the big cushions', 'leave room for Nano'],
+  ['play cards', 'try a new game', 'keep score on paper'],
+  ['have a picnic', 'pack strawberry sandwiches', 'sit under the trees'],
+  ['make iced tea', 'add fresh mint', 'freeze some lemon slices'],
+  ['try a puzzle', 'sort the corners first', 'leave it out overnight'],
+  ['take some photos', 'use the garden as a backdrop', 'set the timer'],
+  ['plant some herbs', 'start with basil', 'paint little signs'],
+  ['practice that dance', 'slow the music down', 'move the chairs first'],
+  ['watch the stars', 'look for Orion', 'take blankets up to the roof'],
+  ['write a song', 'start with the chorus', 'use that rhyme from yesterday'],
+  ['make dumplings', 'try two fillings', 'fold them by hand'],
+  ['swap books', 'use our favorite bookmarks', 'leave notes in the margins'],
+  ['learn a magic trick', 'try the disappearing coin', 'practice in the mirror'],
+  ['design stickers', 'draw tiny versions of us', 'make a shiny set'],
+  ['make a time capsule', 'include a letter each', 'open it next spring'],
+  ['try origami', 'fold a whole flock', 'hang them by the window'],
+  ['make a new dessert', 'use up the berries', 'taste it before dinner'],
+  ['do karaoke', 'pick songs for each other', 'finish with a duet'],
+  ['rearrange the shelves', 'sort everything by color', 'leave space for plants'],
+  ['write postcards', 'draw the house on them', 'send one to ourselves'],
+  ['make soup', 'roast the tomatoes first', 'bake some croutons'],
+  ['learn chess', 'play without a timer', 'start with a short game'],
+  ['go cloud watching', 'name the weird ones', 'sketch our favorites'],
+]
+const plans = invitations.map(([idea, a, b]) =>
+  [
+    'Want to ' + idea + '?',
+    'We could ' + idea + ' later.',
+    'Still up to ' + idea + ' tonight?',
+    'I have an idea. Let?s ' + idea + '.',
+    'When can we ' + idea + '?',
+    'How about we ' + idea + ' tomorrow?',
+  ].flatMap((q) =>
+    [a, b].flatMap((first, i) => {
+      const next = i ? a : b
+      return [
+        [q, 'Sure! Can we ' + first + '?', 'Yes! And let?s ' + next + '.'],
+        [
+          q,
+          'Only if we ' + first + '.',
+          'Deal. I wanted to ' + next + ', too.',
+          'I was hoping you?d say that.',
+        ],
+        [
+          q,
+          'I was thinking we could ' + first + '.',
+          'Good call. Should we ' + next + '?',
+          'Absolutely.',
+        ],
+      ]
+    }),
+  ),
+)
+const cooldown = 3 * 3600000
+let used: Record<string, number> = {}
+try {
+  used = JSON.parse(localStorage.getItem('ely.banter') || '{}') || {}
+} catch {}
 export function conversation(
   a: number,
   b: number,
@@ -211,45 +279,29 @@ export function conversation(
           : local[pose] ||
             local[other] ||
             (/pond|Pergola/.test(pose) ? local.Garden : score >= 4 ? local.Friends : null)
-  const recent = estate.journal.slice(0, 14)
-  const fresh = (lines: string[][]) =>
-    lines.filter(([first]) => !recent.some((line) => line.includes(first)) && !used.includes(first))
-  const options = fresh(pool || [])
-  const choices = options.length ? options : fresh(local.SmallTalk)
-  const pair = choices.length
-    ? choices[Math.floor(Math.random() * choices.length)]
-    : local.SmallTalk[k % local.SmallTalk.length]
-  used.unshift(pair[0])
-  used.length = Math.min(10, used.length)
-  return pair
-}
-export const household = {
-  follow: -1,
-  invite: 0,
-  capture: false,
-  photos: [] as { date: string; title: string; image: string }[],
-  greet: false,
-}
-try {
-  household.photos = JSON.parse(localStorage.getItem('ely.photos3') || '[]')
-} catch {}
-export function savePhoto(source: HTMLCanvasElement, title: string) {
-  const c = document.createElement('canvas')
-  c.width = 480
-  c.height = Math.max(120, Math.min(400, Math.round((480 * source.height) / source.width)))
-  c.getContext('2d')!.drawImage(source, 0, 0, c.width, c.height)
-  household.photos.unshift({
-    date: dayKey(new Date()),
-    title,
-    image: c.toDataURL('image/jpeg', 0.82),
-  })
-  household.photos.length = Math.min(12, household.photos.length)
-  try {
-    localStorage.setItem('ely.photos3', JSON.stringify(household.photos))
-  } catch {
-    household.photos.pop()
+  const now = Date.now()
+  const available = (lines: string[]) => !(now - used[lines.join('|')] < cooldown)
+  const topics = plans
+    .map((_, i) => i)
+    .sort((a, b) => (used['topic' + a] || 0) - (used['topic' + b] || 0))
+  let options = (pool || []).filter(available)
+  if (!options.length) options = local.SmallTalk.filter(available)
+  let topic = -1
+  if (!options.length) {
+    topic = topics.find((i) => plans[i].some(available)) ?? -1
+    if (topic < 0) return []
+    options = plans[topic].filter(available)
   }
+  const lines = options[Math.floor(Math.random() * options.length)]
+  if (topic >= 0) used['topic' + topic] = now
+  used[lines.join('|')] = now
+  for (const key in used) if (now - used[key] >= cooldown) delete used[key]
+  try {
+    localStorage.setItem('ely.banter', JSON.stringify(used))
+  } catch {}
+  return lines
 }
+export const household = { follow: -1 }
 export function previousActivity() {
   try {
     const value = JSON.parse(localStorage.getItem('ely.place3') || 'null')

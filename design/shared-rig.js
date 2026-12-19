@@ -27,6 +27,11 @@ function bakeCast(atlas, actor, canvas) {
     c.beginPath()
     c.rect(0, 0, 256, 256)
     c.clip()
+    if (actor === 1 && id < 96) {
+      c.translate(128, 236)
+      c.scale(0.91, 0.91)
+      c.translate(-128, -236)
+    }
     draw()
     c.restore()
   }
@@ -271,51 +276,96 @@ function bakeCast(atlas, actor, canvas) {
         } else layer(pic)
       })
   }
-  for (let v = 0; v < 4; v++) {
-    cell(96 + v, () => {
-      if (ely) reflect()
-      layer(source(48 + v))
-    })
-    cell(100 + v, () => layer(source(52 + v), null, 0, -10))
+
+  cell(96, () => {
+    if (ely) reflect()
+    layer(source(48))
+  })
+  cell(101, () => layer(source(53), null, 0, -10))
+  const crown = source(4)
+  function top(phase = 0) {
+    c.save()
+    c.translate(128 + Math.sin(phase) * 3, 118 + Math.cos(phase * 2) * 2)
+    c.rotate(0.038 * Math.sin(phase))
+    const scale = [0.89, 0.84, 0.86, 0.93][actor]
+    c.scale(neru ? -scale : scale, scale)
+    c.drawImage(crown, -128, -136)
+    c.restore()
+    if (ely) {
+      c.save()
+      c.translate(48 + Math.sin(phase) * 3, 85)
+      c.clip(new Path2D('M6 3Q16 0 23 12Q36 -2 43 10L38 26Q41 45 23 45Q8 44 10 26Z'))
+      c.drawImage(source(52), 55, 104, 54, 52, 0, 0, 48, 46)
+      c.restore()
+    }
   }
-  for (let k = 0; k < 8; k++)
-    cell(104 + k, () => {
-      const phase = (k * Math.PI) / 4
-      for (const s of [-1, 1]) {
-        const x = 128 + s * 16,
-          y = 209 + s * Math.cos(phase) * 8
-        stroke(
-          [
-            [x, 171],
-            [x, y],
-          ],
-          27,
-          ink,
-        )
-        stroke(
-          [
-            [x, 171],
-            [x, y],
-          ],
-          21,
-          boots,
-        )
-        stroke(
-          [
-            [x - 5, y - 2],
-            [x + 4, y - 2],
-          ],
-          3,
-          trim,
-        )
-        arm(128 + s * 40, 149, s * 13, 25 - s * Math.cos(phase) * 13, false)
+  cell(100, () => top())
+  for (let k = 0; k < 8; k++) cell(104 + k, () => top((k * Math.PI) / 4))
+  for (const id of [97, 98, 99, 102, 103])
+    cell(id, () => {
+      if (id === 103) layer(source(55), 'M63 156H193V250H63Z')
+      if (id === 102) {
+        c.fillStyle = '#fff3db'
+        c.beginPath()
+        c.ellipse(128, 202, 42, 37, 0, 0, 7)
+        c.fill()
+        c.lineWidth = 4
+        c.strokeStyle = ink
+        c.stroke()
+        c.fillStyle = '#e9aa43'
+        c.beginPath()
+        c.arc(128, 203, 27, 0, 7)
+        c.fill()
+        c.fillStyle = '#e7584e'
+        c.beginPath()
+        c.arc(136, 207, 8, 0, 7)
+        c.fill()
       }
-      layer(
-        source(52),
-        'M0 0H256V213H192L187 166L167 160L156 184L162 191Q128 214 94 191L100 184L89 160L69 166L64 213H0Z',
-        Math.sin(phase) * 1.6,
-        -12,
-      )
+      if (id === 97) {
+        c.fillStyle = ink
+        c.fillRect(7, 170, 242, 74)
+        for (let i = 0; i < 17; i++) {
+          const x = 10 + i * 14
+          c.fillStyle = '#fff6eb'
+          c.fillRect(x, 179, 13, 60)
+          if (![2, 6].includes(i % 7) && i !== 16) {
+            c.fillStyle = ink
+            c.fillRect(x + 9, 179, 9, 35)
+          }
+        }
+      }
+      if (id === 98) {
+        c.fillStyle = '#853545'
+        c.fillRect(59, 157, 138, 83)
+        for (const x of [64, 130]) {
+          c.fillStyle = '#ffedcc'
+          c.fillRect(x, 162, 62, 72)
+          c.fillStyle = '#a48c72'
+          for (let j = 0; j < 5; j++) c.fillRect(x + 8, 185 + j * 9, 44, 2)
+        }
+      }
+      if (id === 99) {
+        c.fillStyle = ink
+        c.beginPath()
+        c.roundRect(68, 167, 120, 62, 21)
+        c.fill()
+        c.fillStyle = trim
+        c.fillRect(88, 188, 6, 24)
+        c.fillRect(79, 197, 24, 6)
+        c.fillRect(155, 197, 9, 9)
+        c.fillRect(170, 185, 9, 9)
+      }
+      if (id < 100)
+        for (const x of [78, 178]) {
+          c.fillStyle = '#ffd9bd'
+          c.beginPath()
+          c.arc(x, 195, 13, 0, 7)
+          c.fill()
+          c.strokeStyle = ink
+          c.lineWidth = 3
+          c.stroke()
+        }
+      top()
     })
   return out.toDataURL()
 }

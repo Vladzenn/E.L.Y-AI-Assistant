@@ -201,7 +201,7 @@ export function Chat() {
   const name = pref.nickname || pref.name || 'Anon'
   const pages = parts(last?.content || 'Hey, ' + name + '. What’s on your mind?', 390)
   const subtitle =
-    s.current?.kind === 'Chat' && s.current.message === last ? s.current.subtitle : ''
+    last && s.current?.kind === 'Chat' && !s.current.resident && s.current.message === last ? s.current.subtitle : ''
   useEffect(() => {
     if (subtitle && s.current?.lastCue) turn(pages.length - 1)
   }, [subtitle, s.current?.lastCue, pages.length])

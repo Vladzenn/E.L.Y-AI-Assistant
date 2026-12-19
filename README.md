@@ -2,7 +2,7 @@
 
 E.L.Y is a Windows desktop companion for coding, team assignments, conversation and planning. The four tabs share a customizable animated avatar, voice controls and a layout that adapts to wide, tall and compact windows.
 
-[Download E.L.Y 3.0 for Windows x64](https://github.com/Vladzenn/E.L.Y-AI-Assistant/releases/tag/v3.0.0) | [Setup and troubleshooting](GUIDE.md) | [Cascade House floor plan](design/Cascade.png)
+[Download E.L.Y 3.0.1 for Windows x64](https://github.com/Vladzenn/E.L.Y-AI-Assistant/releases/tag/v3.0.1) | [Setup and troubleshooting](GUIDE.md)
 
 ## Getting started
 
@@ -30,15 +30,19 @@ Closing the window leaves E.L.Y in the system tray. Use **Quit E.L.Y** there to 
 | Teto | Designs and reviews visuals |
 | Neru | Reviews work |
 
-Choose **Auto**, **Solo**, **Team** or **Parallel review**. Inspect the proposed assignment, attach context, dictate instructions, check tasks and permissions, stop work or inspect logs. Configure a shared model or overrides per resident. **Free only** requires an explicit free model identifier and reported zero rates. Provider quotas still apply.
+Send work through the left dialogue panel. **Auto** asks E.L.Y to choose a solo assignment or split work across the team, including herself. Independent research runs in parallel. Implementation runs in sequence, followed by any review and finishing stages. E.L.Y reports the outcome on the left. **Tasks** and **Logs** show individual assignments, approval requests and results. Use **Solo**, **Team** or **Parallel review** for manual control. Attach context, dictate instructions or stop a running job.
 
-Keep project instructions in **Memory**. Select a resident to chat, browse personal history or move a draft into an assignment. Personal chat history is scoped to the project and resident. The selected provider receives submitted content. Household routines and ambient conversations run locally without model calls.
+**Providers** has one Personal chat model for all four residents. Changing it in any Personal conversation updates all four. The team work model and overrides under **Agents** are independent of that choice. **Free models only** requires an explicit free identifier and reported zero rates. Provider quotas still apply.
+
+Keep project instructions in **Memory**. Select a resident to chat, browse personal history or move a draft into an assignment. Personal chats are stored locally per resident across projects. Miku, Teto and Neru each have a Personal chat voice under **Agents**. Preview a voice, adjust language, engine, filters and playback, save named presets and enable automatic reading. E.L.Y uses the main app voice. Use **Read aloud** to replay an individual reply. The selected provider receives submitted content. Household routines and ambient conversations run locally without model calls.
 
 ### Cascade House
 
-- Explore the office, living and pool level, suites and rooftop. Choose floors, look through cutaway walls, toggle the roof, separate floors or include levels below. Open the floor plan, switch to a clean view or follow a resident.
+- Explore the office, living floor, suites and rooftop. The right rail shows all floors and levels 4 through 1, plus controls to separate floors or include levels below. Toggle the roof, use cutaway walls, hide labels or follow a resident.
 - All four residents share an eight-frame walk with six directional views and dedicated overhead artwork. Focus blends the obscured part of the character into view while keeping surrounding floors, furniture and stairs intact.
-- Watch residents work, meet, read, play piano, eat and sleep. Call everyone to dinner or summon Nano, the collar-free Shih Tzu. Check the calendar, add annual events, preview dates, change weather or lighting, adjust ambient sounds and save views to the scrapbook.
+- Watch residents work, meet, read, play piano, eat and sleep. The overhead view shows the crown of each head with distinct activity props. Nano roams the house. Check the journal and calendar, add annual events, preview dates or change weather and lighting.
+- Nearby residents exchange speech bubbles even in passing. Over 1,100 local conversation variants have a three-hour cooldown per complete exchange. From 2x zoom, visible speakers make brief synthesized chatter. TTS is reserved for Personal conversations and voice previews in Workplace.
+- Open **Workplace sound settings** from the speaker above the house to preview the offline garden birds and rain, mute Workplace or balance ambience, movement and conversation sounds. Click in the house to enable playback.
 
 | House control | Action |
 | --- | --- |
@@ -51,7 +55,7 @@ Keep project instructions in **Memory**. Select a resident to chat, browse perso
 ## Chat and speech
 
 - Use local companion chat with separate conversations, memories, profile, relationship and personality settings. Optional local GGUF models support dialogue rewriting, translation and compatible vision setups. Inspect original replies, search dialogue history, paginate long messages and replay individual lines.
-- Open online ChatGPT or Facebook Messenger. Read completed replies and visible incoming messages aloud. Messenger supports contact-specific appearance, voice and pronunciation settings.
+- Open online ChatGPT or Facebook Messenger. Read completed replies and visible incoming messages aloud. Messenger supports contact-specific appearance, voice and pronunciation settings. Star one verified direct conversation and enable **Background alerts for starred chat** for a chime and a dot on Chat. Open that conversation to clear the dot. The app must stay running and signed in. Alerts depend on Messenger exposing the thread or its unread indicator. Hidden Messenger is muted and stays active only with background alerts enabled. Hidden online chat can suspend to save memory.
 - Choose English and Japanese voices, playback rate, pitch and volume. Options include Windows speech, Kokoro, Piper and VOICEVOX. Preview voices, apply local voice filters, control automatic reading, pause, skip, replay or stop playback. Adjust task and interface sounds separately.
 - Hold **Ctrl+Alt+Space** to speak and release to send. Press **Esc** to cancel. Change the shortcut or select edit-before-sending dictation. Chat also offers hands-free calls. Optional wake listening restores the window.
 
@@ -85,7 +89,12 @@ Arrange HUD widgets, system monitors and the speech waveform. Customize colors, 
 
 Codex handles authentication, native conversation storage, approvals and sandboxing through its app-server. Workplace models use OpenCode and their own provider settings. Online ChatGPT and Messenger use their respective services. Windows online speech recognition sends speech to Microsoft. Check the active project and permissions before using release-to-send.
 
-Local settings and WebView data live under `%LOCALAPPDATA%\ELY`. Treat exported cards, planner backups, project memory and scrapbook images as personal data. Optional neural voices and local language models are separate downloads.
+Local settings and WebView data live under `%LOCALAPPDATA%\ELY`. Treat exported cards, planner backups, project memory and chat history as personal data. Optional neural voices and local language models are separate downloads.
+
+## House audio credits
+
+- [Birds chirping in a garden](https://commons.wikimedia.org/wiki/File:Birds_chirping_in_a_garden.ogg) by Akum20, CC0.
+- [Garden rainfall](https://commons.wikimedia.org/wiki/File:Garden_rainfall.ogg) by Lionel Allorge, amplified and shortened by Sampayu. The bundled recording is redistributed unchanged under the [Free Art License](https://artlibre.org/licence/lal/en/).
 
 ## Build and verify
 
@@ -97,6 +106,7 @@ npm run package
 npm test
 node tests/estate-layout.mjs
 node tests/walk-preview.mjs
+node tests/messenger-dom.mjs
 ```
 
 The portable build is written to `portable\E.L.Y.exe`. Open [the walk comparison](design/walk-preview.html) locally to pause, slow down or scrub the animation. See the [guide](GUIDE.md) for asset compilation, additional UI checks and optional live tests.

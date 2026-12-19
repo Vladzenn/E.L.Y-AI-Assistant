@@ -1,28 +1,11 @@
 import { lifeScene } from './household'
-import {
-  estate,
-  conversation,
-  remember,
-  household,
-  previousActivity,
-  checkpoint,
-  savePhoto,
-} from './life'
+import { estate, conversation, remember, household, previousActivity, checkpoint } from './life'
 import * as T from 'three'
 import { buildHouse } from './house'
 import { names, team } from './team'
 import { sheets } from './sprites'
 import { atlasRows, phase, spriteFrame, sleepTransform } from './animation'
-import {
-  initial,
-  desk,
-  bed,
-  destination,
-  pathBetween,
-  chatLines,
-  facing,
-  type Point,
-} from './residentRoutes'
+import { initial, desk, bed, destination, pathBetween, facing, type Point } from './residentRoutes'
 function isActive(i: number) {
   return team.jobs.some(
     (j) => j.agent === names[i] && ['Starting', 'Working', 'Waiting'].includes(j.status),
@@ -48,7 +31,7 @@ export function openHouse(
     antialias: true,
     powerPreference: 'low-power',
   })
-  renderer.setPixelRatio(Math.min(1.5, devicePixelRatio))
+  renderer.setPixelRatio(Math.min(1.25, devicePixelRatio))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.type = T.PCFShadowMap
@@ -93,10 +76,12 @@ export function openHouse(
     const bedSlope = { value: new T.Vector2() }
     sprite.material.onBeforeCompile = (shader) => {
       shader.uniforms.bedSlope = bedSlope
-      shader.vertexShader = 'uniform vec2 bedSlope;\n' + shader.vertexShader.replace(
-        'mvPosition.xy += rotatedPosition;',
-        'mvPosition.xy += rotatedPosition; mvPosition.z += bedSlope.y - rotatedPosition.y * bedSlope.x;',
-      )
+      shader.vertexShader =
+        'uniform vec2 bedSlope;\n' +
+        shader.vertexShader.replace(
+          'mvPosition.xy += rotatedPosition;',
+          'mvPosition.xy += rotatedPosition; mvPosition.z += bedSlope.y - rotatedPosition.y * bedSlope.x;',
+        )
     }
     // Blend only the hidden pixels of the focused resident over the occluder.
     // A child shares the parent's scale, position and atlas, including on stairs.
@@ -143,7 +128,7 @@ export function openHouse(
   let floor = 1,
     walls = 0,
     chatter = true,
-    nextChat = 14 + Math.random() * 18,
+    nextChat = 2 + Math.random() * 3,
     chatIndex = 0
   let exchange: { start: number; pair: number[]; lines: string[] } | null = null
   let w = 0,
@@ -401,10 +386,6 @@ export function openHouse(
       reduced,
       style === 1 || (style === 0 && cs < -0.06),
     )
-    if (household.invite === -1) {
-      household.invite = time + 24
-      remember('Gathered everyone for a meal')
-    }
     const day = life.day
     const party = day.event
     const height = 14.45 + spread * 3
@@ -439,19 +420,21 @@ export function openHouse(
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     const eligible = (p: (typeof people)[number], i: number) =>
-      !p.steps.length && !isActive(i) && p.pose !== 'Sleeping' && p.linger > 0
+      !isActive(i) &&
+      p.pose !== 'Sleeping' &&
+      Math.abs(p.loc.y / 3.6 - Math.round(p.loc.y / 3.6)) < 0.04
     const visible = (y: number) => world.floors[Math.round(y / 3.6)].visible
     if (
       !chatter ||
-      focus >= 0 ||
+      !team.group ||
       hour < 6 ||
       hour >= 23 ||
       (exchange &&
-        (time - exchange.start > 8 ||
+        (time - exchange.start >= 3.4 * exchange.lines.length ||
           exchange.pair.some((i) => !eligible(people[i], i) || !visible(people[i].loc.y))))
     )
       exchange = null
-    if (chatter && focus < 0 && time > nextChat && !exchange && hour >= 6 && hour < 23) {
+    if (chatter && team.group && time > nextChat && !exchange && hour >= 6 && hour < 23) {
       for (let j = 0; j < people.length && !exchange; j++)
         for (let k = 1; k < people.length; k++) {
           const a = (j + chatIndex) % people.length,
@@ -459,20 +442,23 @@ export function openHouse(
           const p = people[a],
             q = people[b]
           if (
+            (watching >= 0 && a !== watching && b !== watching) ||
             !eligible(p, a) ||
             !eligible(q, b) ||
             !visible(p.loc.y) ||
             Math.abs(p.loc.y - q.loc.y) > 0.4 ||
-            p.loc.distanceTo(q.loc) > 3.35
+            p.loc.distanceTo(q.loc) > 5
           )
             continue
-          const lines =
-            conversation(a, b, p.pose, q.pose, chatIndex, day) ||
-            chatLines[chatIndex % chatLines.length]
+          const lines = conversation(a, b, p.pose, q.pose, chatIndex, day)
+          if (!lines.length) {
+            nextChat = time + 60
+            break
+          }
           chatIndex++
           exchange = { start: time, pair: [a, b], lines }
           remember(names[a] + ' and ' + names[b] + ' / ' + lines.join(' '))
-          nextChat = time + 53 + Math.random() * 54
+          nextChat = time + 17 + Math.random() * 8
           break
         }
     }
@@ -482,37 +468,27 @@ export function openHouse(
         sleeping = (hour < 6 || hour >= 23) && !busy
       const { loc, sprite, shadow } = p
       const chatting = exchange?.pair.includes(i) ?? false
-      const speaking = exchange && exchange.pair[time - exchange.start < 4 ? 0 : 1] === i
-      const line = speaking && exchange ? exchange.lines[time - exchange.start < 4 ? 0 : 1] : ''
+      const turn = exchange ? Math.floor((time - exchange.start) / 3.4) : 0
+      const speaking = exchange && exchange.pair[turn % 2] === i
+      const line = speaking && exchange ? exchange.lines[turn] : ''
       const balloon = labels[i].querySelector('em')!
-      if (balloon.textContent !== line) {
+      const newLine = balloon.textContent !== line
+      if (newLine) {
         balloon.textContent = line
-        if (line && visible(loc.y))
-          life.audio.tone([312, 515, 432, 367][i], 0.087, estate.voice, loc.x / 12, 5)
       }
-      if (selected && p.label !== 'Talking')
-        life.audio.tone([312, 515, 432, 367][i], 0.08, estate.voice, 0, 4)
       if (!selected && !chatting) {
         if (!p.steps.length) p.linger -= dt
-        const invited = household.invite > time && !busy && !sleeping
-        if (invited && p.home.pose !== 'Eating') p.linger = 0
         const change =
           p.working !== busy ||
           sleeping !== (p.home.pose === 'Sleeping') ||
-          (!busy && !sleeping && p.linger <= 0 && (!invited || p.home.pose !== 'Eating'))
+          (!busy && !sleeping && p.linger <= 0)
         if (change && !p.steps.length) {
           let next = busy
             ? desk(i)
             : sleeping
               ? bed(i)
-              : destination(
-                  i,
-                  p.turn++,
-                  invited ? 18 : hour,
-                  invited || party,
-                  day.weather === 'Rain',
-                )
-          if (!busy && !sleeping && !invited && next.pose === p.home.pose)
+              : destination(i, p.turn++, hour, party, day.weather === 'Rain')
+          if (!busy && !sleeping && next.pose === p.home.pose)
             next = destination(i, p.turn++, hour, party, day.weather === 'Rain')
           p.working = busy
           p.steps = pathBetween(p.home, next)
@@ -530,7 +506,7 @@ export function openHouse(
         }
       }
       const point = p.steps[0],
-        walking = !!point && !selected
+        walking = !!point && !selected && !chatting
       if (walking) {
         const dx = point.x - loc.x,
           dz = point.z - loc.z,
@@ -554,7 +530,7 @@ export function openHouse(
         }
       }
       let heading = p.heading
-      if (chatting && exchange) {
+      if (chatting && exchange && chatIndex % 3 && p.steps.length) {
         const partner = people[exchange.pair[0] === i ? exchange.pair[1] : exchange.pair[0]].loc
         heading = Math.atan2(partner.x - loc.x, partner.z - loc.z)
       }
@@ -563,7 +539,7 @@ export function openHouse(
       const overhead = pitch > 1.19
       const dir = selected && !walking ? 0 : facing(asleep ? p.home.heading : heading, angle)
       const action =
-        (selected || speaking) && !walking && !asleep
+        (selected || (speaking && !overhead)) && !walking && !asleep
           ? 0
           : walking
             ? -1
@@ -654,13 +630,22 @@ export function openHouse(
       label.style.height = Math.round((size * h) / (2 * camera.top)) + 'px'
       label.style.width = Math.max(34, (size * 0.65 * h) / (2 * camera.top)) + 'px'
       let blocked = false
-      if (shown && focus < 0 && (style === 1 || roof || !floor || estate.below)) {
+      if (shown && team.group && i !== focus && (style === 1 || roof || !floor || estate.below)) {
         ray.setFromCamera(new T.Vector2(projected.x, projected.y), camera)
         ray.far = ray.ray.origin.distanceTo(sprite.position) - 0.08
         blocked = world.obscured(ray)
         ray.far = Infinity
       }
-      label.hidden = estate.clean || blocked || !shown || (focus >= 0 && !selected)
+      label.hidden = estate.clean || blocked || !shown || (!team.group && !selected)
+      if (
+        newLine &&
+        line &&
+        !label.hidden &&
+        zoom >= 2 &&
+        Math.abs(projected.x) < 1 &&
+        Math.abs(projected.y) < 1
+      )
+        life.audio.babble(line, projected.x)
       const state = selected
         ? 'Talking'
         : walking
@@ -676,12 +661,22 @@ export function openHouse(
         label.dataset.pose = state
       }
     })
-    renderer.render(scene, camera)
-    if (household.capture) {
-      household.capture = false
-      savePhoto(canvas, day.event || 'At home')
-      team.refresh()
+    // A nearby resident can otherwise cover the face in the private chat.
+    if (!team.group && focus >= 0) {
+      const center = people[focus].sprite.position.clone().project(camera)
+      for (const other of people) {
+        if (other === people[focus] || !other.sprite.visible) continue
+        projected.copy(other.sprite.position).project(camera)
+        if (
+          Math.abs(projected.x - center.x) * camera.right < 0.98 &&
+          Math.abs(projected.y - center.y) * camera.top < 1.1
+        ) {
+          other.sprite.visible = false
+          other.shadow.visible = false
+        }
+      }
     }
+    renderer.render(scene, camera)
   }
   raf = requestAnimationFrame(frame)
   return {
@@ -708,6 +703,7 @@ export function openHouse(
       dot.dispose()
       shade.dispose()
       renderer.dispose()
+      renderer.forceContextLoss()
     },
   }
 }

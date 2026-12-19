@@ -13,16 +13,19 @@ import {
   Paperclip,
   X,
   Mic,
+  Volume2,
   Maximize2,
   Minimize2,
 } from 'lucide-react'
 import { team as t, names, roles, route, pick, free, keyOf } from './team'
 import { pref, state as s, save, refresh, now } from './store'
 import { host } from './client'
-import { stop } from './speech'
+import { ResidentVoice } from './settings'
+import { stop, speakResident } from './speech'
 import { cancelVoice, voiceTyping } from './dictation'
 import { readPasteImage, Rich } from './workspace'
 import { Diorama, Roster, Portrait } from './diorama'
+import { WorkplaceSound } from './WorkplaceSound'
 import './workplace.css'
 const pages = ['House', 'Agents', 'Tasks', 'Memory', 'Providers', 'Logs']
 const icons = [House, Users, ClipboardList, BookOpen, Plug, ScrollText]
@@ -212,6 +215,8 @@ function Activity() {
 function Panel() {
   const folder = pref.houseFolder
   switch (t.page) {
+    case 'Sound':
+      return <WorkplaceSound />
     case 'Agents':
       return (
         <>
@@ -232,7 +237,7 @@ function Panel() {
                   <strong>{n}</strong> / {roles[i]}
                 </div>
                 <label>
-                  Model{' '}
+                  Work model{' '}
                   <select
                     disabled={t.busy}
                     aria-label={n + ' model'}
@@ -249,6 +254,7 @@ function Panel() {
                       ))}
                   </select>
                 </label>
+                {i ? <ResidentVoice name={n} /> : <small>Personal chat uses the app voice.</small>}
                 <label>
                   Resident notes for this project
                   <textarea
@@ -277,6 +283,23 @@ function Panel() {
     case 'Providers':
       return (
         <>
+          <label>
+            Personal chat model (all residents)
+            <select
+              value={pref.personalModel}
+              onChange={(e) => save({ personalModel: e.target.value })}
+            >
+              <option value="">Automatic</option>
+              {t.models
+                .filter((m) => !pref.houseFree || free(m))
+                .map((m) => (
+                  <option key={keyOf(m)} value={keyOf(m)}>
+                    {keyOf(m)}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <h3>Team work model</h3>
           <label>
             <input
               type="checkbox"
@@ -371,6 +394,12 @@ export function Workplace({ companion }: { companion: ReactNode }) {
             <House />
             <strong>{t.page === 'House' ? 'The Estate' : t.page}</strong>
             <div className="spacer" />
+            <button
+              title="Workplace sound settings"
+              onClick={() => go(t.page === 'Sound' ? 'House' : 'Sound')}
+            >
+              <Volume2 />
+            </button>
             {t.page !== 'House' && (
               <button title="Return to house" onClick={() => go('House')}>
                 <X />
@@ -411,7 +440,7 @@ export function Workplace({ companion }: { companion: ReactNode }) {
 export function TeamDock({ direct = false }: { direct?: boolean }) {
   const j = direct ? undefined : t.jobs.find((x) => x.permission)
 
-  const personal = !t.group
+  const personal = direct && !t.group
   const locked = personal ? t.pending.has(t.target) : t.busy
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -428,16 +457,31 @@ export function TeamDock({ direct = false }: { direct?: boolean }) {
     }
     now()
   }
-  if (!direct && !s.mini && !t.group && !j)
+  if (!direct && !t.group && !j)
     return (
       <button className="backTeam" onClick={closeTalk}>
         <Users /> Delegate through E.L.Y
       </button>
     )
-  const chosen = model(t.group ? '' : t.target)
+  const chosen = personal ? pick(t.models, pref.personalModel, pref.houseFree) : model()
   const send = async () => {
     if (locked || !chosen || !t.draft.trim()) return
-    if (personal) return t.chat(chosen)
+    if (personal) {
+      const who = t.target
+      const answer = await t.chat(chosen)
+      if (
+        answer &&
+        !t.group &&
+        who === t.target &&
+        pref.workplace &&
+        !s.chatMode &&
+        !s.notebook &&
+        s.visible &&
+        t.page === 'House'
+      )
+        speakResident(who, answer, true)
+      return
+    }
     if (!pref.houseFolder) {
       await chooseProject()
       if (!pref.houseFolder) return
@@ -445,7 +489,9 @@ export function TeamDock({ direct = false }: { direct?: boolean }) {
 
     if (!t.group || t.busy) return
     const models: Record<string, NonNullable<typeof chosen>> = {}
-    for (const n of route(t.mode, t.draft, t.worker)) {
+    for (const n of t.mode === 'Auto'
+      ? names
+      : new Set([names[0], ...route(t.mode, t.draft, t.worker)])) {
       const m = model(n)
       if (!m) {
         t.error = 'Model unavailable for ' + n + '. Check Agents.'
@@ -497,7 +543,12 @@ export function TeamDock({ direct = false }: { direct?: boolean }) {
             </select>
           ) : (
             <small>
-              {route(t.mode, t.draft, t.worker).join(t.mode === 'Parallel review' ? ' + ' : ' > ')}
+              {t.coordination ||
+                (t.mode === 'Auto'
+                  ? 'E.L.Y decides who works'
+                  : route(t.mode, t.draft, t.worker).join(
+                      t.mode === 'Parallel review' ? ' + ' : ' > ',
+                    ))}
             </small>
           )}
         </div>
@@ -585,14 +636,14 @@ export function TeamDock({ direct = false }: { direct?: boolean }) {
             </button>
 
             <select
-              aria-label="Workplace model"
+              aria-label={personal ? 'Personal chat model' : 'Workplace model'}
               disabled={locked || t.loading}
               title={chosen ? keyOf(chosen) : 'Choose model'}
               value={chosen ? keyOf(chosen) : ''}
               onChange={(e) =>
                 t.group
                   ? save({ houseModel: e.target.value })
-                  : setAgentModel(t.target, e.target.value)
+                  : save({ personalModel: e.target.value })
               }
             >
               <option disabled value="">

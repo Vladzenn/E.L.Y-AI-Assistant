@@ -1,6 +1,6 @@
 import { normalizeFace } from './faceShapes'
 import { FaceEditor } from './FaceEditor'
-import {workTint,hudTint} from './store'
+import { workTint, hudTint, now as updateNow } from './store'
 import { timings, inference } from './client'
 import { filters } from './voiceFilters'
 import { cues, chime } from './sounds'
@@ -56,10 +56,12 @@ export function Select({
 export function Range({
   name,
   field,
+  scoped,
   min,
   max,
 }: {
   name: string
+  scoped?: { values: typeof pref; set: typeof save }
   field: keyof typeof pref
   min: number
   max: number
@@ -72,16 +74,17 @@ export function Range({
           type="range"
           min={min}
           max={max}
-          value={Number(pref[field])}
+          value={Number((scoped?.values ?? pref)[field])}
           onChange={(e) => {
-            if (field === 'volume') volume(+e.target.value)
+            if (scoped) scoped.set({ [field]: +e.target.value })
+            else if (field === 'volume') volume(+e.target.value)
             else {
               save({ [field]: +e.target.value })
               if (field === 'filterStrength') updateFilter()
             }
           }}
         />
-        <output>{Number(pref[field])}</output>
+        <output>{Number((scoped?.values ?? pref)[field])}</output>
       </span>
     </label>
   )
@@ -103,7 +106,6 @@ export function Check({
   )
 }
 function Voice() {
-  const jp = japaneseAudio()
   return (
     <>
       <DictationSettings />
@@ -130,202 +132,7 @@ function Voice() {
         The phrase only brings E.L.Y forward.
       </small>
       {!s.wake && s.voiceNotice && <p>{s.voiceNotice}</p>}
-      <h3>Text to speech</h3>
-      <Select
-        name="Audio language"
-        options={[['English'], ['Japanese']]}
-        value={jp ? 'Japanese' : 'English'}
-        set={(lang) => {
-          stop()
-          if (lang === 'Japanese')
-            save({
-              englishEngine: pref.engine,
-              englishVoice: pref.kokoro,
-              engine: 'Kokoro',
-              kokoro: pref.japaneseVoice,
-            })
-          else
-            save({
-              japaneseVoice: pref.kokoro,
-              engine: pref.englishEngine,
-              kokoro: pref.englishVoice,
-            })
-        }}
-      />
-      <Select
-        name="Dialogue language"
-        value={pref.dialogueLanguage}
-        options={[['English'], ['Japanese']]}
-        set={(dialogueLanguage) => {
-          stop()
-          save({ dialogueLanguage })
-        }}
-      />
-      <small>
-        Applies to Work and Chat. The transcript keeps the original. Translation uses the local
-        model.
-      </small>
-      <Select
-        name="Engine"
-        value={pref.engine}
-        options={
-          jp
-            ? [
-                ['Kokoro', 'Kokoro · local CPU'],
-                ['Voicevox', 'VOICEVOX · local Japanese'],
-              ]
-            : [
-                ['Windows', 'Windows · SAPI'],
-                ['Kokoro', 'Kokoro · local CPU'],
-                ['Piper', 'Piper · local'],
-              ]
-        }
-        set={(v) => {
-          stop()
-          save({ engine: v })
-        }}
-      />
-      {pref.engine === 'Kokoro' ? (
-        <Select
-          name="Voice"
-          value={pref.kokoro}
-          options={[
-            ['ely_hina', 'Hina · Genki'],
-            ['ely_mio', 'Mio · Soft-spoken'],
-            ['ely_rin', 'Rin · Tsundere'],
-            ['ely_yuki', 'Yuki · Kuudere'],
-            ['ely_sora', 'Sora · Idol'],
-            ['ely_rei', 'Rei · Ojou-sama'],
-            ['af_heart', 'Heart · US'],
-            ['af_bella', 'Bella · US'],
-            ['jf_hikari', 'Hikari · High & bright'],
-            ['jf_suzu', 'Suzu · Playful'],
-            ['jf_shizuku', 'Shizuku · Calm'],
-            ...['jf_alpha', 'jf_gongitsune', 'jf_nezumi', 'jf_tebukuro', 'jm_kumo'].map(
-              (v): [string, string] => [v, v.slice(3) + ' · Japanese'],
-            ),
-            ['af_alloy', 'Alloy · US'],
-            ['af_aoede', 'Aoede · US'],
-            ['af_jessica', 'Jessica · US'],
-            ['af_kore', 'Kore · US'],
-            ['af_nicole', 'Nicole · US'],
-            ['af_nova', 'Nova · US'],
-            ['af_river', 'River · US'],
-            ['af_sarah', 'Sarah · US'],
-            ['af_sky', 'Sky · US'],
-            ['bf_alice', 'Alice · UK'],
-            ['bf_emma', 'Emma · UK'],
-            ['bf_isabella', 'Isabella · UK'],
-            ['bf_lily', 'Lily · UK'],
-          ].filter(([key]) => /^j[fm]_/.test(key) === jp)}
-          set={(kokoro) => {
-            stop()
-            save({ kokoro })
-            if (jp) audition()
-          }}
-        />
-      ) : pref.engine === 'Voicevox' ? (
-        <>
-          <label>
-            Speaker style ID
-            <input
-              type="number"
-              min="0"
-              value={pref.voicevox}
-              onChange={(e) => {
-                stop()
-                save({ voicevox: +e.target.value })
-              }}
-            />
-          </label>
-          <small>Start VOICEVOX locally on port 50021.</small>
-        </>
-      ) : pref.engine === 'Windows' ? (
-        <Select
-          name="Voice"
-          value={pref.voice}
-          options={
-            s.voices.length
-              ? s.voices.map((v) => [v.name, v.name + ' · ' + v.language])
-              : [['', 'No Windows voices']]
-          }
-          set={(v) => {
-            stop()
-            save({ voice: v })
-          }}
-        />
-      ) : (
-        <>
-          {(['piper', 'onnx'] as const).map((k) => (
-            <button
-              key={k}
-              title={pref[k]}
-              onClick={() =>
-                run(
-                  host('files').then((x) => {
-                    if (x?.[0]) save({ [k]: x[0] })
-                  }),
-                )
-              }
-            >
-              <FolderOpen />
-              <span>
-                {pref[k] || (k === 'piper' ? 'Choose trusted piper.exe' : 'Select .onnx voice')}
-              </span>
-            </button>
-          ))}
-        </>
-      )}
-      <Select
-        name="Voice filter"
-        value={pref.voiceFilter}
-        options={filters.map((f) => [f])}
-        set={(voiceFilter) => {
-          save({ voiceFilter })
-          updateFilter()
-        }}
-      />
-      {pref.voiceFilter !== 'Off' && (
-        <Range name="Filter strength (%)" field="filterStrength" min={0} max={100} />
-      )}
-      <Range name="Volume" field="volume" min={0} max={100} />
-      <Range name="Rate" field="rate" min={-6} max={6} />
-      {pref.engine === 'Windows' && <Range name="Pitch (%)" field="pitch" min={-25} max={25} />}
-      <div>
-        <button
-          className="outline"
-          disabled={pref.mute}
-          onClick={() =>
-            jp && pref.engine === 'Kokoro'
-              ? audition()
-              : replay({
-                  text:
-                    pref.engine === 'Kokoro' && pref.kokoro.startsWith('ely_')
-                      ? 'Hey, there you are! I was just about to start without you. Ready for our next adventure?'
-                      : 'Hello, I’m E.L.Y. I’m ready to help with your project.',
-                  kind: 'Preview',
-                })
-          }
-        >
-          <Play />
-          Preview
-        </button>{' '}
-        <button onClick={stop}>
-          <Square />
-          Stop
-        </button>
-      </div>
-      <details>
-        <summary>Japanese pronunciation</summary>
-        <small>
-          One name per line, followed by = and its reading in kana. Only affects speech.
-        </small>
-        <textarea
-          maxLength={2500}
-          value={pref.pronunciation}
-          onChange={(e) => save({ pronunciation: e.target.value })}
-        />
-      </details>
+      <SpeechControls />
       <h3>Sounds &amp; notifications</h3>
       <small>
         Check each sound you want to hear. Sounds soften during speech and pause during dictation.
@@ -342,27 +149,31 @@ function Voice() {
           <div className="effectSamples">
             {cues.map((phase) => (
               <div key={phase}>
-              <Check
-                name={phase}
-                value={!pref.disabledSounds.includes(phase)}
-                set={(enabled) => save({ disabledSounds: enabled
-                  ? pref.disabledSounds.filter(sound => sound !== phase)
-                  : [...pref.disabledSounds, phase] })}
-              />
-              <button
-                title={'Preview ' + phase}
-                aria-label={phase}
-                disabled={pref.mute || pref.disabledSounds.includes(phase)}
-                className="outline"
-                onClick={() =>
-                  void chime(
-                    phase,
-                    phase === 'Select' || phase === 'Open' ? pref.uiVolume : pref.effectVolume,
-                  )
-                }
-              >
-                <Play />
-              </button>
+                <Check
+                  name={phase}
+                  value={!pref.disabledSounds.includes(phase)}
+                  set={(enabled) =>
+                    save({
+                      disabledSounds: enabled
+                        ? pref.disabledSounds.filter((sound) => sound !== phase)
+                        : [...pref.disabledSounds, phase],
+                    })
+                  }
+                />
+                <button
+                  title={'Preview ' + phase}
+                  aria-label={phase}
+                  disabled={pref.mute || pref.disabledSounds.includes(phase)}
+                  className="outline"
+                  onClick={() =>
+                    void chime(
+                      phase,
+                      phase === 'Select' || phase === 'Open' ? pref.uiVolume : pref.effectVolume,
+                    )
+                  }
+                >
+                  <Play />
+                </button>
               </div>
             ))}
           </div>
@@ -502,7 +313,8 @@ const outfitKeys = [
 ] as const
 const card = () => Object.fromEntries(outfitKeys.map((k) => [k, pref[k]]))
 const lookVoiceKeys = [
-  'bodyType', 'renderer',
+  'bodyType',
+  'renderer',
   'faceShape',
   'iris',
   'expression',
@@ -620,7 +432,7 @@ function Cards() {
   const change = (v: ReturnType<typeof card>) => {
     back([...undo.slice(-18), snapshot()])
     next([])
-    save(v.renderer === 'Chibi' ? {...v,bodyType:'Chibi',renderer:'Vector'} : v)
+    save(v.renderer === 'Chibi' ? { ...v, bodyType: 'Chibi', renderer: 'Vector' } : v)
   }
   const remember = () => {
     if (title.trim()) {
@@ -782,7 +594,11 @@ function Cards() {
 }
 function Diagnostics() {
   const [appVersion, setAppVersion] = useState('')
-  useEffect(() => { void host('appVersion').then(setAppVersion).catch(() => {}) }, [])
+  useEffect(() => {
+    void host('appVersion')
+      .then(setAppVersion)
+      .catch(() => {})
+  }, [])
   const [models, setModels] = useState<Record<string, string>>({})
   const [version, report] = useState('')
   const [stats, measure] = useState(() => timings.slice())
@@ -1101,13 +917,21 @@ function HudSettings() {
           <h3>Background</h3>
           <div className="controls">
             <Range name="Ring opacity (%)" field="hudOpacity" min={0} max={100} />
-            {workTint()&&<Check name="Match HUD to Work character" value={pref.matchWorkHud} set={matchWorkHud=>save({matchWorkHud})}/>}
+            {workTint() && (
+              <Check
+                name="Match HUD to Work character"
+                value={pref.matchWorkHud}
+                set={(matchWorkHud) => save({ matchWorkHud })}
+              />
+            )}
             <label>
               HUD color
               <input
                 type="color"
                 value={hudTint()}
-                onChange={(e) => save({ hudColor: e.target.value,...(workTint()?{matchWorkHud:false}:{}) })}
+                onChange={(e) =>
+                  save({ hudColor: e.target.value, ...(workTint() ? { matchWorkHud: false } : {}) })
+                }
               />
             </label>
           </div>
@@ -1228,12 +1052,13 @@ function Appearance() {
                 set={(renderer) => save({ renderer })}
               />
               <small>Estimated rendering cost, lowest first</small>
-              <Select name="Body type" value={pref.bodyType}
-                options={['Classic','Chibi'].map(x => [x])}
-                set={(bodyType) => save({ bodyType })} />
-              {(category === 'All' || category === 'Face') && (
-                <FaceEditor />
-              )}
+              <Select
+                name="Body type"
+                value={pref.bodyType}
+                options={['Classic', 'Chibi'].map((x) => [x])}
+                set={(bodyType) => save({ bodyType })}
+              />
+              {(category === 'All' || category === 'Face') && <FaceEditor />}
               {(category === 'All' || category === 'Face') && (
                 <Select
                   name="Nose"
@@ -1623,5 +1448,333 @@ export function Settings() {
         </div>
       </section>
     </div>
+  )
+}
+
+const appVoice = pref,
+  saveApp = save
+const voiceKeys = [
+  'engine',
+  'englishEngine',
+  'englishVoice',
+  'japaneseVoice',
+  'kokoro',
+  'voice',
+  'piper',
+  'onnx',
+  'voicevox',
+  'voiceFilter',
+  'filterStrength',
+  'pitch',
+  'volume',
+  'rate',
+  'pronunciation',
+  'dialogueLanguage',
+] as const
+function snapshot(voice: Record<string, any>) {
+  return Object.fromEntries(voiceKeys.map((k) => [k, voice[k] ?? pref[k]]))
+}
+export function ResidentVoice({ name }: { name: string }) {
+  const [label, setLabel] = useState('')
+  const config = pref.residentVoices[name] ?? { enabled: false, voice: snapshot({}), presets: {} }
+  const change = (patch: Partial<typeof config>) => {
+    const current = pref.residentVoices[name] ?? config
+    save({ residentVoices: { ...pref.residentVoices, [name]: { ...current, ...patch } } })
+    updateNow()
+  }
+  return (
+    <details>
+      <summary>Personal chat voice</summary>
+      <Check
+        name="Read personal replies aloud"
+        value={config.enabled}
+        set={(enabled) => change({ enabled })}
+      />
+      <SpeechControls
+        resident={name}
+        voice={config.voice}
+        update={(patch) =>
+          change({ voice: snapshot({ ...pref.residentVoices[name]?.voice, ...patch }) })
+        }
+      />
+      <input
+        placeholder="Preset name"
+        maxLength={50}
+        value={label}
+        onChange={(e) => setLabel(e.target.value)}
+      />
+      <button
+        disabled={!label.trim()}
+        onClick={() => {
+          change({ presets: { ...config.presets, [label.trim()]: snapshot(config.voice) } })
+          setLabel('')
+        }}
+      >
+        Save preset
+      </button>
+      {Object.entries(config.presets).map(([key, v]) => (
+        <div key={key}>
+          <button
+            onClick={() => {
+              stop()
+              change({ voice: v })
+            }}
+          >
+            {key}
+          </button>
+          <button
+            onClick={() => {
+              const presets = { ...config.presets }
+              delete presets[key]
+              change({ presets })
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      ))}
+    </details>
+  )
+}
+function SpeechControls({
+  resident,
+  voice,
+  update,
+}: {
+  resident?: string
+  voice?: Record<string, any>
+  update?: typeof save
+}) {
+  const pref = resident ? { ...appVoice, ...voice } : appVoice,
+    save = update ?? saveApp,
+    jp = japaneseAudio(pref)
+  return (
+    <>
+      <h3>Text to speech</h3>
+      <Select
+        name="Audio language"
+        options={[['English'], ['Japanese']]}
+        value={jp ? 'Japanese' : 'English'}
+        set={(lang) => {
+          stop()
+          if (lang === 'Japanese')
+            save({
+              englishEngine: pref.engine,
+              englishVoice: pref.kokoro,
+              engine: 'Kokoro',
+              kokoro: pref.japaneseVoice,
+            })
+          else
+            save({
+              japaneseVoice: pref.kokoro,
+              engine: pref.englishEngine,
+              kokoro: pref.englishVoice,
+            })
+        }}
+      />
+      <Select
+        name="Dialogue language"
+        value={pref.dialogueLanguage}
+        options={[['English'], ['Japanese']]}
+        set={(dialogueLanguage) => {
+          stop()
+          save({ dialogueLanguage })
+        }}
+      />
+      <small>
+        Controls spoken dialogue captions. The transcript keeps the original. Translation uses the
+        local model.
+      </small>
+      <Select
+        name="Engine"
+        value={pref.engine}
+        options={
+          jp
+            ? [
+                ['Kokoro', 'Kokoro · local CPU'],
+                ['Voicevox', 'VOICEVOX · local Japanese'],
+              ]
+            : [
+                ['Windows', 'Windows · SAPI'],
+                ['Kokoro', 'Kokoro · local CPU'],
+                ['Piper', 'Piper · local'],
+              ]
+        }
+        set={(v) => {
+          stop()
+          save({ engine: v })
+        }}
+      />
+      {pref.engine === 'Kokoro' ? (
+        <Select
+          name="Voice"
+          value={pref.kokoro}
+          options={[
+            ['ely_hina', 'Hina · Genki'],
+            ['ely_mio', 'Mio · Soft-spoken'],
+            ['ely_rin', 'Rin · Tsundere'],
+            ['ely_yuki', 'Yuki · Kuudere'],
+            ['ely_sora', 'Sora · Idol'],
+            ['ely_rei', 'Rei · Ojou-sama'],
+            ['af_heart', 'Heart · US'],
+            ['af_bella', 'Bella · US'],
+            ['jf_hikari', 'Hikari · High & bright'],
+            ['jf_suzu', 'Suzu · Playful'],
+            ['jf_shizuku', 'Shizuku · Calm'],
+            ...['jf_alpha', 'jf_gongitsune', 'jf_nezumi', 'jf_tebukuro', 'jm_kumo'].map(
+              (v): [string, string] => [v, v.slice(3) + ' · Japanese'],
+            ),
+            ['af_alloy', 'Alloy · US'],
+            ['af_aoede', 'Aoede · US'],
+            ['af_jessica', 'Jessica · US'],
+            ['af_kore', 'Kore · US'],
+            ['af_nicole', 'Nicole · US'],
+            ['af_nova', 'Nova · US'],
+            ['af_river', 'River · US'],
+            ['af_sarah', 'Sarah · US'],
+            ['af_sky', 'Sky · US'],
+            ['bf_alice', 'Alice · UK'],
+            ['bf_emma', 'Emma · UK'],
+            ['bf_isabella', 'Isabella · UK'],
+            ['bf_lily', 'Lily · UK'],
+          ].filter(([key]) => /^j[fm]_/.test(key) === jp)}
+          set={(kokoro) => {
+            stop()
+            save({ kokoro })
+            if (jp) audition({ ...pref, kokoro })
+          }}
+        />
+      ) : pref.engine === 'Voicevox' ? (
+        <>
+          <label>
+            Speaker style ID
+            <input
+              type="number"
+              min="0"
+              value={pref.voicevox}
+              onChange={(e) => {
+                stop()
+                save({ voicevox: +e.target.value })
+              }}
+            />
+          </label>
+          <small>Start VOICEVOX locally on port 50021.</small>
+        </>
+      ) : pref.engine === 'Windows' ? (
+        <Select
+          name="Voice"
+          value={pref.voice}
+          options={
+            s.voices.length
+              ? s.voices.map((v) => [v.name, v.name + ' · ' + v.language])
+              : [['', 'No Windows voices']]
+          }
+          set={(v) => {
+            stop()
+            save({ voice: v })
+          }}
+        />
+      ) : (
+        <>
+          {(['piper', 'onnx'] as const).map((k) => (
+            <button
+              key={k}
+              title={pref[k]}
+              onClick={() =>
+                run(
+                  host('files').then((x) => {
+                    if (x?.[0]) save({ [k]: x[0] })
+                  }),
+                )
+              }
+            >
+              <FolderOpen />
+              <span>
+                {pref[k] || (k === 'piper' ? 'Choose trusted piper.exe' : 'Select .onnx voice')}
+              </span>
+            </button>
+          ))}
+        </>
+      )}
+      <Select
+        name="Voice filter"
+        value={pref.voiceFilter}
+        options={filters.map((f) => [f])}
+        set={(voiceFilter) => {
+          save({ voiceFilter })
+          updateFilter()
+        }}
+      />
+      {pref.voiceFilter !== 'Off' && (
+        <Range
+          scoped={resident ? { values: pref, set: save } : undefined}
+          name="Filter strength (%)"
+          field="filterStrength"
+          min={0}
+          max={100}
+        />
+      )}
+      <Range
+        scoped={resident ? { values: pref, set: save } : undefined}
+        name="Volume"
+        field="volume"
+        min={0}
+        max={100}
+      />
+      <Range
+        scoped={resident ? { values: pref, set: save } : undefined}
+        name="Rate"
+        field="rate"
+        min={-6}
+        max={6}
+      />
+      {pref.engine === 'Windows' && (
+        <Range
+          scoped={resident ? { values: pref, set: save } : undefined}
+          name="Pitch (%)"
+          field="pitch"
+          min={-25}
+          max={25}
+        />
+      )}
+      <div>
+        <button
+          className="outline"
+          disabled={pref.mute}
+          onClick={() =>
+            jp && pref.engine === 'Kokoro'
+              ? audition(pref)
+              : replay({
+                  resident,
+                  appearance: resident ? voice : undefined,
+                  text: resident
+                    ? 'Hi, it is ' + resident + '. Can you hear me clearly?'
+                    : pref.engine === 'Kokoro' && pref.kokoro.startsWith('ely_')
+                      ? 'Hey, there you are! I was just about to start without you. Ready for our next adventure?'
+                      : 'Hello, I’m E.L.Y. I’m ready to help with your project.',
+                  kind: 'Preview',
+                })
+          }
+        >
+          <Play />
+          Preview
+        </button>{' '}
+        <button onClick={stop}>
+          <Square />
+          Stop
+        </button>
+      </div>
+      <details>
+        <summary>Japanese pronunciation</summary>
+        <small>
+          One name per line, followed by = and its reading in kana. Only affects speech.
+        </small>
+        <textarea
+          maxLength={2500}
+          value={pref.pronunciation}
+          onChange={(e) => save({ pronunciation: e.target.value })}
+        />
+      </details>
+    </>
   )
 }

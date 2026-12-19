@@ -3,16 +3,10 @@ import assert from 'node:assert/strict'
 import { route, Team } from '../src/team.ts'
 import { calendar, dayKey } from '../src/life.ts'
 import { pathBetween, room, desk, destination, meeting, bed, routine } from '../src/residentRoutes.ts'
-test('a simple implementation takes one worker and a requested review has no writer', () => {
-  assert.deepEqual(route('Auto', 'fix the spacing', 'Teto'), ['Miku'])
-  assert.deepEqual(route('Auto', 'review code', 'Teto'), ['Neru'])
-  assert.deepEqual(route('Auto', 'design and build this then review', 'Miku'), [
-    'Teto',
-    'Miku',
-    'Neru',
-  ])
-  assert.deepEqual(route('Solo', 'design and build', 'E.L.Y'), ['E.L.Y'])
-  assert.deepEqual(route('Parallel review', 'audit', 'E.L.Y'), ['Teto', 'Neru'])
+test('Auto starts with the coordinator regardless of wording', () => {
+  for(const request of ['fix the spacing','review code','parallel research, build and review after'])assert.deepEqual(route('Auto',request,'Teto'), ['E.L.Y'])
+  assert.deepEqual(route('Solo','build','Miku'),['Miku'])
+  assert.deepEqual(route('Parallel review','audit','Teto'),['Teto','Neru'])
 })
 test('personal chat remains isolated while work runs and the user changes resident', async () => {
   const t = new Team()

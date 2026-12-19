@@ -1,8 +1,7 @@
-import { showImage } from './imageViewer'
-import { estate, today, saveEstate, dates, household } from './life'
+import { estate, today, saveEstate, dates } from './life'
 import { names } from './team'
 import { useState } from 'react'
-import { Settings2, House, Layers3, Eye, BookHeart } from 'lucide-react'
+import { Settings2, House, Eye, BookHeart } from 'lucide-react'
 export function EstateMenu({ exterior }: { exterior: () => void }) {
   const [open, set] = useState(false),
     [, draw] = useState(0)
@@ -53,16 +52,6 @@ export function EstateMenu({ exterior }: { exterior: () => void }) {
               Hide labels
             </button>
           </div>
-          <button
-            title="View floor plan"
-            onClick={() => {
-              set(false)
-              showImage('https://ely.local/Cascade.png')
-            }}
-          >
-            <Layers3 />
-            Floor plan
-          </button>
           <label>
             Roof
             <select
@@ -78,29 +67,6 @@ export function EstateMenu({ exterior }: { exterior: () => void }) {
                 </option>
               ))}
             </select>
-          </label>
-          <label>
-            <Layers3 />
-            Separate all floors
-            <input
-              type="checkbox"
-              checked={estate.spread}
-              onChange={() => {
-                estate.spread = !estate.spread
-                update()
-              }}
-            />
-          </label>
-          <label>
-            Include floors below
-            <input
-              type="checkbox"
-              checked={estate.below}
-              onChange={() => {
-                estate.below = !estate.below
-                update()
-              }}
-            />
           </label>
           <label>
             Preview date
@@ -135,43 +101,6 @@ export function EstateMenu({ exterior }: { exterior: () => void }) {
               ))}
             </select>
           </label>
-          <div>
-            <button
-              onClick={() => {
-                household.invite = -1
-                set(false)
-              }}
-            >
-              Call to dinner
-            </button>
-            <button
-              onClick={() => {
-                household.greet = true
-                set(false)
-              }}
-            >
-              Call Nano
-            </button>
-          </div>
-          <details>
-            <summary>Scrapbook ({household.photos.length})</summary>
-            <button
-              onClick={() => {
-                household.capture = true
-                set(false)
-              }}
-            >
-              Save this view
-            </button>
-            {household.photos.map((p, i) => (
-              <figure style={{ margin: '7px 0' }} key={i}>
-                <img style={{ width: '100%', borderRadius: 8 }} src={p.image} alt={p.title} />
-                <figcaption>
-                  {p.title} / {p.date}
-                </figcaption>
-              </figure>
-            ))}
-          </details>
           <details>
             <summary>Calendar</summary>
             {Object.entries({ ...dates, ...estate.custom })
@@ -201,36 +130,6 @@ export function EstateMenu({ exterior }: { exterior: () => void }) {
                 }}
               />
             </label>
-          </details>
-          <details>
-            <summary>Sound</summary>
-            <label>
-              Mute
-              <input
-                type="checkbox"
-                checked={estate.muted}
-                onChange={() => {
-                  estate.muted = !estate.muted
-                  update()
-                }}
-              />
-            </label>
-            {(['sound', 'room', 'voice'] as const).map((key, i) => (
-              <label key={key}>
-                {['Effects', 'Ambience', 'Chatter'][i]}
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={estate[key]}
-                  onChange={(e) => {
-                    estate[key] = +e.target.value
-                    update()
-                  }}
-                />
-              </label>
-            ))}
           </details>
           <details>
             <summary>

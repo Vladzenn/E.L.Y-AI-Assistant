@@ -16,4 +16,5 @@ await build({
 })
 await copyFile('src/index.html', 'dist/index.html')
 
-await copyFile('design/Cascade.png','dist/Cascade.png')
+for(const name of ['birds.ogg','rain.ogg'])await copyFile('src/'+name,'dist/'+name)
+await import('./design/pack-runtime.mjs')

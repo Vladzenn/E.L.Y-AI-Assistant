@@ -13,7 +13,7 @@ import { VoiceToggle } from './voiceToggle'
 import { useState, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { host, type Row } from './client'
 import { Avatar } from './avatar'
-import { pref, state as s, refresh } from './store'
+import { save,pref, state as s, refresh } from './store'
 import { stop, sayMessenger } from './speech'
 import { additions, englishLook, type SeenRow } from './messengerLogic'
 function local(key: string): Row {
@@ -54,6 +54,11 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
   const card = options.find((o) => o.key === bound?.key)
   const read = !!card && !!bound?.read && !pref.mute
   const speaking = !!chat.id && s.current?.messenger === chat.id
+  async function star(){
+    const current=await host('messengerSnapshot','').catch(()=>null)
+    if(!direct || current?.kind!=='direct'||current.id!==chat.id||current.name!==chat.name){warn('Reopen the conversation and try again.');return}
+    save(chat.id===pref.starredThread?{starredThread:'',messengerBackground:false}:{starredThread:chat.id})
+  }
   async function past() {
     if (!direct || !card) return
     const r = await host('messengerSnapshot', chat.id).catch(() => null)
@@ -298,6 +303,11 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
                   </div>
                   <VoiceToggle />
                 </header>
+                <div className="mActions">
+                <button disabled={!direct} aria-pressed={direct&&chat.id===pref.starredThread} onClick={star}>
+                {direct&&chat.id===pref.starredThread?'★ Unstar chat':'☆ Star chat'}</button>
+                <label title="Only the starred one-to-one chat can trigger a sound and the Chat dot."><input type="checkbox" disabled={!pref.starredThread} checked={pref.messengerBackground} onChange={e=>save({messengerBackground:e.target.checked})}/> Background alerts for starred chat</label>
+                </div>
                 <div className="mActions">
                   <button
                     disabled={!direct}

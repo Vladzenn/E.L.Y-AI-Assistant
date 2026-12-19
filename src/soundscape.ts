@@ -1,29 +1,37 @@
 import { estate } from './life'
 import { pref } from './store'
+
 export function soundscape(canvas: HTMLCanvasElement) {
   let ac: AudioContext | undefined,
-    bed: GainNode | undefined,
-    noise: BiquadFilterNode | undefined,
-    last = 0
+    last = -1,
+    track = '',
+    active = false
+  const bed = new Audio()
+  bed.loop = true
+  bed.preload = 'none'
   function unlock() {
-    if (ac || pref.mute || estate.muted) return
-    ac = new AudioContext()
-    const src = ac.createBufferSource(),
-      buf = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate)
-    const v = buf.getChannelData(0)
-    for (let i = 0; i < v.length; i++) v[i] = Math.random() * 2 - 1
-    src.buffer = buf
-    src.loop = true
-    noise = ac.createBiquadFilter()
-    bed = ac.createGain()
-    bed.gain.value = 0
-    src.connect(noise).connect(bed).connect(ac.destination)
-    src.start()
+    if (pref.mute || estate.muted) return
+    ac ??= new AudioContext()
+    if (ac.state === 'suspended') void ac.resume()
+    if (track && bed.paused && !document.hidden && estate.room > 0) {
+      active = true
+      void bed.play().catch(() => {
+        active = false
+      })
+    }
   }
-  canvas.parentElement!.addEventListener('pointerdown', unlock)
+  let chatter: GainNode | undefined
+  function hush() {
+    chatter?.disconnect()
+    chatter = undefined
+  }
   function quiet() {
-    if (bed && ac) bed.gain.setTargetAtTime(0, ac.currentTime, 0.05)
+    hush()
+    active = false
+    bed.pause()
   }
+  const parent = canvas.parentElement!
+  parent.addEventListener('pointerdown', unlock)
   document.addEventListener('visibilitychange', quiet)
   function tone(hz: number, d: number, vol: number, pan: number = 0, count = 1) {
     if (
@@ -47,7 +55,7 @@ export function soundscape(canvas: HTMLCanvasElement) {
       o.frequency.setValueAtTime(f, t)
       o.frequency.exponentialRampToValueAtTime(f * (k % 2 ? 1.25 : 0.69), t + d)
       g.gain.setValueAtTime(0, t)
-      g.gain.linearRampToValueAtTime(0.09 * vol, t + 0.009)
+      g.gain.linearRampToValueAtTime(0.19 * vol, t + 0.009)
       g.gain.exponentialRampToValueAtTime(0.0001, t + d)
       o.connect(g).connect(p).connect(ac.destination)
       o.start(t)
@@ -56,18 +64,72 @@ export function soundscape(canvas: HTMLCanvasElement) {
   }
   return {
     tone,
+    // Brief synthetic vowel sounds. No speech engine or dialogue audio.
+    babble(line: string, pan: number) {
+      hush()
+      if (!ac || pref.mute || estate.muted || document.hidden || !estate.voice) return
+      const bus = (chatter = ac.createGain()),
+        pos = ac.createStereoPanner()
+      pos.pan.value = pan * 0.7
+      bus.gain.value = estate.voice * 0.26
+      bus.connect(pos).connect(ac.destination)
+      let t = ac.currentTime
+      for (const char of Array.from(line.replace(/[^a-z ,?!]/gi, '')).slice(0, 21)) {
+        if (char === ' ' || char === ',') {
+          t += 0.06
+          continue
+        }
+        const osc = ac.createOscillator(),
+          env = ac.createGain()
+        const duration = 0.055 + Math.random() * 0.047
+        const pitch = 330 + Math.random() * 130
+        osc.type = 'sawtooth'
+        osc.frequency.setValueAtTime(pitch, t)
+        osc.frequency.exponentialRampToValueAtTime(
+          pitch * (char === '?' ? 1.5 : 0.84 + Math.random() * 0.31),
+          t + duration,
+        )
+        for (const freq of [
+          [800, 1250],
+          [530, 1940],
+          [400, 2500],
+          [620, 970],
+          [420, 1100],
+        ][char.charCodeAt(0) % 5]) {
+          const vowel = ac.createBiquadFilter()
+          vowel.type = 'bandpass'
+          vowel.frequency.value = freq
+          vowel.Q.value = 3
+          osc.connect(vowel).connect(env)
+        }
+        env.gain.setValueAtTime(0, t)
+        env.gain.linearRampToValueAtTime(1, t + 0.012)
+        env.gain.linearRampToValueAtTime(0, t + duration)
+        env.connect(bus)
+        osc.start(t)
+        osc.stop(t + duration)
+        t += duration + 0.009
+      }
+    },
     quiet,
     update(zoom: number, rain: boolean) {
-      if (!ac || !bed || !noise) return
-      noise.frequency.value = rain ? 2600 : 520
-      bed.gain.setTargetAtTime(
-        pref.mute || estate.muted ? 0 : estate.room * (rain ? 0.14 : 0.046) * Math.min(zoom, 2),
-        ac.currentTime,
-        0.12,
-      )
+      if (zoom < 2 || pref.mute || estate.muted || !estate.voice) hush()
+      const next = rain ? 'rain.ogg' : 'birds.ogg'
+      if (track !== next) {
+        quiet()
+        track = next
+        bed.src = next
+      }
+      bed.volume = Math.min(1, estate.room * (rain ? 0.9 : 1.25) * Math.min(zoom, 1.35))
+      if (document.hidden || pref.mute || estate.muted || !estate.room) {
+        if (active) quiet()
+      } else if (ac && !active) unlock()
     },
     dispose() {
-      canvas.parentElement?.removeEventListener('pointerdown', unlock)
+      quiet()
+      bed.removeAttribute('src')
+      bed.load()
+      parent.removeEventListener('pointerdown', unlock)
       document.removeEventListener('visibilitychange', quiet)
       void ac?.close()
     },

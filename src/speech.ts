@@ -322,6 +322,11 @@ export function sayMessenger(text:string, id:string, appearance:Row) {
   queue.push({kind:'Chat',messenger:id,appearance,text,clean,exact:true,source:{text}})
   if (!s.current) void next()
 }
+export function speakResident(resident:string,text:string,automatic:boolean){
+  const config = pref.residentVoices[resident]
+  if(automatic && !(resident==='E.L.Y'?pref.chatRead:config?.enabled))return
+  replay({resident,kind:'Chat',text,appearance:resident==='E.L.Y'?{}:config?.voice},true)
+}
 export function replay(entry: Row, exact = false) {
   if (pref.mute || (entry.pending && !exact)) return
   const clean = normalize(displayed(entry, exact))
@@ -332,11 +337,11 @@ export function replay(entry: Row, exact = false) {
 }
 let sourceNode: MediaElementAudioSourceNode | undefined
 let releaseFilter: (() => void) | undefined
-export function updateFilter() {
+export function updateFilter(settings=s.current?.appearance?{...pref,...s.current.appearance}:pref) {
   releaseFilter?.()
   releaseFilter = undefined
   if (ctx && sourceNode && analyser)
-    releaseFilter = voiceFilter(ctx, sourceNode, analyser, pref.voiceFilter, pref.filterStrength)
+    releaseFilter = voiceFilter(ctx, sourceNode, analyser, settings.voiceFilter, settings.filterStrength)
 }
 function detachVoice() {
   sourceNode = undefined
@@ -344,27 +349,27 @@ function detachVoice() {
   analyser?.disconnect()
   analyser = undefined
 }
-function connectVoice(a: HTMLAudioElement) {
+function connectVoice(a: HTMLAudioElement, settings=s.current?.appearance?{...pref,...s.current.appearance}:pref) {
   detachVoice()
   ctx ??= new AudioContext()
   if (ctx.state === 'suspended') void ctx.resume()
-  if (ctx.state !== 'running' && pref.voiceFilter === 'Off') return
+  if (ctx.state !== 'running' && settings.voiceFilter === 'Off') return
   analyser = ctx.createAnalyser()
   analyser.fftSize = 256
   analyser.connect(ctx.destination)
   sourceNode = ctx.createMediaElementSource(a)
-  updateFilter()
+  updateFilter(settings)
 }
-export function audition() {
+export function audition(settings=pref) {
   if (pref.mute) return
-  const clip = samples[pref.kokoro as keyof typeof samples]
+  const clip = samples[settings.kokoro as keyof typeof samples]
   if (!clip) return
   stop()
   const id = token
   const a = (audio = new Audio('data:audio/mpeg;base64,' + clip))
-  a.volume = pref.volume / 100
-  connectVoice(a)
-  a.playbackRate = 1.07 ** pref.rate
+  a.volume = settings.volume / 100
+  connectVoice(a,settings)
+  a.playbackRate = 1.07 ** settings.rate
   const clear = () => {
     if (audio === a) {
       detachVoice()
@@ -390,7 +395,7 @@ export function stop() {
   }
   done?.()
   done = undefined
-  if (generating && pref.engine !== 'Windows') run(host('cancelSpeech'))
+  if (generating && (generating.appearance?.engine??pref.engine) !== 'Windows') run(host('cancelSpeech'))
   s.current = null
   s.speaking = false
   s.paused = false
@@ -423,7 +428,8 @@ async function next() {
   refresh()
   if (!s.current) return
   try {
-    const { voice, engine, rate, pitch, piper, onnx, kokoro } = s.current.messenger ? {...pref,...s.current.appearance} : pref
+    const settings:typeof pref = {...pref,...s.current.appearance}
+    const { voice, engine, rate, pitch, piper, onnx, kokoro } = settings
     const current = s.current
     const line = current.translated ? normalize(await current.translated) : current.clean
     if (id !== token) return
@@ -432,8 +438,8 @@ async function next() {
       /E\. ?L\. ?Y|\bELY\b/i.test(current.source?.text || '')
         ? text.replace(/\bEllie\b/g, 'E.L.Y')
         : text
-    const jp = !current.messenger && japaneseAudio(),
-      jpText = !current.messenger && pref.dialogueLanguage === 'Japanese'
+    const jp = !current.messenger && japaneseAudio(settings),
+      jpText = !current.messenger && settings.dialogueLanguage === 'Japanese'
     const captions = chunks.map(caption)
     if (chunks.length) {
       current.subtitle = jpText ? 'Translating…' : captions[0]
@@ -466,7 +472,7 @@ async function next() {
         }
         const options = {
           messenger: !!current.messenger,
-          voicevox: pref.voicevox,
+          voicevox: settings.voicevox,
           voice,
           engine,
           rate,
@@ -476,7 +482,7 @@ async function next() {
           kokoro,
           text: jp
             ? japaneseSpeech(
-                pref.pronunciation
+                settings.pronunciation
                   .split('\n')
                   .slice(0, 64)
                   .reduce((line, entry) => {
@@ -508,7 +514,7 @@ async function next() {
         continue
       }
       const a = (audio = new Audio('data:audio/wav;base64,' + wav))
-      a.volume = pref.volume / 100
+      a.volume = settings.volume / 100
       connectVoice(a)
       await new Promise<void>((resolve, reject) => {
         done = resolve

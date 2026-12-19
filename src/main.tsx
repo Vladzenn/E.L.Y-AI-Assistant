@@ -1,3 +1,4 @@
+import {useMessengerAlerts} from './messengerAlerts'
 import {ImageViewer} from './imageViewer'
 import {CodexSections} from './codexSections'
 import {now as renderStore} from './store'
@@ -560,7 +561,7 @@ function Companion() {
     return () => window.removeEventListener('steered', follow)
   }, [])
   const all = pref.workplace?s.team.history:s.history
-  const entry = all[index] || (s.current?.kind !== 'Chat' && s.current?.source) || all.at(-1)
+  const entry = all[index] || (!pref.workplace && s.current?.kind !== 'Chat' && s.current?.source) || all.at(-1)
   const raw = !!entry && (original === entry.key || !pref.translateDialogue)
   useEffect(() => {
     if (entry && !s.settings && !s.chatMode) void prepare(entry)
@@ -615,7 +616,7 @@ function Companion() {
     if (subtitle && s.current?.lastCue) flip(pages.length - 1)
   }, [subtitle, s.current?.lastCue, pages.length])
   const pos = all.findIndex((x) => x.key === entry?.key)
-  const phase = pref.workplace?(s.speaking&&!s.paused?'Speaking':s.team.phase):status()
+  const phase = pref.workplace?(s.speaking&&!s.paused&&(!s.current?.resident||s.current.resident==='E.L.Y')?'Speaking':s.team.phase):status()
   useEffect(() => {
     set(-1)
   }, [all.length, pref.workplace?s.team.id:s.thread])
@@ -740,7 +741,7 @@ function Companion() {
         <div key={entry?.key} className={'quote ' + (!entry ? 'muted' : '')}>
           {!pref.workplace&&s.opening
             ? 'Opening ' + s.opening.title + '…'
-            : subtitle || (shown ? <Rich text={pageText} /> : pref.workplace ? 'Choose a resident below to view their activity.' : 'Spoken updates will appear here.')}
+            : subtitle || (shown ? <Rich text={pageText} /> : pref.workplace ? 'E.L.Y will report here. Open Tasks for individual assignments.' : 'Spoken updates will appear here.')}
         </div>
         {!subtitle && pages.length > 1 && (
           <div className="leaf">
@@ -834,6 +835,7 @@ function transition(change:()=>void){
 }
 function App() {
   useStore()
+  useMessengerAlerts()
   const [planner,showPlanner]=useState(false)
   const workplace=pref.workplace&&!s.chatMode&&!s.notebook
   useEffect(() => {
@@ -1039,7 +1041,7 @@ function App() {
                   void host('dialogueStatus', false)
               })}
             >
-              {m}
+              {m}{index===2&&s.messengerDot&&<span aria-label="New starred message" style={{color:"#ff617d",marginLeft:4}}>&#9679;</span>}
               {index===0?(s.requests.length?' \u2022 Approval':s.busy?' \u2022 Busy':''):index===1?(s.team.jobs.some(j=>j.permission)?' \u2022 Approval':s.team.busy?' \u2022 Busy':''):''}
             </button>
           )})}

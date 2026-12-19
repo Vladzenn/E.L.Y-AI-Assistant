@@ -141,7 +141,7 @@ try {
             let result
             if (action === 'chat') result = { data: { text: 'Hello friend' } }
             if (action === 'models')
-              result = [model, { id: 'premium', providerID: 'router', zeroCost: false }]
+              result = [model, {id:'private-free',providerID:'provider',zeroCost:true}, { id: 'premium', providerID: 'router', zeroCost: false }]
             if (action === 'create')
               result = {
                 data: { id: String(window.calls.filter((x) => x.action === 'create').length) },
@@ -151,7 +151,7 @@ try {
             if (action === 'permissions')
               result = {
                 data:
-                  id === '2' && !window.decision
+                  id === '5' && !window.decision
                     ? [{ id: 'ask', action: 'Run tests', resources: ['sample'] }]
                     : [],
               }
@@ -162,7 +162,7 @@ try {
                   {
                     type: 'assistant',
                     content: [
-                      { type: 'text', text: ['', 'Miku done', 'Reviewed', 'Review complete'][id] },
+                      { type: 'text', text: ['','[{"agent":"Miku","task":"Build site","stage":"work"}]','Miku done','Site ready','[{"agent":"Miku","task":"Edit site","stage":"work"}]','Edited','Changes ready'][id] },
                     ],
                   },
                 ],
@@ -355,6 +355,10 @@ try {
     route.fulfill({ path: 'dist/' + new URL(route.request().url()).pathname.slice(1) }),
   )
   if(process.argv.includes('--tools'))await page.addInitScript(p=>window.proof=p,(await import('node:fs')).readFileSync('design/rc4-walk.gif','base64'))
+  await page.addInitScript(()=>{
+    const play=HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play=function(){if(this.src.endsWith('.ogg'))window.bed=this;return play.call(this)}
+  })
   await page.goto('https://ely.local/index.html')
   await page.waitForSelector('.picker', { timeout: 6000 }).catch(() => {
     throw Error('Startup ' + errors)
@@ -399,9 +403,8 @@ try {
     await page.evaluate(()=>window.incoming({method:'turn/completed',params:{threadId:'first',turn:{id:'rev',status:'completed'}}}))
     await tabs.nth(1).click()
     await button('Estate settings')
-    await button('View floor plan')
-    await page.waitForFunction(()=>document.querySelector('.pictureDialog img')?.naturalWidth===1900)
-    await button('Close preview')
+    assert.equal(await page.getByTitle('View floor plan').count(),0)
+    await button('Estate settings')
     await button('Suites')
     await button('Walls: Cutaway')
     await button('Walls: Full')
@@ -439,7 +442,18 @@ try {
   } else {
   await page.locator('.workModes button').nth(1).click()
   await page.waitForSelector('.residentHit[data-pose]', { state: 'attached' })
-  if (process.argv.includes('--perf')) {
+  if (process.argv.includes('--social')) {
+    await page.locator('.houseClock').click()
+    const bubble=page.locator('.residentHit:visible em:not(:empty)').first()
+    await bubble.waitFor({timeout:60000})
+    const first=await bubble.textContent()
+    await page.screenshot({path:'.test/social.png'})
+    await page.waitForFunction(text=>Array.from(document.querySelectorAll('.residentHit:not([hidden]) em')).some(e=>e.textContent && e.textContent!==text),first,{timeout:15000})
+    assert.equal(await page.evaluate(()=>window.played.length),0)
+    await page.getByTitle('Ambient conversations',{exact:true}).click()
+    await page.waitForSelector('.residentHit em:not(:empty)',{state:'detached'})
+    console.log('Visible speech bubbles advanced without TTS')
+  } else if (process.argv.includes('--perf')) {
     async function bench(label) {
       await page.waitForTimeout(1200)
       await page.evaluate(() => (window.frames = []))
@@ -473,6 +487,20 @@ try {
     assert.equal((await page.locator('.houseClock').innerText()).trim(),'Day')
     assert.equal(await page.locator('.sceneTools').count(),0)
     await shot('all')
+    await page.getByRole('button',{name:'Agents',exact:true}).click()
+    const voices=page.locator('.housePanel details').filter({hasText:'Personal chat voice'})
+    assert.equal(await voices.count(),3)
+    const voice=voices.first()
+    await voice.locator('summary').first().click()
+    await voice.getByLabel('Read personal replies aloud').check()
+    await voice.getByLabel('Engine',{exact:true}).selectOption('Windows')
+    await voice.getByPlaceholder('Preset name').fill('Studio')
+    await voice.getByText('Save preset',{exact:true}).click()
+    await voice.getByText('Studio',{exact:true}).click()
+    await voice.getByText('Preview',{exact:true}).click()
+    await page.waitForFunction(()=>window.lastVoice?.engine==='Windows' && window.lastVoice.text.includes('Miku'))
+    await voice.getByText('Stop',{exact:true}).click()
+    await btn('Return to house')
     const houseCanvas = page.locator('canvas.diorama')
     await houseCanvas.focus()
     await page.keyboard.press('t')
@@ -494,13 +522,9 @@ try {
     await btn('Estate settings')
     await shot('party')
     await btn('All floors')
-    await btn('Estate settings')
-    await page.getByText('Separate all floors').locator('input').check()
-    await btn('Estate settings')
+    await btn('Separate all floors')
     await shot('exploded')
-    await btn('Estate settings')
-    await page.getByText('Separate all floors').locator('input').uncheck()
-    await btn('Estate settings')
+    await btn('Separate all floors')
     await btn('Suites')
     await shot('rooms')
     await btn('Walls: Cutaway')
@@ -528,9 +552,13 @@ try {
     await page.press('#draft', 'Enter')
     await page.locator('.roster button').nth(1).click()
     await page.getByRole('button', { name: 'Chat', exact: true }).last().click()
+    await page.getByLabel('Personal chat model',{exact:true}).selectOption('provider/private-free')
     await page.fill('.talkBox textarea', 'hey')
     await page.press('.talkBox textarea', 'Enter')
     await page.getByText('Hello friend', { exact: true }).waitFor()
+    assert.equal(await page.evaluate(()=>window.calls.find(x=>x.action==='chat').body.model.id),'private-free')
+    assert.equal(await page.evaluate(()=>window.calls.find(x=>x.action==='create').body.model.id),'orcarouter/free')
+    await page.waitForFunction(()=>window.lastVoice?.text.includes('Hello friend'))
     await shot('chat')
     await page.fill('.talkBox textarea', 'Save this draft')
     await btn('Follow this resident')
@@ -538,18 +566,24 @@ try {
     await page.locator('.stopFollow').click()
     await page.locator('.roster button').nth(1).click()
     await page.getByText('Miku done', { exact: true }).waitFor()
+    await page.waitForFunction(()=>window.calls.filter(x=>x.action==='prompt').length===3)
     assert.equal(
       await page.evaluate(() => window.calls.filter((x) => x.action === 'prompt').length),
-      1,
+      3,
     )
     await shot('log')
     await btn('Return to house')
     await page.setViewportSize({ width: 620, height: 1080 })
     await shot('portrait')
     await btn('Estate settings')
-    await page.locator('summary').filter({ hasText: 'Scrapbook' }).click()
-    await page.getByText('Save this view').click()
-    await page.waitForFunction(() => localStorage.getItem('ely.photos3'))
+    assert.doesNotMatch(await page.locator('.estateMenu').innerText(),/Scrapbook|Floor plan|Call Nano|Call to dinner/)
+    await btn('Estate settings')
+    await btn('Workplace sound settings')
+    await page.getByText('Preview birds').click()
+    await page.waitForFunction(()=>window.bed?.src.endsWith('birds.ogg') && window.bed.currentTime>.1)
+    await page.getByText('Preview rain').click()
+    await page.waitForFunction(()=>window.bed?.src.endsWith('rain.ogg') && window.bed.currentTime>.1)
+    await btn('Return to house')
     await page.fill('#draft', 'apply edits')
     await page.press('#draft', 'Enter')
     await page.locator('.roster button').nth(1).click()

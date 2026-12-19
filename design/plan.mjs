@@ -96,7 +96,7 @@ for (const { level: l, slabs, walls, labels, items } of floors) {
     l + 1,
     [
       '01   /   Entry + work',
-      '02   /   Living + pool',
+      '02   /   Living + balcony',
       '03   /   Private suites',
       '04   /   Roof garden',
     ][l],
@@ -135,7 +135,7 @@ for (const { level: l, slabs, walls, labels, items } of floors) {
       )
   }
   for (const [name, x, z, w, d] of items) {
-    box(x - w / 2, z - d / 2, w, d, name === 'pool' ? '#1e6381' : '#20415d')
+    box(x - w / 2, z - d / 2, w, d, '#20415d')
     if (name === 'bed')
       for (let j of [-1, 1]) box(x + Math.sign(x) * 0.95 - 0.3, z + j * 0.51 - 0.4, 0.6, 0.8)
     if (name === 'car') box(x - 0.91, z - 1.33, 1.82, 2.64)
