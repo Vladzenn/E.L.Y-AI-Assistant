@@ -327,6 +327,8 @@ sealed partial class Desktop : Form
             object? value = null;
             switch (msg.GetProperty("op").GetString())
             {
+                case "browserImport": value=await ImportedBrowserData(msg.GetProperty("data")); break;
+                case "openBrave": OpenBrave(msg.GetProperty("data").GetString()??""); break;
                 case "browser": value=await BrowserCommand(msg.GetProperty("data")); break;
                 case "outputPeak": value=meter.Read(); break;
                 case "messengerWatch": value=await WatchMessenger(msg.GetProperty("data")); break;

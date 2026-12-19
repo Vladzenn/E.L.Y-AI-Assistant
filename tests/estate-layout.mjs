@@ -132,6 +132,10 @@ try {
     Object.defineProperty(window.chrome, 'webview', {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
+          if(op==='browserImport'){
+            const page={title:'Test bookmark',url:'https://example.net/'}
+            incoming({id:host,result:data===null?{id:'test',total:1,bookmarks:[page]}:[{...page,last:Date.now(),visits:1}]});return
+          }
           if(op==='browser'){
             window.pages??=[]
             window.pages.push(data)
@@ -400,6 +404,11 @@ try {
     await page.locator('.chatModes').getByText('Search').click()
     await seen('youtube','hide')
     await seen('tab1','show')
+    await button('Imported Brave history')
+    await page.getByPlaceholder('Search Brave history').fill('Test')
+    await page.locator('.importHistory span').getByText('Test bookmark').click()
+    await seen('tab1','go')
+    assert.equal(await page.getByLabel('Bookmarks',{exact:true}).locator('option[value="https://example.net/"]').count(),1)
     await button('Bookmark page')
     await button('New tab')
     await seen('tab2','show')

@@ -196,3 +196,44 @@
     }
   }
 }
+
+.importHistory {
+  display: flex;
+  flex-direction: column;
+  height: min(45%, 360px);
+  min-height: 0;
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 8px;
+  gap: 6px;
+}
+.importHistory header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.importHistory input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px;
+}
+.importHistory > div {
+  overflow: auto;
+  min-height: 0;
+}
+.importHistory > div button {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  justify-content: stretch;
+  padding: 6px;
+}
+.importHistory span,
+.importHistory small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.importHistory small {
+  color: var(--muted);
+}

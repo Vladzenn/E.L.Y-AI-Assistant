@@ -84,11 +84,33 @@ export function Browser() {
   const [draft, edit] = useState<string | null>(null),
     [error, fail] = useState('')
   const shown = s.chatMode && s.browser && !s.notebook && !s.settings && s.visible
+  const [history, showHistory] = useState(false),
+    [imported, setImported] = useState(0)
+  useEffect(() => {
+    if (!shown || selected !== 2) return
+    let stale = false
+    void host('browserImport', null)
+      .then((data) => {
+        if (stale || !data) return
+        setImported(data.total)
+        if (data.id === pref.braveImportId) return
+        const existing = new Set(pref.browserBookmarks.map((b) => b.url))
+        const added = data.bookmarks.filter((b: { url: string }) => !existing.has(b.url))
+        save({ braveImportId: data.id, browserBookmarks: [...pref.browserBookmarks, ...added] })
+      })
+      .catch((e) => {
+        if (!stale) fail(String(e))
+      })
+    return () => {
+      stale = true
+    }
+  }, [shown, key])
   const current = info[key]
   const bookmarks = pref.browserBookmarks
   const marked = bookmarks.some((b) => b.url === current?.url)
   function change(next: number, id = active) {
     if (selected === 0 && s.current?.onlineReply) stop()
+    showHistory(false)
     selected = next
     active = id
     edit(null)
@@ -264,6 +286,26 @@ export function Browser() {
         >
           <Star fill={marked ? 'currentColor' : 'none'} />
         </button>
+        {selected === 2 && imported > 0 && (
+          <>
+            <button
+              type="button"
+              title="Imported Brave history"
+              aria-pressed={history}
+              onClick={() => showHistory(!history)}
+            >
+              History
+            </button>
+            <button
+              type="button"
+              title="Open page in Brave Profile 1"
+              disabled={!current?.url?.startsWith('http')}
+              onClick={() => void host('openBrave', current.url).catch((e) => fail(String(e)))}
+            >
+              Open in Brave
+            </button>
+          </>
+        )}
         {bookmarks.length > 0 && (
           <select aria-label="Bookmarks" value="" onChange={(e) => run('go', e.target.value)}>
             <option disabled value="">
@@ -285,8 +327,90 @@ export function Browser() {
           <ExternalLink />
         </button>
       </form>
+      {history && selected === 2 && (
+        <ImportedHistory
+          exit={() => showHistory(false)}
+          open={(url) => {
+            showHistory(false)
+            run('go', url)
+          }}
+        />
+      )}
       {error && <span role="status">{error}</span>}
       <div className="siteViewport" ref={slot} />
     </div>
+  )
+}
+
+type Visit = { url: string; title: string; last: number; visits: number }
+function ImportedHistory({ open, exit }: { open: (value: string) => void; exit: () => void }) {
+  const [query, setQuery] = useState(''),
+    [offset, setOffset] = useState(0)
+  const [rows, setRows] = useState<Visit[]>([]),
+    [busy, setBusy] = useState(true),
+    [error, fail] = useState('')
+  useEffect(() => {
+    let closed = false
+    setBusy(true)
+    const timer = setTimeout(() => {
+      void host('browserImport', { query, offset })
+        .then((rows) => {
+          if (!closed) setRows(rows || [])
+        })
+        .catch((e) => {
+          if (!closed) fail(String(e))
+        })
+        .finally(() => {
+          if (!closed) setBusy(false)
+        })
+    }, 180)
+    return () => {
+      closed = true
+      clearTimeout(timer)
+    }
+  }, [query, offset])
+  return (
+    <section className="importHistory" aria-label="Brave history">
+      <header>
+        <input
+          autoFocus
+          type="search"
+          maxLength={200}
+          value={query}
+          placeholder="Search Brave history"
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setOffset(0)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') exit()
+          }}
+        />
+        <button disabled={busy || offset === 0} onClick={() => setOffset(offset - 50)}>
+          Newer
+        </button>
+        <button disabled={busy || rows.length < 51} onClick={() => setOffset(offset + 50)}>
+          Older
+        </button>
+        <button title="Close history" onClick={exit}>
+          <X />
+        </button>
+      </header>
+      {error && <small>{error}</small>}
+      <div key={offset + query}>
+        {busy
+          ? 'Searching...'
+          : !rows.length
+            ? 'No matches'
+            : rows.slice(0, 50).map((row) => (
+                <button key={row.url} title={row.url} onClick={() => open(row.url)}>
+                  <span>{row.title}</span>
+                  <small>
+                    {new Date(row.last).toLocaleDateString()} / {row.url}
+                  </small>
+                </button>
+              ))}
+      </div>
+    </section>
   )
 }

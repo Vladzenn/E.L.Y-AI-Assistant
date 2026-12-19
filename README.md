@@ -59,6 +59,7 @@ Choose **Connect Spotify** in the lower-right corner of the house and sign in on
 ## Browser
 
 - **ChatGPT** keeps its existing sign-in and read-aloud controls. **YouTube** has a dedicated viewing page. **Search** accepts website addresses and search terms, with tabs, bookmarks, back, forward, reload and an option to open in the default browser.
+- When a local Brave import is available, Search merges bookmarks once and offers a searchable archive under History. Open in Brave opens the current address in Brave Profile 1, which keeps its own sign-ins.
 - In Search, use Ctrl+L for the address bar, Ctrl+T for a new tab and Ctrl+W to close the current tab. Bookmarks persist locally. Searches go to Google or YouTube depending on the selected page.
 - Pages run in WebView2 without the desktop command bridge. Hidden sites can suspend. Close unused tabs to release their views. Search, YouTube and Spotify share a browsing profile separate from the desktop interface, ChatGPT and Messenger. Some sites may require a standalone browser.
 

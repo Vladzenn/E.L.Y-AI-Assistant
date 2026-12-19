@@ -20,6 +20,39 @@ sealed partial class Desktop
              uri.Host is "accounts.google.com" or "appleid.apple.com" or "account.apple.com" or "www.facebook.com"));
     }
 
+    // Read only from the current user's local E.L.Y import. No browsing
+    // records are sent to web content or to an AI provider.
+    async Task<object?> ImportedBrowserData(JsonElement data)
+    {
+        var root=Path.Combine(home,"BrowserImport");
+        if(!File.Exists(Path.Combine(root,"summary.json")))return null;
+        if(data.ValueKind==JsonValueKind.Null)
+            return JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(Path.Combine(root,"summary.json")));
+        var query=(data.GetProperty("query").GetString()??"").Trim();
+        var offset=Math.Max(0,data.GetProperty("offset").GetInt32());
+        if(query.Length>200)throw new ArgumentException("Search text is too long.");
+        return await Task.Run(()=>{
+            var rows=new List<JsonElement>();
+            foreach(var line in File.ReadLines(Path.Combine(root,"history.jsonl"))){
+                if(!line.Contains(query,StringComparison.OrdinalIgnoreCase))continue;
+                if(offset-->0)continue;
+                rows.Add(JsonSerializer.Deserialize<JsonElement>(line));
+                if(rows.Count==51)break;
+            }
+            return rows;
+        });
+    }
+    void OpenBrave(string raw)
+    {
+        if(!SiteAddress(raw,"tab1"))throw new ArgumentException("Choose a web address.");
+        var path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"BraveSoftware","Brave-Browser","Application","brave.exe");
+        if(!File.Exists(path))throw new FileNotFoundException("Brave is unavailable.");
+        var launch=new System.Diagnostics.ProcessStartInfo(path){UseShellExecute=false};
+        launch.ArgumentList.Add("--profile-directory=Profile 1");
+        launch.ArgumentList.Add(new Uri(raw).AbsoluteUri);
+        if(!testInstance)System.Diagnostics.Process.Start(launch)?.Dispose();
+    }
+
     static void BrowserMemory(CoreWebView2 core,bool active)
     {
         try {

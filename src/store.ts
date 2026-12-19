@@ -91,6 +91,7 @@ export const defaults = {
   scene: 'Moonlight',
   speedText: 0,
   chatRead: true,
+  braveImportId:'',
   browserBookmarks:[] as {url:string,title:string}[],
   webChat: false,
   messenger: false, starredThread:'', messengerBackground:false,
