@@ -302,7 +302,7 @@ export function openHouse(
   canvas.addEventListener('pointerdown', () => canvas.focus({ preventScroll: true }))
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame)
-    if (!w || !h || document.hidden || team.page !== 'House') {
+    if (!w || !h || document.hidden || team.playerOpen || team.page !== 'House') {
       life.audio.quiet()
       return
     }

@@ -107,6 +107,7 @@ sealed partial class Desktop : Form
         exiting = true;
         Close();
     }
+    readonly OutputMeter meter=new();
     void WindowVisibility()
     {
         if (WindowState != FormWindowState.Minimized) wasMax = IsMax;
@@ -168,6 +169,7 @@ sealed partial class Desktop : Form
             dictation.Dispose();
             bell.Dispose();
             lock(monitorGate) if(gpuQuery!=0) PdhCloseQuery(gpuQuery);
+            meter.Dispose();
             tray.Dispose();
             menu.Dispose();
             workExit.Cancel(); CloseWorkServer();
@@ -325,6 +327,8 @@ sealed partial class Desktop : Form
             object? value = null;
             switch (msg.GetProperty("op").GetString())
             {
+                case "browser": value=await BrowserCommand(msg.GetProperty("data")); break;
+                case "outputPeak": value=meter.Read(); break;
                 case "messengerWatch": value=await WatchMessenger(msg.GetProperty("data")); break;
                 case "messengerBounds": await PositionMessenger(msg.GetProperty("data")); break;
                 case "messengerSnapshot": value=await MessengerSnapshot(msg.GetProperty("data")); break;

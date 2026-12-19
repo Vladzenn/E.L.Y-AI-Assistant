@@ -3,7 +3,7 @@ import { Conversation, LibraryFilter } from './conversations'
 import { useDialoguePage } from './language'
 import { exaggerationPrompt } from './tone'
 import { VoiceToggle } from './voiceToggle'
-import { OnlineChat } from './onlineChat'
+import { Browser } from './Browser'
 import { useState, useEffect, useRef } from 'react'
 import {
   BookOpen,
@@ -344,7 +344,7 @@ export function Chat() {
     if (mic) void host('cancelTalk')
   }
   useEffect(() => {
-    if (!s.chatMode || s.notebook || s.settings || !s.visible) {
+    if (!s.chatMode || pref.webChat || s.notebook || s.settings || !s.visible) {
       hangUp()
       return
     }
@@ -364,7 +364,7 @@ export function Chat() {
       }
     }, 650)
     return () => clearTimeout(timer)
-  }, [s.chatMode, s.notebook, s.settings, s.visible, hands, busy, mic, s.speaking])
+  }, [s.chatMode, pref.webChat, s.notebook, s.settings, s.visible, hands, busy, mic, s.speaking])
   useEffect(() => {
     if (
       !pref.proactive ||
@@ -487,20 +487,19 @@ export function Chat() {
   const menu = s.chatDrawer || !!panel
   const switcher = (
     <div className="modes chatModes" role="group" aria-label="Chat mode">
-      {['Online', 'Local', 'Messenger'].map((label, index) => (
-        <button key={label} className={(pref.messenger ? 2 : pref.webChat ? 0 : 1) === index ? 'chosen' : ''}
-          aria-pressed={(pref.messenger ? 2 : pref.webChat ? 0 : 1) === index}
+      {['Local', 'Messenger'].map((label, index) => (
+        <button key={label} className={Number(pref.messenger) === index ? 'chosen' : ''}
+          aria-pressed={Number(pref.messenger) === index}
           disabled={blocked}
           title={blocked ? 'Finish the local reply or microphone session first' : label}
           onClick={() => {
-            if ((pref.messenger ? 2 : pref.webChat ? 0 : 1) === index) return
+            if (Number(pref.messenger) === index) return
             stop()
             s.chatDrawer = false
             open('')
-            save({webChat: index !== 1, messenger: index === 2})
-            if (index===2) return
-            if (index || !pref.translateDialogue)
-              void host('dialogueStatus', !!index).then(status => {
+            save({webChat: !!index, messenger: !!index})
+            if (!index || !pref.translateDialogue)
+              void host('dialogueStatus', !index).then(status => {
                 s.dialogueStatus = status
                 refresh()
               }).catch(e => warn(String(e)))
@@ -523,7 +522,7 @@ export function Chat() {
           : undefined
       }
     >
-      {audio && s.chatMode && !s.notebook && s.visible && !pref.mute && (
+      {audio && !s.browser && s.chatMode && !s.notebook && s.visible && !pref.mute && (
         <audio
           src={audio}
           autoPlay
@@ -533,7 +532,7 @@ export function Chat() {
           }}
         />
       )}
-      {pref.messenger ? <Messenger switcher={switcher}/> : pref.webChat ? <OnlineChat switcher={switcher} /> : <>
+      {s.browser ? <Browser/> : pref.messenger ? <Messenger switcher={switcher}/> : <>
       {menu && (
         <aside className="localNav">
           <div>

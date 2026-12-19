@@ -114,16 +114,17 @@ export function soundscape(canvas: HTMLCanvasElement) {
     quiet,
     update(zoom: number, rain: boolean) {
       if (zoom < 2 || pref.mute || estate.muted || !estate.voice) hush()
-      const next = rain ? 'rain.ogg' : 'birds.ogg'
+      const next = rain ? 'rain.ogg' : ''
       if (track !== next) {
         quiet()
         track = next
-        bed.src = next
+        if(next)bed.src=next
+        else bed.removeAttribute('src')
       }
-      bed.volume = Math.min(1, estate.room * (rain ? 0.9 : 1.25) * Math.min(zoom, 1.35))
+      bed.volume = Math.min(1, estate.room * 0.9 * Math.min(zoom, 1.35))
       if (document.hidden || pref.mute || estate.muted || !estate.room) {
         if (active) quiet()
-      } else if (ac && !active) unlock()
+      } else if (track && ac && !active) unlock()
     },
     dispose() {
       quiet()

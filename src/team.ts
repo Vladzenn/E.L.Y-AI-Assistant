@@ -212,6 +212,7 @@ export class Team {
   models: Row[] = []
   activities = names.map(() => 'Idle')
   expanded = false
+  playerOpen=false
   page = 'House'
 
   conversations: Record<string, { from: string; text: string }[]> = {}

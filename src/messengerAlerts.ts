@@ -16,7 +16,7 @@ export function useMessengerAlerts() {
         if (disposed || !signal) return
         const reading =
           signal.open &&
-          pref.messenger &&
+          !s.browser && pref.messenger &&
           s.chatMode &&
           !s.settings &&
           !s.notebook &&

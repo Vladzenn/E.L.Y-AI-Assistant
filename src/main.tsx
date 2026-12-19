@@ -486,8 +486,8 @@ function LogLine({ entry, n }: { entry: Row; n: number }) {
         )}
         <button
           title="Replay line"
-          disabled={pref.mute || (!raw && entry.pending)}
-          onClick={() => replay(entry, raw)}
+          disabled={pref.mute || (!pref.workplace&&pref.codexMuted) || (!raw && entry.pending)}
+          onClick={() => replay(entry, raw,!pref.workplace)}
         >
           <Play />
         </button>
@@ -762,11 +762,11 @@ function Companion() {
           >
             <AudioWaveform />
           </button>
-          <VoiceToggle />
+          <VoiceToggle codex />
           <button
             title="Replay"
-            disabled={!entry || pref.mute || (!raw && !!entry.pending)}
-            onClick={() => entry && replay(entry, raw)}
+            disabled={!entry || pref.mute || pref.codexMuted || (!raw && !!entry.pending)}
+            onClick={() => entry && replay(entry, raw,!pref.workplace)}
           >
             <RotateCcw />
           </button>
@@ -818,17 +818,22 @@ function transition(change:()=>void){
   const before = selected()
   flushSync(()=>{change();renderStore()})
   const delta = selected() - before
-  if (!delta || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (!delta) return
   const generation=++transitionId
   requestAnimationFrame(()=>{
   if(generation!==transitionId)return
-  const groups = ['.body>aside .navScroll,.localNav,.notebook nav,.plannerNav','.companion,.notebook main,.planner article,.localChat>main,.houseWorld','.work .log,.teamDock']
+  const active=document.querySelector<HTMLElement>('.workModes .chosen')
+  active?.scrollIntoView({block:'nearest',inline:'nearest'})
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  active?.animate([{backgroundColor:'var(--accent)',color:'var(--bg)'},{backgroundColor:'var(--tint)',color:'var(--accent)'}],{duration:240})
+  const groups = ['.body>aside .navScroll,.localNav,.notebook nav,.plannerNav','.companion,.notebook main,.planner article,.localChat>main:not(.onlineChat),.localTools,.browserToolbar,.houseWorld','.work .log,.teamDock']
   groups.forEach((selector,i)=>{
     for(const panel of document.querySelectorAll<HTMLElement>(selector)){
       if (!panel.offsetWidth) continue
-      const from = i===2 ? 'translateY(24px)' : 'translateX('+ (i ? Math.sign(delta)*46 : -32)+'px)'
-      panel.animate([{opacity:0,transform:from+' scale(.982)'},{opacity:1,transform:'none'}],
-        {duration:310,delay:40*i,easing:'cubic-bezier(.18,.82,.24,1)',fill:'backwards'})
+      const from = i===2 ? 'translateY(9px)' : 'translateX('+ (Math.sign(delta)*(i?18:10))+'px)'
+      panel.getAnimations().filter(a=>a.id==='workspace-in').forEach(a=>a.cancel())
+      panel.animate([{opacity:0,transform:from},{opacity:1,transform:'none'}],
+        {id:'workspace-in',duration:220,delay:18*i,easing:'cubic-bezier(.18,.82,.24,1)',fill:'backwards'})
     }
   })
   })
@@ -995,7 +1000,7 @@ function App() {
         )}
         <div className="spacer" />
         <div className="modes workModes" aria-label="Workspace">
-          {['Codex','Workplace','Chat'].map((m, index) => {const i=index===2?1:0;const active=!book&&(i?s.chatMode:!s.chatMode&&pref.workplace===(index===1));return (
+          {['Codex','Workplace','Chat','Browser'].map((m, index) => {const i=index>=2?1:0;const active=!book&&(i?s.chatMode&&s.browser===(index===3):!s.chatMode&&pref.workplace===(index===1));return (
             <button
               key={m}
               aria-pressed={active} disabled={s.editHud&&!active}
@@ -1006,10 +1011,12 @@ function App() {
                 if(!i&&pref.workplace!==(index===1)){cancelVoice();stop();save({workplace:index===1})}
                 s.notebook = false
                 showBook(false)
-                if (s.chatMode === !!i) return
+                s.browser=index===3
+                pref.webChat=s.browser||pref.messenger
+                if (s.chatMode === !!i && !i) return
                 cancelVoice()
                 stop()
-                if (pref.unlinked) {
+                if (pref.unlinked && s.chatMode!==!!i) {
                   const fields = [
                     'hair',
                     'bangs',
@@ -1037,7 +1044,7 @@ function App() {
                     s.dialogueStatus = v
                     refresh()
                   })
-                else if (!s.chatMode && !pref.translateDialogue && !s.localBusy)
+                else if ((!s.chatMode||pref.webChat) && !pref.translateDialogue && !s.localBusy)
                   void host('dialogueStatus', false)
               })}
             >

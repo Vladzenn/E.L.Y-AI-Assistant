@@ -1,0 +1,198 @@
+.top .workModes {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 1;
+}
+.top .workModes button,
+.browserToolbar button,
+.chatModes button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.browserSpace,
+.musicDock {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--bg);
+}
+.browserSpace {
+  flex: 1;
+  padding: 8px;
+  gap: 6px;
+}
+.browserToolbar,
+.siteTabs,
+.siteTabs > div,
+.addressBar,
+.musicStrip,
+.musicLinks,
+.outputBars {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+}
+.browserToolbar,
+.addressBar,
+.siteTabs,
+.musicLinks {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.browserToolbar,
+.addressBar,
+.musicLinks,
+.musicStrip {
+  flex: none;
+}
+.browserToolbar {
+  gap: 16px;
+}
+.siteTabs > div {
+  border-radius: 8px;
+  flex: none;
+  border: 1px solid var(--line);
+  gap: 0;
+}
+.siteTabs > div button:first-child,
+.musicName span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+  display: block;
+}
+.siteTabs svg {
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.addressBar input {
+  flex: 1;
+  min-width: 100px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.addressBar input:focus {
+  border-color: var(--accent);
+}
+.addressBar select {
+  max-width: 125px;
+}
+.addressBar button,
+.musicStrip button {
+  padding: 7px;
+  flex: none;
+}
+.siteViewport {
+  flex: 1;
+  min-height: 0;
+  background: #0a111b;
+  border-radius: 8px;
+}
+.houseViewport {
+  position: relative;
+}
+.musicDock {
+  position: absolute;
+  z-index: 5;
+  right: 12px;
+  bottom: 12px;
+  border-radius: 14px;
+  background: linear-gradient(115deg, var(--tint), transparent), #09121ff7;
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  padding: 4px 6px;
+  max-width: calc(100% - 24px);
+  box-shadow: 0 5px 26px #0004;
+}
+.musicDock.musicOpen {
+  width: min(1000px, calc(100% - 24px));
+  height: min(740px, calc(100% - 24px));
+  padding: 9px;
+  gap: 6px;
+}
+.musicStrip .musicName {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent);
+}
+.musicName span {
+  font-size: 12px;
+}
+.musicLinks small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.outputBars {
+  height: 26px;
+  gap: 2px;
+  flex: none;
+  padding: 0 6px;
+}
+.outputBars i {
+  height: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  width: 2px;
+  border-radius: 2px;
+}
+.houseViewport:has(.musicDock) .estateTools {
+  max-height: calc(100% - 80px);
+}
+@media (max-width: 730px) {
+  .browserToolbar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .addressBar {
+    flex-wrap: wrap;
+  }
+  .addressBar input {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .top .workModes button {
+    padding: 5px 7px;
+  }
+  .top .connection {
+    display: none;
+  }
+  .musicStrip {
+    gap: 1px;
+  }
+  .outputBars i:nth-child(-n + 9) {
+    display: none;
+  }
+  .musicStrip button {
+    padding: 5px;
+  }
+  .chatModes button {
+    padding: 5px 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workModes button,
+  .siteTabs > div,
+  .chatModes button {
+    transition:
+      background-color 0.18s,
+      color 0.18s;
+  }
+  .musicDock:not(.musicOpen) {
+    animation: musicEnter 0.2s ease-out;
+  }
+  @keyframes musicEnter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+}

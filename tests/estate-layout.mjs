@@ -132,6 +132,13 @@ try {
     Object.defineProperty(window.chrome, 'webview', {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
+          if(op==='browser'){
+            window.pages??=[]
+            window.pages.push(data)
+            const result=data.key==='spotify'?{playing:false,site:'open.spotify.com',title:'Spotify'}:{key:data.key,url:'https://example.org/',title:'Example',back:true,forward:false}
+            incoming({id:host,result});return
+          }
+          if(op==='outputPeak'){incoming({id:host,result:0.28});return}
           if(op==='previewPicture'){incoming({id:host,result:'data:image/gif;base64,'+window.proof});return}
           if (op === 'workplaceProvider') {
             const model = { providerID: 'orcarouter', id: 'orcarouter/free', zeroCost: true }
@@ -369,7 +376,59 @@ try {
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text().slice(0, 550))
   })
-  if(process.argv.includes('--tools')){
+  if(process.argv.includes('--browser')){
+    const nav=label=>page.locator('.workModes').getByText(label,{exact:true}).click()
+    const button=title=>page.getByTitle(title,{exact:true}).click()
+    const capture=async name=>{await page.waitForTimeout(400);await page.screenshot({path:'.test/nav-'+name+'.png'})}
+    const seen=(key,action)=>page.waitForFunction(([k,a])=>window.pages?.some(x=>x.key===k&&x.action===a),[key,action],{timeout:4000})
+    assert.deepEqual(await page.locator('.workModes button').allTextContents(),['Codex','Workplace','Chat','Browser','Notebook'])
+    await nav('Codex')
+    await button('Mute Codex dialogue')
+    await page.getByTitle('Unmute Codex dialogue').waitFor()
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.preferences).mute),false)
+    await nav('Chat')
+    assert.deepEqual(await page.locator('.chatModes button').allTextContents(),['Local','Messenger'])
+    await nav('Browser')
+    assert.deepEqual(await page.locator('.chatModes button').allTextContents(),['ChatGPT','YouTube','Search'])
+    await button('Return to ChatGPT home')
+    await page.locator('.chatModes').getByText('YouTube').click()
+    await seen('youtube','show')
+    await page.getByLabel('Address or search').fill('new music')
+    await page.keyboard.press('Enter')
+    await seen('youtube','go')
+    assert.equal(await page.evaluate(()=>window.pages.find(p=>p.action==='go').url),'https://www.youtube.com/results?search_query=new%20music')
+    await page.locator('.chatModes').getByText('Search').click()
+    await seen('youtube','hide')
+    await seen('tab1','show')
+    await button('Bookmark page')
+    await button('New tab')
+    await seen('tab2','show')
+    await capture('browser')
+    await page.getByTitle('Close tab').last().click()
+    await seen('tab2','close')
+    await page.keyboard.press('Control+l')
+    assert.equal(await page.getByLabel('Address or search').evaluate(el=>el===document.activeElement),true)
+    await page.keyboard.press('Control+t')
+    await seen('tab3','show')
+    await page.keyboard.press('Control+w')
+    await seen('tab3','close')
+    await nav('Notebook')
+    await nav('Workplace')
+    await button('Connect Spotify')
+    await seen('spotify','show')
+    await button('Minimize player')
+    await seen('spotify','hide')
+    await button('Play or pause')
+    await seen('spotify','playpause')
+    await capture('player')
+    await button('Close Spotify and stop playback')
+    await seen('spotify','close')
+    await page.setViewportSize({width:480,height:740})
+    await nav('Browser')
+    await capture('narrow')
+    assert.equal(await page.locator('.app').evaluate(x=>x.scrollWidth<=x.clientWidth),true)
+    console.log('Five workspaces, scoped mute, sites, bookmarks, tabs and Spotify controls passed')
+  }else if(process.argv.includes('--tools')){
     const button=title=>page.getByTitle(title,{exact:true}).click()
     const capture=async n=>{await page.waitForTimeout(550);await page.screenshot({path:'.test/rc5-'+n+'.png'})}
     const tool=n=>page.locator('.codexSections').getByText(n,{exact:true}).click()
@@ -579,8 +638,7 @@ try {
     assert.doesNotMatch(await page.locator('.estateMenu').innerText(),/Scrapbook|Floor plan|Call Nano|Call to dinner/)
     await btn('Estate settings')
     await btn('Workplace sound settings')
-    await page.getByText('Preview birds').click()
-    await page.waitForFunction(()=>window.bed?.src.endsWith('birds.ogg') && window.bed.currentTime>.1)
+    assert.equal(await page.getByText('Preview birds').count(),0)
     await page.getByText('Preview rain').click()
     await page.waitForFunction(()=>window.bed?.src.endsWith('rain.ogg') && window.bed.currentTime>.1)
     await btn('Return to house')

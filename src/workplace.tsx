@@ -1,3 +1,4 @@
+import {MusicDock} from './MusicDock'
 import { useRef, useState, useEffect, type ReactNode } from 'react'
 import {
   House,
@@ -419,6 +420,7 @@ export function Workplace({ companion }: { companion: ReactNode }) {
             <Diorama select={select} close={closeTalk}>
               {!t.group && t.page === 'House' && <TeamDock direct />}
             </Diorama>
+            <MusicDock/>
           </div>
           {t.page !== 'House' && (
             <div className="housePanel">

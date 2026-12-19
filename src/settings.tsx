@@ -1740,6 +1740,7 @@ function SpeechControls({
       <div>
         <button
           className="outline"
+          title={pref.mute?"Global audio is muted":"Preview voice"}
           disabled={pref.mute}
           onClick={() =>
             jp && pref.engine === 'Kokoro'
@@ -1758,7 +1759,8 @@ function SpeechControls({
         >
           <Play />
           Preview
-        </button>{' '}
+        </button>
+        {pref.mute && <button onClick={()=>saveApp({mute:false})}>Audio muted · Unmute app</button>}{' '}
         <button onClick={stop}>
           <Square />
           Stop

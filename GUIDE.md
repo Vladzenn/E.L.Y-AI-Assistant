@@ -4,7 +4,11 @@ A Windows x64 companion for Codex. The portable executable embeds React and Type
 
 ## Workplace 3.0
 
-Use the four tabs at the top. Connection status refers to the Codex app-server. Workplace providers have their own state. The panel icons beside New chat and the conversation title toggle the sidebar and transcript. Use the transcript header to preview CSV or ZIP files or fork a chat. The sidebar includes Plugins, Skills, Code Review and Space. Click local image links or direct HTTPS image links to open the viewer. Ctrl+Shift+B toggles both Codex panels. A worktree starts at HEAD on a new branch. Local uncommitted edits remain in the original folder. An interrupted thread can reopen on the same account within 24 hours. Recovery does not resend prompts.
+Use the five tabs at the top. Codex has its own dialogue mute. The global switch remains under Settings > Voice > Playback. Chat contains Local and Messenger. Browser contains ChatGPT, YouTube and Search. In Search, press Ctrl+L for the address bar, Ctrl+T to open a tab and Ctrl+W to close one. Use the star for bookmarks.
+
+In Workplace, select Connect Spotify at the lower right, sign in with Spotify and choose a playlist. Minimize to keep listening. The meter displays Windows output levels for all apps. Close the player with its power button to release its browser view.
+
+ Connection status refers to the Codex app-server. Workplace providers have their own state. The panel icons beside New chat and the conversation title toggle the sidebar and transcript. Use the transcript header to preview CSV or ZIP files or fork a chat. The sidebar includes Plugins, Skills, Code Review and Space. Click local image links or direct HTTPS image links to open the viewer. Ctrl+Shift+B toggles both Codex panels. A worktree starts at HEAD on a new branch. Local uncommitted edits remain in the original folder. An interrupted thread can reopen on the same account within 24 hours. Recovery does not resend prompts.
 
 Open Notebook and choose Dayline. Desktop data stays in the local WebView profile. Use Export backup and Import .dayline to exchange unencrypted planner snapshots with Android. Import replaces the desktop planner after confirmation. Choose Set alarm for a specific occurrence and manage alerts in Notebook under Alarms. Desktop alarms are independent copies. Keep the app in the tray for alerts.
 

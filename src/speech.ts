@@ -301,6 +301,7 @@ export function speechStart() {
       s.chatMode ||
       s.notebook ||
       s.talkStage ||
+      pref.codexMuted ||
       !pref.auto ||
       (pref.focus && entry.kind === 'Progress') ||
       pref.mute ||
@@ -310,10 +311,16 @@ export function speechStart() {
     if (!/[\p{L}\p{N}]/u.test(text) || last === text) return
     last = text
     queue = queue.filter((x) => x.kind !== 'Progress')
-    queue.push({ ...entry, source: entry, clean: text, translated })
+    queue.push({ ...entry, codexDialogue:true, source: entry, clean: text, translated })
     if (!s.current) void next()
     else if (s.current.kind === 'Progress' && entry.kind !== 'Progress') skip()
   })
+}
+export function muteCodex(muted:boolean){
+  save({codexMuted:muted})
+  if(!muted)return
+  queue=queue.filter(line=>!line.codexDialogue)
+  if(s.current?.codexDialogue)skip()
 }
 export function sayMessenger(text:string, id:string, appearance:Row) {
   const clean = text.trim()
@@ -327,12 +334,13 @@ export function speakResident(resident:string,text:string,automatic:boolean){
   if(automatic && !(resident==='E.L.Y'?pref.chatRead:config?.enabled))return
   replay({resident,kind:'Chat',text,appearance:resident==='E.L.Y'?{}:config?.voice},true)
 }
-export function replay(entry: Row, exact = false) {
+export function replay(entry: Row, exact = false, codexDialogue=false) {
+  if(codexDialogue && pref.codexMuted)return
   if (pref.mute || (entry.pending && !exact)) return
   const clean = normalize(displayed(entry, exact))
   if (!clean) return
   stop()
-  queue.push({ ...entry, source: entry, clean, exact })
+  queue.push({ ...entry, codexDialogue, source: entry, clean, exact })
   void next()
 }
 let sourceNode: MediaElementAudioSourceNode | undefined

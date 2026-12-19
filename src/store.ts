@@ -91,6 +91,7 @@ export const defaults = {
   scene: 'Moonlight',
   speedText: 0,
   chatRead: true,
+  browserBookmarks:[] as {url:string,title:string}[],
   webChat: false,
   messenger: false, starredThread:'', messengerBackground:false,
   chatReadVersion: 2,
@@ -124,6 +125,7 @@ export const defaults = {
   resumeAfterReset: true,
   auto: true,
   mute: false,
+  codexMuted:false,
   volume: 80,
   voiceFilter: 'Off',
   filterStrength: 65,
@@ -177,6 +179,7 @@ if (saved.renderer === 'Chibi') {
 export const pref: Settings = {
   ...defaults,
   ...saved,
+  webChat:!!saved.messenger,
   workplace:saved.workplace ?? !!saved.openCode,
   accent:saved.accent==='#c59bff'?defaults.accent:saved.accent || saved.codexColor || defaults.accent,
   faceShape: normalizeFace(saved.faceShape),
@@ -209,6 +212,7 @@ export const state = {
   mini: false,
   editHud: false,
   wake: false,
+  browser:false,
   chatMode: false, messengerDot:false,
   chatDrawer: false,
   localBusy: false,
@@ -1103,6 +1107,7 @@ export function events(x: Row) {
     }
     return
   }
+  if(x.browserStatus){window.dispatchEvent(new CustomEvent('browserStatus',{detail:x.browserStatus}));return}
   if (x.dictate) {
     window.dispatchEvent(new CustomEvent('voiceTyping', { detail: x.editOnly }))
     return

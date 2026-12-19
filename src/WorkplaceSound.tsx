@@ -45,7 +45,7 @@ export function WorkplaceSound() {
       </label>
       {(['room', 'sound', 'voice'] as const).map((k, i) => (
         <label key={k}>
-          {['Garden ambience', 'Movement and effects', 'Conversation cues'][i]}
+          {['Rainfall', 'Movement and effects', 'Conversation cues'][i]}
           <input
             type="range"
             min="0"
@@ -59,17 +59,12 @@ export function WorkplaceSound() {
           <output>{Math.round(estate[k] * 100)}%</output>
         </label>
       ))}
-      <p>Garden birds play in clear weather. Rain replaces them on wet days.</p>
+      <p>Rainfall plays only in wet weather.</p>
       {pref.mute && <p>App audio is muted. Unmute the app to hear Workplace.</p>}
-      {['birds', 'rain'].map((n) => (
-        <button
-          key={n}
-          disabled={pref.mute || estate.muted || !estate.room}
-          onClick={() => listen(n)}
-        >
-          Preview {n}
-        </button>
-      ))}
+
+      <button disabled={pref.mute || estate.muted || !estate.room} onClick={() => listen('rain')}>
+        Preview rain
+      </button>
       <button onClick={stop}>Stop</button>
       <p role="status">{message}</p>
       <p>Personal chat voices are under Agents.</p>

@@ -1,6 +1,6 @@
 # E.L.Y 3.0
 
-E.L.Y is a Windows desktop companion for coding, team assignments, conversation and planning. The four tabs share a customizable animated avatar, voice controls and a layout that adapts to wide, tall and compact windows.
+E.L.Y is a Windows desktop companion for coding, team assignments, conversation and planning. The five tabs are Codex, Workplace, Chat, Browser and Notebook. They share a customizable animated avatar, voice controls and a layout that adapts to wide, tall and compact windows.
 
 [Download E.L.Y 3.0.1 for Windows x64](https://github.com/Vladzenn/E.L.Y-AI-Assistant/releases/tag/v3.0.1) | [Setup and troubleshooting](GUIDE.md)
 
@@ -42,7 +42,7 @@ Keep project instructions in **Memory**. Select a resident to chat, browse perso
 - All four residents share an eight-frame walk with six directional views and dedicated overhead artwork. Focus blends the obscured part of the character into view while keeping surrounding floors, furniture and stairs intact.
 - Watch residents work, meet, read, play piano, eat and sleep. The overhead view shows the crown of each head with distinct activity props. Nano roams the house. Check the journal and calendar, add annual events, preview dates or change weather and lighting.
 - Nearby residents exchange speech bubbles even in passing. Over 1,100 local conversation variants have a three-hour cooldown per complete exchange. From 2x zoom, visible speakers make brief synthesized chatter. TTS is reserved for Personal conversations and voice previews in Workplace.
-- Open **Workplace sound settings** from the speaker above the house to preview the offline garden birds and rain, mute Workplace or balance ambience, movement and conversation sounds. Click in the house to enable playback.
+- Open **Workplace sound settings** from the speaker above the house to preview rainfall, mute Workplace or balance ambience, movement and conversation sounds. Click in the house to enable playback.
 
 | House control | Action |
 | --- | --- |
@@ -52,10 +52,22 @@ Keep project instructions in **Memory**. Select a resident to chat, browse perso
 | T / Home | Overhead view / reset after clicking the house |
 | Right-click | Leave a personal conversation |
 
+### Spotify
+
+Choose **Connect Spotify** in the lower-right corner of the house and sign in on Spotify's website. Open **Playlists** to browse your collection. Minimize the player to use its transport controls while working. Power closes the player. The animated level display shows the default Windows output, including audio from other apps. It reads peak levels without recording audio and respects reduced motion. Playback availability depends on Spotify and your account.
+
+## Browser
+
+- **ChatGPT** keeps its existing sign-in and read-aloud controls. **YouTube** has a dedicated viewing page. **Search** accepts website addresses and search terms, with tabs, bookmarks, back, forward, reload and an option to open in the default browser.
+- In Search, use Ctrl+L for the address bar, Ctrl+T for a new tab and Ctrl+W to close the current tab. Bookmarks persist locally. Searches go to Google or YouTube depending on the selected page.
+- Pages run in WebView2 without the desktop command bridge. Hidden sites can suspend. Close unused tabs to release their views. Search, YouTube and Spotify share a browsing profile separate from the desktop interface, ChatGPT and Messenger. Some sites may require a standalone browser.
+
 ## Chat and speech
 
+- The speaker in the Codex dialogue panel mutes Codex speech only. Global mute is in **Settings > Voice > Playback**. A muted preview offers an app-wide unmute button.
+
 - Use local companion chat with separate conversations, memories, profile, relationship and personality settings. Optional local GGUF models support dialogue rewriting, translation and compatible vision setups. Inspect original replies, search dialogue history, paginate long messages and replay individual lines.
-- Open online ChatGPT or Facebook Messenger. Read completed replies and visible incoming messages aloud. Messenger supports contact-specific appearance, voice and pronunciation settings. Star one verified direct conversation and enable **Background alerts for starred chat** for a chime and a dot on Chat. Open that conversation to clear the dot. The app must stay running and signed in. Alerts depend on Messenger exposing the thread or its unread indicator. Hidden Messenger is muted and stays active only with background alerts enabled. Hidden online chat can suspend to save memory.
+- Open Facebook Messenger or use Local chat. Read visible incoming messages aloud. Messenger supports contact-specific appearance, voice and pronunciation settings. Star one verified direct conversation and enable **Background alerts for starred chat** for a chime and a dot on Chat. Open that conversation to clear the dot. The app must stay running and signed in. Alerts depend on Messenger exposing the thread or its unread indicator. Hidden Messenger is muted and stays active only with background alerts enabled. Hidden online chat can suspend to save memory.
 - Choose English and Japanese voices, playback rate, pitch and volume. Options include Windows speech, Kokoro, Piper and VOICEVOX. Preview voices, apply local voice filters, control automatic reading, pause, skip, replay or stop playback. Adjust task and interface sounds separately.
 - Hold **Ctrl+Alt+Space** to speak and release to send. Press **Esc** to cancel. Change the shortcut or select edit-before-sending dictation. Chat also offers hands-free calls. Optional wake listening restores the window.
 
@@ -93,7 +105,6 @@ Local settings and WebView data live under `%LOCALAPPDATA%\ELY`. Treat exported 
 
 ## House audio credits
 
-- [Birds chirping in a garden](https://commons.wikimedia.org/wiki/File:Birds_chirping_in_a_garden.ogg) by Akum20, CC0.
 - [Garden rainfall](https://commons.wikimedia.org/wiki/File:Garden_rainfall.ogg) by Lionel Allorge, amplified and shortened by Sampayu. The bundled recording is redistributed unchanged under the [Free Art License](https://artlibre.org/licence/lal/en/).
 
 ## Build and verify
@@ -105,6 +116,7 @@ npm ci
 npm run package
 npm test
 node tests/estate-layout.mjs
+node tests/estate-layout.mjs --browser
 node tests/walk-preview.mjs
 node tests/messenger-dom.mjs
 ```

@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  Music2,
+  SkipBack,
+  SkipForward,
+  Play,
+  Pause,
+  Minimize2,
+  Power,
+  Library,
+  House,
+} from 'lucide-react'
+import { host } from './client'
+import { state as s } from './store'
+import { pageCommand, useSite } from './Browser'
+
+type Player = { title: string; playing: boolean; site: string }
+let connected = false
+function OutputMeter() {
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    let ended = false,
+      timer = 0
+    const bars = Array.from(ref.current!.children) as HTMLElement[]
+    async function sample() {
+      try {
+        const level = Number(await host('outputPeak')) || 0
+        if (ended) return
+        for (let i = 0; i < bars.length - 1; i++) bars[i].style.height = bars[i + 1].style.height
+        bars.at(-1)!.style.height = 2 + Math.min(1, Math.sqrt(level) * 1.3) * 23 + 'px'
+      } catch {
+        return
+      }
+      if (!ended) timer = window.setTimeout(sample, 80)
+    }
+    void sample()
+    return () => {
+      ended = true
+      clearTimeout(timer)
+    }
+  }, [])
+  return (
+    <span
+      className="outputBars"
+      ref={ref}
+      role="img"
+      aria-label="Windows output level"
+      title="Windows output level for all apps"
+    >
+      {Array.from({ length: 18 }, (_, i) => (
+        <i key={i} />
+      ))}
+    </span>
+  )
+}
+export function MusicDock() {
+  const [open, expand] = useState(false),
+    [session, setSession] = useState(connected)
+  const [player, receive] = useState<Player>(),
+    [error, fail] = useState('')
+  const ref = useRef<HTMLDivElement>(null)
+  const visible = !s.settings && s.visible && !s.mini && s.team.page === 'House' && s.team.group
+  useEffect(() => {
+    s.team.playerOpen = visible && open
+    return () => {
+      s.team.playerOpen = false
+    }
+  }, [visible, open])
+  useSite(ref, 'spotify', visible && open, receive, fail)
+  useEffect(() => {
+    if (!session || !visible) return
+    let ended = false,
+      timer = 0
+    async function check() {
+      try {
+        const result = await pageCommand('spotify', 'status')
+        if (!ended && result) receive(result)
+      } catch {}
+      if (!ended) timer = window.setTimeout(check, 1600)
+    }
+    void check()
+    return () => {
+      ended = true
+      clearTimeout(timer)
+    }
+  }, [session, visible])
+  function launch() {
+    connected = true
+    setSession(true)
+    expand(true)
+    fail('')
+  }
+  async function control(action: string) {
+    fail('')
+    if (action === 'close') {
+      connected = false
+      expand(false)
+      setSession(false)
+      receive(undefined)
+    }
+    try {
+      const result = await pageCommand('spotify', action)
+      if (result) receive(result)
+    } catch (e) {
+      expand(true)
+      fail(String(e))
+    }
+  }
+  if (!visible) return null
+  return (
+    <section className={'musicDock' + (open ? ' musicOpen' : '')} aria-label="Spotify player">
+      <div className="musicStrip">
+        <button
+          className="musicName"
+          title={session ? 'Open Spotify player' : 'Connect Spotify'}
+          onClick={launch}
+        >
+          <Music2 />
+          <span>{session ? player?.title || 'Spotify' : 'Connect Spotify'}</span>
+        </button>
+        {session && (
+          <>
+            {!matchMedia('(prefers-reduced-motion: reduce)').matches && <OutputMeter />}
+            <button title="Previous track" onClick={() => control('previous')}>
+              <SkipBack />
+            </button>
+            <button title="Play or pause" onClick={() => control('playpause')}>
+              {player?.playing ? <Pause /> : <Play />}
+            </button>
+            <button title="Next track" onClick={() => control('next')}>
+              <SkipForward />
+            </button>
+            {open && (
+              <button title="Minimize player" onClick={() => expand(false)}>
+                <Minimize2 />
+              </button>
+            )}
+            <button title="Close Spotify and stop playback" onClick={() => control('close')}>
+              <Power />
+            </button>
+          </>
+        )}
+      </div>
+      {open && (
+        <>
+          <div className="musicLinks">
+            <button onClick={() => control('home')}>
+              <House /> Spotify
+            </button>
+            <button onClick={() => control('library')}>
+              <Library /> Playlists
+            </button>
+            <small>{player?.site || 'Opening Spotify...'}</small>
+          </div>
+          {error && <small role="status">{error}</small>}
+          <div ref={ref} className="siteViewport" />
+        </>
+      )}
+    </section>
+  )
+}
