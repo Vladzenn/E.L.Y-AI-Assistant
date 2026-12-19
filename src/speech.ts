@@ -331,8 +331,8 @@ export function sayMessenger(text:string, id:string, appearance:Row) {
 }
 export function speakResident(resident:string,text:string,automatic:boolean){
   const config = pref.residentVoices[resident]
-  if(automatic && !(resident==='E.L.Y'?pref.chatRead:config?.enabled))return
-  replay({resident,kind:'Chat',text,appearance:resident==='E.L.Y'?{}:config?.voice},true)
+  if(automatic && !(resident==='Ely'?pref.chatRead:config?.enabled))return
+  replay({resident,kind:'Chat',text,appearance:resident==='Ely'?{}:config?.voice},true)
 }
 export function replay(entry: Row, exact = false, codexDialogue=false) {
   if(codexDialogue && pref.codexMuted)return

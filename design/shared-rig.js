@@ -1,7 +1,7 @@
 // Coordinates here are in 256px source cells. Art-specific masks bind
 // the hair and clothing once. Joint positions are shared across the cast.
 function bakeCast(atlas, actor, canvas) {
-  const out = canvas(2048, 3584),
+  const out = canvas(2048, 3840),
     c = out.getContext('2d')
   c.imageSmoothingQuality = 'high'
   const source = (id) => {
@@ -280,6 +280,10 @@ function bakeCast(atlas, actor, canvas) {
   cell(96, () => {
     if (ely) reflect()
     layer(source(48))
+  })
+  for (let d=0;d<6;d++) cell(112+d,()=>{
+    if (d===1 || d===2 || (ely && !d)) reflect()
+    layer(source(48+Math.min(d,6-d)))
   })
   cell(101, () => layer(source(53), null, 0, -10))
   const crown = source(4)

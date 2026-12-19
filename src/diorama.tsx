@@ -1,5 +1,5 @@
 import { speakResident, stop } from './speech'
-import { state as s } from './store'
+import { state as s, pref } from './store'
 import { atlasRows } from './animation'
 import { EstateMenu } from './EstateMenu'
 import { estate, household, saveEstate } from './life'
@@ -48,6 +48,18 @@ export function Diorama({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const controls = useRef<CameraControls | null>(null)
+  // Keep fast switches instantaneous, then free the scene and texture mipmaps
+  // when the user stays in another app or on another Workplace page.
+  const inactive = !s.visible || t.page !== 'House' || (pref.gameSaver && !s.foreground)
+  const [released, release] = useState(inactive)
+  useEffect(() => {
+    if (!inactive) {
+      release(false)
+      return
+    }
+    const timer = setTimeout(() => release(true), 30000)
+    return () => clearTimeout(timer)
+  }, [inactive])
   const [fault, setFault] = useState(false)
   const [, redraw] = useState(0)
   const [floor, setFloor] = useState(estate.floor)
@@ -69,11 +81,13 @@ export function Diorama({
   )
   const thread = t.privateLines[t.target] || []
   useEffect(() => {
+    if (released) return
     const c = canvas.current!
     const labels = Array.from(c.parentElement!.querySelectorAll<HTMLButtonElement>('.residentHit'))
     try {
       const view = openHouse(c, labels, hour)
       controls.current = view.controls
+      view.controls.settings(i >= 0 ? 0 : floor, walls, chatter)
       const clock = setInterval(() => setStamp(new Date()), 30000)
       return () => {
         clearInterval(clock)
@@ -84,7 +98,7 @@ export function Diorama({
       console.error(err)
       setFault(true)
     }
-  }, [])
+  }, [released])
   useEffect(() => {
     if (i >= 0) {
       const box = canvas.current?.parentElement?.querySelector('.talkHistory')
@@ -133,6 +147,7 @@ export function Diorama({
       className={'houseScene' + (i >= 0 ? ' talking' : '')}
     >
       <canvas
+        key={String(released)}
         className="diorama"
         ref={canvas}
         aria-label="3D house. Drag to rotate, shift-drag to pan, scroll to zoom, double-click to focus a room. Home resets the camera. T switches to overhead."

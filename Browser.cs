@@ -11,6 +11,15 @@ sealed partial class Desktop
     Task<CoreWebView2Environment>? browserEnvironment;
     readonly Dictionary<string, WebView2> pages = new();
     readonly SemaphoreSlim pageLock = new(1,1);
+    static readonly HashSet<string> BlockedHosts = new(
+        ("doubleclick.net googlesyndication.com googleadservices.com googletagservices.com google-analytics.com "+
+         "adservice.google.com adnxs.com adsrvr.org amazon-adsystem.com scorecardresearch.com "+
+         "criteo.com criteo.net hotjar.com hotjar.io quantserve.com taboola.com outbrain.com "+
+         "adform.net adroll.com rubiconproject.com pubmatic.com openx.net casaleMedia.com "+
+         "moatads.com demdex.net ads-twitter.com pixel.facebook.com bat.bing.com clarity.ms "+
+         "chartbeat.com mixpanel.com fullstory.com smartadserver.com 2mdn.net media.net "+
+         "yieldmo.com lijit.com bidswitch.net adition.com teads.tv doubleverify.com "+
+         "ads.linkedin.com rlcdn.com mathtag.com indexww.com sharethrough.com").Split(' '),StringComparer.OrdinalIgnoreCase);
     static bool SiteAddress(string raw, string page)
     {
         if (!Uri.TryCreate(raw,UriKind.Absolute,out var uri) || uri.UserInfo.Length!=0 ||
@@ -20,6 +29,67 @@ sealed partial class Desktop
              uri.Host is "accounts.google.com" or "appleid.apple.com" or "account.apple.com" or "www.facebook.com"));
     }
 
+    // Enumerate package directories only. Browser profile data stays in Brave.
+    IEnumerable<(string id,string path,string name)> BravePackages()
+    {
+        var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "BraveSoftware","Brave-Browser","User Data","Profile 1","Extensions");
+        if(!Directory.Exists(root))yield break;
+        var options=new EnumerationOptions{AttributesToSkip=FileAttributes.ReparsePoint};
+        foreach(var folder in Directory.EnumerateDirectories(root,"*",options)){
+            var id=Path.GetFileName(folder);
+            if(!System.Text.RegularExpressions.Regex.IsMatch(id,"^[a-p]{32}$"))continue;
+            var path=Directory.EnumerateDirectories(folder,"*",options).OrderByDescending(Directory.GetLastWriteTimeUtc).FirstOrDefault();
+            if(path==null)continue;
+            string name;
+            try{
+                using var manifest=JsonDocument.Parse(File.ReadAllText(Path.Combine(path,"manifest.json")));
+                if(manifest.RootElement.TryGetProperty("theme",out _))continue;
+                name=manifest.RootElement.GetProperty("name").GetString()??id;
+                if(name.StartsWith("__MSG_")){
+                    var locale=manifest.RootElement.GetProperty("default_locale").GetString()??"en";
+                    if(!System.Text.RegularExpressions.Regex.IsMatch(locale,"^[a-zA-Z_-]+$"))continue;
+                    using var messages=JsonDocument.Parse(File.ReadAllText(Path.Combine(path,"_locales",locale,"messages.json")));
+                    name=messages.RootElement.EnumerateObject().First(m=>m.Name.Equals(name[6..^2],StringComparison.OrdinalIgnoreCase)).Value.GetProperty("message").GetString()??id;
+                }
+            }catch{continue;}
+            yield return (id,path,name);
+        }
+    }
+    async Task<object> BrowserExtensions(JsonElement data)
+    {
+        await pageLock.WaitAsync();
+        try{
+            using var temporary=pages.Count==0?await NewPage("tab0"):null;
+            pages.Remove("tab0");
+            var profile=(temporary??pages.Values.First()).CoreWebView2.Profile;
+            var packages=BravePackages().ToArray();
+            var installed=await profile.GetBrowserExtensionsAsync();
+            if(data.ValueKind==JsonValueKind.String){
+                var id=data.GetString();
+                var current=installed.FirstOrDefault(e=>e.Id==id);
+                if(current!=null)await current.RemoveAsync();
+                else {
+                    var item=packages.Single(p=>p.id==id);
+                    var dest=Path.Combine(home,"BrowserExtensions",item.id,Path.GetFileName(item.path));
+                    var options=new EnumerationOptions{RecurseSubdirectories=true,AttributesToSkip=FileAttributes.ReparsePoint};
+                    await Task.Run(()=>{
+                        foreach(var file in Directory.EnumerateFiles(item.path,"*",options)){
+                            var relative=Path.GetRelativePath(item.path,file);
+                            if(relative.StartsWith("_metadata\\"))continue;
+                            var copy=Path.Combine(dest,relative);
+                            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                            File.Copy(file,copy,true);
+                        }
+                    });
+                    await profile.AddBrowserExtensionAsync(dest);
+                }
+                installed=await profile.GetBrowserExtensionsAsync();
+            }
+            return installed.Select(e=>new{id=e.Id,name=e.Name,added=true})
+                .Concat(packages.Where(p=>!installed.Any(e=>e.Id==p.id||e.Name==p.name)).Select(p=>new{p.id,p.name,added=false})).ToArray();
+        }finally{pageLock.Release();}
+    }
     // Read only from the current user's local E.L.Y import. No browsing
     // records are sent to web content or to an AI provider.
     async Task<object?> ImportedBrowserData(JsonElement data)
@@ -62,7 +132,7 @@ sealed partial class Desktop
 
     async Task<WebView2> NewPage(string key)
     {
-        var env=await (browserEnvironment??=CoreWebView2Environment.CreateAsync(null,Path.Combine(home,"Browser")));
+        var env=await (browserEnvironment??=CoreWebView2Environment.CreateAsync(null,Path.Combine(home,"Browser"),new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled=true }));
         var view=new WebView2 {Visible=false,DefaultBackgroundColor=Color.FromArgb(9,17,28),AllowExternalDrop=false};
         Controls.Add(view);
         try {
@@ -73,12 +143,34 @@ sealed partial class Desktop
             core.Settings.AreDevToolsEnabled=false;
             core.Settings.IsPasswordAutosaveEnabled=false;
             core.Settings.IsGeneralAutofillEnabled=false;
+            if(key!="spotify"){
+                core.Profile.PreferredTrackingPreventionLevel=CoreWebView2TrackingPreventionLevel.Strict;
+                foreach(var domain in BlockedHosts){
+                    core.AddWebResourceRequestedFilter("*://"+domain+"/*",CoreWebView2WebResourceContext.All);
+                    core.AddWebResourceRequestedFilter("*://*."+domain+"/*",CoreWebView2WebResourceContext.All);
+                }
+                core.WebResourceRequested+=(_,e)=>{
+                    if(!Uri.TryCreate(e.Request.Uri,UriKind.Absolute,out var uri))return;
+                    var host=uri.Host;
+                    while(host.Length>0){
+                        if(BlockedHosts.Contains(host)){
+                            e.Response=env.CreateWebResourceResponse(null,403,"Blocked","");
+                            return;
+                        }
+                        var dot=host.IndexOf('.');
+                        if(dot<0)break;
+                        host=host[(dot+1)..];
+                    }
+                };
+            }
             core.NavigationStarting+=(_,e)=>{
                 if(!SiteAddress(e.Uri,key)) e.Cancel=true;
             };
             core.NewWindowRequested+=(_,e)=>{
                 e.Handled=true;
-                if(e.IsUserInitiated && SiteAddress(e.Uri,key))core.Navigate(e.Uri);
+                if(!view.Visible || !e.IsUserInitiated || !SiteAddress(e.Uri,key))return;
+                if(key=="spotify")core.Navigate(e.Uri);
+                else Emit(new {browserStatus=new {key,newTab=e.Uri}});
             };
             core.LaunchingExternalUriScheme+=(_,e)=>e.Cancel=true;
             core.PermissionRequested+=(_,e)=>{
@@ -101,6 +193,9 @@ sealed partial class Desktop
             core.DocumentTitleChanged+=(_,_)=>Publish();
             core.NavigationCompleted+=(_,_)=>Publish();
             core.DOMContentLoaded+=(_,_)=>Publish();
+            view.GotFocus+=(_,_)=>{
+                if(key!="spotify" && view.Visible) Emit(new {browserStatus=new {key,focused=true}});
+            };
             view.KeyDown+=(_,e)=>{
                 if(e.Control && (e.KeyCode is Keys.L or Keys.T or Keys.W) && key!="spotify"){
                     e.SuppressKeyPress=true;
@@ -117,7 +212,7 @@ sealed partial class Desktop
     {
         var key=data.GetProperty("key").GetString()??"";
         var action=data.GetProperty("action").GetString();
-        if(key is not ("spotify" or "youtube") && !System.Text.RegularExpressions.Regex.IsMatch(key,@"^tab[0-9]{1,8}$"))
+        if(key is not ("spotify" or "youtube") && !System.Text.RegularExpressions.Regex.IsMatch(key,@"^(?:tab|youtube)[0-9]{1,8}$"))
             throw new Exception("Unknown page");
         await pageLock.WaitAsync();
         try {
@@ -146,13 +241,17 @@ sealed partial class Desktop
                 view??=await NewPage(key);
                 view.Bounds=bounds;
                 view.BringToFront();
-                view.CoreWebView2.Resume();
-                BrowserMemory(view.CoreWebView2,true);
-                view.Visible=true;
-                view.CoreWebView2.IsMuted=false;
-                if(fresh)view.CoreWebView2.Navigate(key switch{
+                if(!view.Visible){
+                    view.CoreWebView2.Resume();
+                    BrowserMemory(view.CoreWebView2,true);
+                    view.Visible=true;
+                    view.CoreWebView2.IsMuted=false;
+                }
+                if(fresh && key!="spotify" && data.TryGetProperty("initialUrl",out var initial) && initial.GetString() is string start && SiteAddress(start,key))
+                    view.CoreWebView2.Navigate(start);
+                else if(fresh)view.CoreWebView2.Navigate(key switch{
                     "spotify"=>"https://open.spotify.com/",
-                    "youtube"=>"https://www.youtube.com/",
+                    _ when key.StartsWith("youtube")=>"https://www.youtube.com/",
                     _=>"https://www.google.com/"
                 });
             }
@@ -172,7 +271,14 @@ sealed partial class Desktop
                 }
                 if(action=="library")core.Navigate("https://open.spotify.com/collection/playlists");
                 if(action=="home")core.Navigate("https://open.spotify.com/");
-                return new {playing=core.IsDocumentPlayingAudio,title=core.DocumentTitle,site=Uri.TryCreate(core.Source,UriKind.Absolute,out var current)?current.Host:""};
+                string[]? track=null;
+                if(action=="status" && !core.IsSuspended && core.Source.StartsWith("https://open.spotify.com/")){
+                    var result=await core.ExecuteScriptAsync("""
+                        location.origin==='https://open.spotify.com'?['context-item-info-title','context-item-info-artist','playback-position','playback-duration'].map(k=>document.querySelector('[data-testid="'+k+'"]')?.textContent?.trim().slice(0,150)||''):null
+                        """);
+                    track=JsonSerializer.Deserialize<string[]>(result);
+                }
+                return new {track,playing=core.IsDocumentPlayingAudio,title=core.DocumentTitle,site=Uri.TryCreate(core.Source,UriKind.Absolute,out var current)?current.Host:""};
             }
             if(!view.Visible)return null;
             switch(action){

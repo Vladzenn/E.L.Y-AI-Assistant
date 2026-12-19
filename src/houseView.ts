@@ -1,3 +1,4 @@
+import { state as appState, pref } from './store'
 import { lifeScene } from './household'
 import { estate, conversation, remember, household, previousActivity, checkpoint } from './life'
 import * as T from 'three'
@@ -28,10 +29,10 @@ export function openHouse(
   const renderer = new T.WebGLRenderer({
     canvas,
     alpha: true,
-    antialias: true,
+    antialias: pref.performanceMode !== 'Gaming',
     powerPreference: 'low-power',
   })
-  renderer.setPixelRatio(Math.min(1.25, devicePixelRatio))
+  renderer.setPixelRatio(Math.min(pref.performanceMode === 'Gaming' ? 0.75 : 1, devicePixelRatio))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.type = T.PCFShadowMap
@@ -300,18 +301,29 @@ export function openHouse(
   window.addEventListener('blur', clear)
   canvas.tabIndex = 0
   canvas.addEventListener('pointerdown', () => canvas.focus({ preventScroll: true }))
+  let wake = 0
   const frame = (now: number) => {
-    raf = requestAnimationFrame(frame)
-    if (!w || !h || document.hidden || team.playerOpen || team.page !== 'House') {
+    if (
+      !w ||
+      !h ||
+      document.hidden ||
+      (pref.gameSaver && !appState.foreground) ||
+      team.playerOpen ||
+      team.page !== 'House'
+    ) {
       life.audio.quiet()
+      wake = window.setTimeout(() => {
+        raf = requestAnimationFrame(frame)
+      }, 250)
       return
     }
+    raf = requestAnimationFrame(frame)
     const still =
       Math.abs(angle - targetAngle) + Math.abs(pitch - targetPitch) + Math.abs(zoom - targetZoom) <
         0.001 &&
       !drag &&
       !keys.size
-    if (now - lastTime < (still ? (people.some((p) => p.steps.length) ? 33 : 75) : 16)) return
+    if (now - lastTime < (still ? (people.some((p) => p.steps.length) ? 42 : 100) : 32)) return
     lastTime = now
     const dt = Math.min(0.1, clock.getDelta()),
       time = clock.elapsedTime
@@ -422,7 +434,8 @@ export function openHouse(
     const eligible = (p: (typeof people)[number], i: number) =>
       !isActive(i) &&
       p.pose !== 'Sleeping' &&
-      Math.abs(p.loc.y / 3.6 - Math.round(p.loc.y / 3.6)) < 0.04
+      (!p.steps.length || Math.abs(p.steps[0].y - p.loc.y) < 0.001) &&
+      Math.abs(p.loc.y / 3.6 - Math.round(p.loc.y / 3.6)) < 0.001
     const visible = (y: number) => world.floors[Math.round(y / 3.6)].visible
     if (
       !chatter ||
@@ -534,14 +547,14 @@ export function openHouse(
         const partner = people[exchange.pair[0] === i ? exchange.pair[1] : exchange.pair[0]].loc
         heading = Math.atan2(partner.x - loc.x, partner.z - loc.z)
       }
-      const atRest = !walking && (!selected || pitch > 1.19)
+      const atRest = !point && !walking && (!selected || pitch > 1.19)
       const asleep = atRest && p.pose === 'Sleeping'
       const overhead = pitch > 1.19
       const dir = selected && !walking ? 0 : facing(asleep ? p.home.heading : heading, angle)
       const action =
         (selected || (speaking && !overhead)) && !walking && !asleep
           ? 0
-          : walking
+          : walking || point
             ? -1
             : asleep
               ? 1
@@ -599,7 +612,7 @@ export function openHouse(
         const forward = Math.max(0, facingBed)
         const slope = (0.78 + 0.52 * Math.min(0, facingBed)) / Math.tan(pitch)
         p.bedSlope.value.set(slope, 0.06 + forward * 0.68)
-        const pose = sleepTransform(i, overhead, p.home.heading - angle, pitch)
+        const pose = sleepTransform(i, overhead, p.home.heading - angle, pitch, dir)
         sprite.center.set(pose.x, pose.y)
         sprite.material.rotation = pose.rotation
         sprite.scale.setScalar(pose.size * 0.92)
@@ -688,6 +701,7 @@ export function openHouse(
       if (requestedHour < 0) checkpoint(people.map((p) => p.turn))
       household.follow = -1
 
+      clearTimeout(wake)
       cancelAnimationFrame(raf)
       resize.disconnect()
       window.removeEventListener('keydown', keydown)

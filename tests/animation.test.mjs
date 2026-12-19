@@ -10,6 +10,7 @@ test('six dedicated views share eight stride phases and a separate overhead cycl
   assert.deepEqual(dirs, [0, 1, 2, 3, 4, 5])
   const cells = new Set()
   for (const d of dirs) {
+    assert.equal(spriteFrame(d,false,-1,1),112+d)
     cells.add(spriteFrame(d, false, -1, -1))
     for (const action of [0, 2, 3, 4, 5, 6, 7]) cells.add(spriteFrame(d, false, -1, action))
     for (let k = 0; k < 8; k++) {
@@ -39,8 +40,8 @@ test('template, costumes and Nano keep transparent gutters and grounded feet', (
     const p = PNG.sync.read(fs.readFileSync(file)),
       size = resident || dog ? 256 : 144,
       cols = dog ? 3 : 8
-    assert.deepEqual([p.width, p.height], [cols * size, (dog ? 3 : resident ? 14 : 16) * size])
-    for (let id = 0; id < (dog ? 9 : resident ? 112 : 128); id++) {
+    assert.deepEqual([p.width, p.height], [cols * size, (dog ? 3 : resident ? 15 : 16) * size])
+    for (let id = 0; id < (dog ? 9 : resident ? 118 : 128); id++) {
       let top = size,
         bottom = -1,
         left = size,
@@ -72,7 +73,7 @@ test('sleep pivots stay on the pillow and both diagonals reflect around the same
     for (let i = 0; i <= 180; i++) {
       const a = (i * Math.PI) / 180
       const pose = (angle) => {
-        return sleepTransform(actor, false, angle, 0.66)
+        return sleepTransform(actor, false, angle, 0.66, facing(angle,0))
       }
       const l = pose(-a),
         r = pose(a)
@@ -80,7 +81,7 @@ test('sleep pivots stay on the pillow and both diagonals reflect around the same
       assert.equal(l.y, r.y)
       assert.ok(l.y > 0 && l.y < 1 && Number.isFinite(l.rotation))
       if ([1, 2].includes(facing(a, 0))) {
-        assert.equal(l.x, r.x)
+        assert.equal(l.x+r.x,1)
         assert.ok(Math.abs(Math.sin(l.rotation + r.rotation)) < 1e-6)
       }
     }

@@ -144,6 +144,13 @@ sealed partial class Desktop : Form
                 Hide();
             }
         };
+        void FocusState(bool active){
+            if(web.CoreWebView2==null)return;
+            BrowserMemory(web.CoreWebView2,active);
+            Emit(new {appFocus=active});
+        }
+        Activated+=(_,_)=>FocusState(true);
+        Deactivate+=(_,_)=>FocusState(false);
         VisibleChanged += (_, _) => WindowVisibility();
         BackColor = web.DefaultBackgroundColor;
         MinimumSize = new Size(420, 520);
@@ -155,6 +162,7 @@ sealed partial class Desktop : Form
         if (Environment.GetEnvironmentVariable("ELY_VERIFY") == "1") home = Path.Combine(Environment.CurrentDirectory, "profile");
 #endif
         Directory.CreateDirectory(home);
+        messengerTimer.Tick+=async (_,_)=>await CheckMessages();
         StartBell();
         Controls.Add(web);
         Shown += Start;
@@ -167,6 +175,8 @@ sealed partial class Desktop : Form
             SetWake(false);
             capture?.Dispose();
             dictation.Dispose();
+            messengerTimer.Dispose();
+            alertPlayer?.Dispose();
             bell.Dispose();
             lock(monitorGate) if(gpuQuery!=0) PdhCloseQuery(gpuQuery);
             meter.Dispose();
@@ -327,11 +337,14 @@ sealed partial class Desktop : Form
             object? value = null;
             switch (msg.GetProperty("op").GetString())
             {
+                case "browserExtensions": value=await BrowserExtensions(msg.GetProperty("data")); break;
                 case "browserImport": value=await ImportedBrowserData(msg.GetProperty("data")); break;
                 case "openBrave": OpenBrave(msg.GetProperty("data").GetString()??""); break;
                 case "browser": value=await BrowserCommand(msg.GetProperty("data")); break;
                 case "outputPeak": value=meter.Read(); break;
-                case "messengerWatch": value=await WatchMessenger(msg.GetProperty("data")); break;
+                case "messengerWatch": await ConfigureWatch(msg.GetProperty("data")); break;
+                case "messengerTest": PlayMessageSound(msg.GetProperty("data").GetInt32()); break;
+                case "messengerPoll": value=await MessengerSnapshot(msg.GetProperty("data"),true);break;
                 case "messengerBounds": await PositionMessenger(msg.GetProperty("data")); break;
                 case "messengerSnapshot": value=await MessengerSnapshot(msg.GetProperty("data")); break;
                 case "messengerHome": messenger?.CoreWebView2?.Navigate("https://www.facebook.com/messages/"); break;

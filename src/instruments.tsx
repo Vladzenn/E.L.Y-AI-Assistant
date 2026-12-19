@@ -141,7 +141,7 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
   )
   const selected = items.find((w) => w.id === picked) ?? items[0]
   const active =
-    s.visible &&
+    s.visible && (!pref.gameSaver || s.foreground) &&
     !s.notebook &&
     (edit || pref.resources) &&
     items.some((w) => w.kind === 'System' || w.kind === 'Storage')
@@ -626,7 +626,7 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
 function Waveform() {
   const ink = hudTint()
   const ref = useRef<HTMLCanvasElement>(null)
-  const playing = s.speaking && !s.paused && s.visible && !s.notebook
+  const playing = s.speaking && !s.paused && s.visible && (!pref.gameSaver || s.foreground) && !s.notebook
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return

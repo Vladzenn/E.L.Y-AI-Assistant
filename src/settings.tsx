@@ -1386,6 +1386,31 @@ function Projects() {
     </>
   )
 }
+function InterfacePrefs(){
+ const [items,setItems]=useState<{id:string,name:string,added:boolean}[]>([])
+ const [busy,wait]=useState(false),[status,report]=useState('')
+ async function manage(id:string|null){
+   wait(true)
+   try{
+     const result=await host('browserExtensions',id)
+     setItems(result)
+     report(result.length?'':'No extensions found in Brave Profile 1.')
+   }catch(e){report('WebView2 could not load this extension or profile. '+String(e))}
+   finally{wait(false)}
+ }
+ return <section className="interfacePrefs">
+ <h3>App theme</h3>
+ <label>Background color<input type="color" value={pref.surfaceColor||'#071019'} onChange={e=>save({surfaceColor:e.target.value,blackMode:false})}/><button onClick={()=>save({surfaceColor:'',blackMode:false})}>Reset theme</button></label>
+ <label><input type="checkbox" checked={pref.blackMode} onChange={e=>save({blackMode:e.target.checked})}/>Pure black</label>
+ <label><input type="checkbox" checked={pref.autoHideTop} onChange={e=>save({autoHideTop:e.target.checked})}/>Auto-hide top bar until you hover at the top edge</label>
+ <label><input type="checkbox" checked={pref.gameSaver} onChange={e=>save({gameSaver:e.target.checked})}/>Pause avatar, house and HUD when another app has focus</label>
+ <h3>Browser extensions</h3>
+ <small>Import only extensions you trust. They may read or change pages in Search, YouTube and Spotify. WebView2 supports a subset of Chromium extensions. Settings and sign-ins stay in Brave.</small>
+ <button disabled={busy} onClick={()=>manage(null)}>Show Brave Profile 1 extensions</button>
+ <small role="status">{status}</small>
+ {items.map(item=><div key={item.id} title={item.id}>{item.name}<button disabled={busy} onClick={()=>manage(item.id)}>{item.added?'Remove':'Import'}</button></div>)}
+ </section>
+}
 export function Settings() {
   const [tab, set] = useState(s.settingsTab)
   const close = () => {
@@ -1412,6 +1437,7 @@ export function Settings() {
         </header>
         <nav>
           {[
+            'Interface',
             'Appearance',
             'Presets',
             'Personality',
@@ -1427,7 +1453,7 @@ export function Settings() {
           ))}
         </nav>
         <div key={tab} className="options">
-          {tab === 'Voice' ? (
+          {tab === 'Interface'? <InterfacePrefs/>:tab === 'Voice' ? (
             <Voice />
           ) : tab === 'Personality' ? (
             <Studio />

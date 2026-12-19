@@ -5,10 +5,10 @@ import { arrival } from '../src/arrival.ts'
 import { spriteFrame } from '../src/animation.ts'
 import { conversation, today } from '../src/life.ts'
 
-test('Auto coordinates parallel researchers, then work, review and a single E.L.Y report', async () => {
+test('Auto coordinates parallel researchers, then work, review and a single Ely report', async () => {
   const task = 'parallel research and review after'
   const plan = JSON.stringify(
-    ['Miku', 'Teto', 'E.L.Y', 'Neru'].map((agent, i) => ({
+    ['Miku', 'Teto', 'Ely', 'Neru'].map((agent, i) => ({
       agent,
       task: 'assignment ' + i,
       stage: ['research', 'research', 'work', 'review'][i],
@@ -42,18 +42,18 @@ test('Auto coordinates parallel researchers, then work, review and a single E.L.
   assert.equal(t.error, '')
   assert.equal(peak, 2)
   assert.deepEqual(calls, [
-    ['E.L.Y', true],
+    ['Ely', true],
     ['Miku', true],
     ['Teto', true],
-    ['E.L.Y', false],
+    ['Ely', false],
     ['Neru', true],
-    ['E.L.Y', true],
+    ['Ely', true],
   ])
   const restored = new Team()
   restored.restore('project')
   assert.deepEqual(
     restored.history.map((x) => [x.from, x.text]),
-    [['E.L.Y', 'Combined']],
+    [['Ely', 'Combined']],
   )
   delete globalThis.localStorage
   delete globalThis.window

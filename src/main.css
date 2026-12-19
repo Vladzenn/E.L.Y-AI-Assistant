@@ -3380,3 +3380,11 @@ aside > .navScroll {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+
+.messengerAlerts {display:grid;gap:5px;padding:8px;background:var(--tint);border-radius:9px}
+.messengerAlerts>div {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.messengerAlerts small {color:var(--accent)}
+.messengerAlerts button {font-size:12px;padding:4px 7px;border:1px solid var(--line)}
+.messengerAlerts label {min-width:0;font-size:12px;flex:1 1 145px}
+.messengerAlerts input {width:60px;flex:1;min-width:32px}
+.onlineCompanion .messengerCard {overflow-y:auto}

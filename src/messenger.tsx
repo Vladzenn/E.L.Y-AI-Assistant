@@ -10,7 +10,7 @@ import {
   Play,
 } from 'lucide-react'
 import { VoiceToggle } from './voiceToggle'
-import { useState, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useMemo,useState, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { host, type Row } from './client'
 import { Avatar } from './avatar'
 import { save,pref, state as s, refresh } from './store'
@@ -48,7 +48,7 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
   const [notice, warn] = useState('')
   const [attempt, retry] = useState(0)
   const active = s.chatMode && !s.notebook && !s.settings && s.visible
-  const options = presets()
+  const options = useMemo(()=>presets(),[active,pick])
   const direct = chat.kind === 'direct' && !!chat.id && !!chat.name
   const bound = direct && Object.hasOwn(bindings, chat.id) ? bindings[chat.id] : null
   const card = options.find((o) => o.key === bound?.key)
@@ -101,7 +101,6 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
     }
     const observer = new ResizeObserver(place)
     observer.observe(el)
-    place()
     window.addEventListener('resize', place)
     return () => {
       observer.disconnect()
@@ -162,10 +161,12 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
           if (valid()) warn('Could not read this message. Try refreshing Messenger.')
         })
     }
+    let first=true
     async function poll() {
       try {
-        const r = await host('messengerSnapshot', read && valid() ? chat.id : '')
-        if (closed) return
+        const r = await host(first?'messengerSnapshot':'messengerPoll', read && valid() ? chat.id : '')
+        first=false
+        if (closed || r?.unchanged) return
         const id = r?.id || '',
           name = r?.name || '',
           kind = r?.kind || ''
@@ -196,7 +197,7 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
           warn('Conversation unavailable. Reconnect to try again.')
         }
       } finally {
-        if (!closed) timer = window.setTimeout(poll, 700)
+        if (!closed) timer = window.setTimeout(poll, read?800:1500)
       }
     }
     void poll()
@@ -306,8 +307,14 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
                 <div className="mActions">
                 <button disabled={!direct} aria-pressed={direct&&chat.id===pref.starredThread} onClick={star}>
                 {direct&&chat.id===pref.starredThread?'★ Unstar chat':'☆ Star chat'}</button>
-                <label title="Only the starred one-to-one chat can trigger a sound and the Chat dot."><input type="checkbox" disabled={!pref.starredThread} checked={pref.messengerBackground} onChange={e=>save({messengerBackground:e.target.checked})}/> Background alerts for starred chat</label>
+                <label title="Only the starred one-to-one chat can trigger a sound and the Chat dot."><input type="checkbox" disabled={!pref.starredThread} checked={pref.messengerBackground} onChange={e=>save({messengerBackground:e.target.checked})}/> Background alerts</label>
                 </div>
+                {pref.messengerBackground&&pref.starredThread&&<div className="messengerAlerts">
+                 <small role="status">{s.messengerStatus}</small>
+                 <div><label>Alert volume<input aria-label="Messenger alert volume" type="range" min={0} max={100} value={pref.messengerVolume} onChange={e=>save({messengerVolume:e.target.valueAsNumber})}/>{pref.messengerVolume}%</label>
+                 <button disabled={pref.mute||!pref.messengerVolume} onClick={()=>void host('messengerTest',pref.messengerVolume).catch(e=>warn(String(e)))}>Test chime</button></div>
+                 {pref.mute?<button onClick={()=>save({mute:false})}>App muted. Unmute sound</button>:!pref.messengerVolume&&<small>Chime muted. Raise alert volume to enable sound.</small>}
+                </div>}
                 <div className="mActions">
                   <button
                     disabled={!direct}

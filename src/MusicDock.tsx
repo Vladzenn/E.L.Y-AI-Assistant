@@ -14,7 +14,8 @@ import { host } from './client'
 import { state as s } from './store'
 import { pageCommand, useSite } from './Browser'
 
-type Player = { title: string; playing: boolean; site: string }
+const seconds = (stamp: string) => stamp.split(':').reduce((n, t) => 60 * n + Number(t), 0)
+type Player = { track?: string[]; title: string; playing: boolean; site: string }
 let connected = false
 function OutputMeter() {
   const ref = useRef<HTMLSpanElement>(null)
@@ -68,7 +69,7 @@ export function MusicDock() {
   }, [visible, open])
   useSite(ref, 'spotify', visible && open, receive, fail)
   useEffect(() => {
-    if (!session || !visible) return
+    if (!session || !visible || !s.foreground) return
     let ended = false,
       timer = 0
     async function check() {
@@ -83,7 +84,7 @@ export function MusicDock() {
       ended = true
       clearTimeout(timer)
     }
-  }, [session, visible])
+  }, [session, visible, s.foreground])
   function launch() {
     connected = true
     setSession(true)
@@ -116,11 +117,16 @@ export function MusicDock() {
           onClick={launch}
         >
           <Music2 />
-          <span>{session ? player?.title || 'Spotify' : 'Connect Spotify'}</span>
+          <span>
+            {session ? player?.track?.[0] || player?.title || 'Spotify' : 'Connect Spotify'}
+            <small>{player?.track?.[1] || (session ? 'Spotify' : 'Music & playlists')}</small>
+          </span>
         </button>
         {session && (
           <>
-            {!matchMedia('(prefers-reduced-motion: reduce)').matches && <OutputMeter />}
+            {s.foreground &&
+              player?.playing &&
+              !matchMedia('(prefers-reduced-motion: reduce)').matches && <OutputMeter />}
             <button title="Previous track" onClick={() => control('previous')}>
               <SkipBack />
             </button>
@@ -141,6 +147,17 @@ export function MusicDock() {
           </>
         )}
       </div>
+      {player?.track?.[3] && (
+        <div className="musicTime">
+          {player.track[2]}
+          <progress
+            aria-label="Playback position"
+            max={seconds(player.track[3]) || 1}
+            value={seconds(player.track[2]) || 0}
+          />
+          {player.track[3]}
+        </div>
+      )}
       {open && (
         <>
           <div className="musicLinks">

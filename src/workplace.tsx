@@ -227,7 +227,7 @@ function Panel() {
               closeTalk()
             }}
           >
-            Delegate through E.L.Y
+            Delegate through Ely
           </button>
           {names.map((n, i) => {
             const job = t.jobs.find((j) => j.agent === n)
@@ -462,7 +462,7 @@ export function TeamDock({ direct = false }: { direct?: boolean }) {
   if (!direct && !t.group && !j)
     return (
       <button className="backTeam" onClick={closeTalk}>
-        <Users /> Delegate through E.L.Y
+        <Users /> Delegate through Ely
       </button>
     )
   const chosen = personal ? pick(t.models, pref.personalModel, pref.houseFree) : model()
@@ -547,7 +547,7 @@ export function TeamDock({ direct = false }: { direct?: boolean }) {
             <small>
               {t.coordination ||
                 (t.mode === 'Auto'
-                  ? 'E.L.Y decides who works'
+                  ? 'Ely decides who works'
                   : route(t.mode, t.draft, t.worker).join(
                       t.mode === 'Parallel review' ? ' + ' : ' > ',
                     ))}
@@ -596,7 +596,7 @@ export function TeamDock({ direct = false }: { direct?: boolean }) {
           ))}
           <textarea
             id="draft"
-            placeholder={t.group ? 'Ask E.L.Y to delegate…' : 'Message ' + t.target + '…'}
+            placeholder={t.group ? 'Ask Ely to delegate…' : 'Message ' + t.target + '…'}
             value={t.draft}
             disabled={locked}
             onChange={(e) => {

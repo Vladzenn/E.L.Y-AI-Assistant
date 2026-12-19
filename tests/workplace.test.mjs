@@ -18,7 +18,7 @@ test('The planner cannot introduce unknown workers, empty tasks, or recursive de
   for (const data of [
     [],
     [valid, valid],
-    [{ agent: 'E.L.Y', task: 'delegate' }],
+    [{ agent: 'Ely', task: 'delegate' }],
     [{ agent: 'Neru', task: '' }],
     [{ agent: 'unknown', task: 'go' }],
   ])

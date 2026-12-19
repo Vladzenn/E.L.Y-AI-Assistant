@@ -110,9 +110,9 @@ try {
              setTimeout(()=>incoming({id:host,result:op==='openCodeActivity'?'Ready':true}),1)
              return
           }
-          if(op==='messengerSnapshot' || op==='messengerEnglish'){
+          if(op==='messengerPoll'||op==='messengerSnapshot' || op==='messengerEnglish'){
             const id=window.contact || 'first'
-            const result=op==='messengerSnapshot'?{id,name:id,kind:window.threadKind||'direct',rows:id===data?window.messages||[]:[]}:'Good morning'
+            const result=op!=='messengerEnglish'?{id,name:id,kind:window.threadKind||'direct',rows:id===data?window.messages||[]:[]}:'Good morning'
             if(op==='messengerEnglish') (window.translated??=[]).push(data)
             setTimeout(()=>incoming({id:host,result}),1)
             return
@@ -294,6 +294,7 @@ try {
   await page.goto(pathToFileURL('dist/index.html').href)
   await page.waitForSelector('.panels > .grip')
   const mode=name=>page.locator('.workModes').getByRole('button',{name,exact:true})
+  if(!process.argv.includes('--messenger')){
   await page.getByLabel('Codex accent').fill('#4488dd')
   await mode('OpenCode').click()
   await page.locator('.children').getByText('OpenCode test').click()
@@ -367,6 +368,7 @@ try {
     console.log({width,height,a,b,small,large})
     assert.ok(small<b-15 && large>b+15)
   }
+  }
   await page.setViewportSize({width:1440,height:900})
   await page.evaluate(()=>{
     localStorage.setItem('ely.cards',JSON.stringify({Sample:{renderer:'Vector',bodyType:'Chibi',engine:'Windows'}}))
@@ -385,7 +387,7 @@ try {
   assert.equal(await read.isChecked(),false)
   await page.screenshot({path:'.test/messenger-card.png'})
   await read.click()
-  await page.waitForFunction(()=>document.querySelector('.onlineCompanion input[type=checkbox]')?.checked)
+  await page.waitForFunction(()=>document.querySelector('.mRead input')?.checked)
   await page.waitForTimeout(1000)
   await page.evaluate(()=>window.messages.push({key:'next',text:'Buenos dias'}))
   await page.waitForFunction(()=>window.played.includes('Buenos dias'))

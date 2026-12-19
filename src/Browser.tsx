@@ -9,6 +9,9 @@ import {
   House,
   Search,
   Globe,
+  Columns2,
+  Youtube,
+  Shield,
   ExternalLink,
 } from 'lucide-react'
 import { state as s, pref, save } from './store'
@@ -42,6 +45,7 @@ export function useSite(
           px = (v: number) => Math.round(v * devicePixelRatio)
         if (box.width && box.height)
           void pageCommand(key, 'show', {
+            initialUrl: info[key]?.url,
             x: px(box.left),
             y: px(box.top),
             w: px(box.width),
@@ -70,7 +74,11 @@ export function useSite(
 }
 
 const modes = ['ChatGPT', 'YouTube', 'Search']
-let selected = 0,
+let split = false,
+  left = 0,
+  videos = ['youtube1'],
+  video = videos[0],
+  selected = 0,
   tabs = ['tab1'],
   active = tabs[0],
   serial = 1
@@ -78,7 +86,10 @@ const info: Record<string, Info> = {}
 export function Browser() {
   const [, draw] = useState(0)
   const refresh = () => draw((n) => n + 1)
-  const key = selected === 1 ? 'youtube' : active
+  const hasLeft = split || selected !== 2,
+    hasSearch = split || selected === 2
+  const key = selected === 1 ? video : active
+  const movie = useRef<HTMLDivElement>(null)
   const slot = useRef<HTMLDivElement>(null),
     input = useRef<HTMLInputElement>(null)
   const [draft, edit] = useState<string | null>(null),
@@ -87,7 +98,7 @@ export function Browser() {
   const [history, showHistory] = useState(false),
     [imported, setImported] = useState(0)
   useEffect(() => {
-    if (!shown || selected !== 2) return
+    if (!shown || !hasSearch) return
     let stale = false
     void host('browserImport', null)
       .then((data) => {
@@ -104,15 +115,18 @@ export function Browser() {
     return () => {
       stale = true
     }
-  }, [shown, key])
+  }, [shown, hasSearch])
   const current = info[key]
   const bookmarks = pref.browserBookmarks
   const marked = bookmarks.some((b) => b.url === current?.url)
-  function change(next: number, id = active) {
-    if (selected === 0 && s.current?.onlineReply) stop()
+  function change(next: number, id = next === 1 ? video : active) {
+    if (hasLeft && left === 0 && (next === 1 || (!split && next === 2)) && s.current?.onlineReply)
+      stop()
     showHistory(false)
-    selected = next
-    active = id
+    if (next !== 2) left = next
+    selected = split && next === 0 ? 2 : next
+    if (next === 2) active = id
+    if (next === 1) video = id
     edit(null)
     fail('')
     refresh()
@@ -122,22 +136,29 @@ export function Browser() {
     info[data.key] = data
     refresh()
   }
-  useSite(slot, key, shown && selected !== 0, receive, fail)
-  function newTab() {
-    const id = 'tab' + ++serial
-    tabs.push(id)
-    change(2, id)
+  useSite(slot, active, shown && hasSearch && !history, receive, fail)
+  useSite(movie, video, shown && hasLeft && left === 1, receive, fail)
+  function newTab(yt = false, url = '') {
+    const id = (yt ? 'youtube' : 'tab') + ++serial
+    ;(yt ? videos : tabs).push(id)
+    if (url) {
+      info[id] = { key: id, title: new URL(url).hostname, url, back: false, forward: false }
+      refresh()
+      return
+    }
+    change(yt ? 1 : 2, id)
     requestAnimationFrame(() => input.current?.focus())
   }
   useEffect(() => {
-    if (!shown || !selected) return
-    function shortcut(letter: string) {
+    if (!shown || (!selected && !split)) return
+    function shortcut(letter: string, source = key) {
+      if (source !== key) change(source === video ? 1 : 2, source)
       if (letter === 'L') {
         input.current?.focus()
         input.current?.select()
       }
-      if (letter === 'T') newTab()
-      if (letter === 'W' && selected === 2) close(key)
+      if (letter === 'T') newTab(source === video)
+      if (letter === 'W') close(source)
     }
     const keys = (e: KeyboardEvent) => {
       if (e.ctrlKey && !e.shiftKey && !e.altKey && ['l', 't', 'w'].includes(e.key.toLowerCase())) {
@@ -148,8 +169,17 @@ export function Browser() {
     window.addEventListener('keydown', keys)
     const update = (event: Event) => {
       const data = (event as CustomEvent).detail
-      if (data.key !== key) return
-      if (data.shortcut) shortcut(data.shortcut)
+      if (data.key !== active && data.key !== video) return
+      if (data.focused) {
+        if (split && data.key !== key) change(data.key === video ? 1 : 2, data.key)
+        return
+      }
+      if (data.newTab)
+        newTab(
+          data.key === video && /(^|\.)youtube\.com$/.test(new URL(data.newTab).hostname),
+          data.newTab,
+        )
+      else if (data.shortcut) shortcut(data.shortcut, data.key)
       else receive(data)
     }
     window.addEventListener('browserStatus', update)
@@ -157,7 +187,7 @@ export function Browser() {
       window.removeEventListener('browserStatus', update)
       window.removeEventListener('keydown', keys)
     }
-  }, [key, shown])
+  }, [key, shown, selected, split])
   function run(action: string, url?: string) {
     fail('')
     edit(null)
@@ -180,164 +210,202 @@ export function Browser() {
       )
   }
   function close(id: string) {
-    const i = tabs.indexOf(id)
-    tabs = tabs.filter((t) => t !== id)
-    if (!tabs.length) tabs.push('tab' + ++serial)
+    const yt = videos.includes(id),
+      list = yt ? videos : tabs
+    const i = list.indexOf(id)
+    if (i < 0) return
+    list.splice(i, 1)
+    if (!list.length) list.push((yt ? 'youtube' : 'tab') + ++serial)
+    const next = list[Math.min(i, list.length - 1)]
+    if (video === id) video = next
+    if (active === id) active = next
     delete info[id]
     void pageCommand(id, 'close').catch((e) => fail(String(e)))
-    change(2, id === active ? tabs[Math.min(i, tabs.length - 1)] : active)
+    refresh()
   }
-  const switcher = (
-    <div className="modes chatModes" role="group" aria-label="Browser mode">
-      {modes.map((name, i) => (
-        <button
-          key={name}
-          className={i === selected ? 'chosen' : ''}
-          aria-pressed={i === selected}
-          onClick={() => change(i)}
-        >
-          {name}
+  function strip(yt: boolean) {
+    const Icon = yt ? Youtube : Globe
+    return (
+      <div className="siteTabs">
+        {(yt ? videos : tabs).map((id) => (
+          <div
+            key={id}
+            className={
+              (yt ? video : active) === id && (yt ? hasLeft && left === 1 : hasSearch)
+                ? 'chosen'
+                : ''
+            }
+          >
+            <button title={info[id]?.title || 'New tab'} onClick={() => change(yt ? 1 : 2, id)}>
+              <Icon />
+              {info[id]?.title || (yt ? 'YouTube' : 'New tab')}
+            </button>
+            <button title="Close tab" onClick={() => close(id)}>
+              <X />
+            </button>
+          </div>
+        ))}
+        <button title={yt ? 'New YouTube tab' : 'New tab'} onClick={() => newTab(yt)}>
+          <Plus />
         </button>
-      ))}
-    </div>
+      </div>
+    )
+  }
+  const mode = (i: number) => (
+    <button
+      className={(i === 2 ? hasSearch : hasLeft && left === i) ? 'chosen' : ''}
+      onClick={() => change(i)}
+    >
+      {modes[i]}
+    </button>
   )
-  if (!selected) return <OnlineChat switcher={switcher} />
   return (
     <div className="browserSpace">
       <div className="browserToolbar">
-        {switcher}
-        {selected === 2 && (
-          <div className="siteTabs">
-            {tabs.map((id) => (
-              <div key={id} className={active === id ? 'chosen' : ''}>
-                <button title={info[id]?.title || 'New tab'} onClick={() => change(2, id)}>
-                  <Globe />
-                  {info[id]?.title || 'New tab'}
-                </button>
-                <button title="Close tab" onClick={() => close(id)}>
-                  <X />
-                </button>
-              </div>
-            ))}
-            <button title="New tab" onClick={newTab}>
-              <Plus />
-            </button>
-          </div>
-        )}
-      </div>
-      <form
-        className="addressBar"
-        onSubmit={(e) => {
-          e.preventDefault()
-          open(draft ?? current?.url ?? '')
-        }}
-      >
-        <button type="button" title="Back" disabled={!current?.back} onClick={() => run('back')}>
-          <ArrowLeft />
-        </button>
+        <div className="modes chatModes">
+          {mode(0)}
+          {mode(1)}
+        </div>
         <button
-          type="button"
-          title="Forward"
-          disabled={!current?.forward}
-          onClick={() => run('forward')}
-        >
-          <ArrowRight />
-        </button>
-        <button type="button" title="Reload page" onClick={() => run('reload')}>
-          <RotateCw />
-        </button>
-        <button
-          type="button"
-          title="Home page"
-          onClick={() =>
-            run('go', selected === 1 ? 'https://www.youtube.com/' : 'https://www.google.com/')
-          }
-        >
-          <House />
-        </button>
-        <input
-          ref={input}
-          aria-label="Address or search"
-          spellCheck={false}
-          placeholder={selected === 1 ? 'Search YouTube' : 'Search or enter a web address'}
-          value={draft ?? current?.url ?? ''}
-          onChange={(e) => edit(e.target.value)}
-          onFocus={(e) => e.target.select()}
-          onBlur={() => edit(null)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') e.currentTarget.blur()
+          title="Split screen"
+          aria-pressed={split}
+          className={split ? 'chosen' : ''}
+          onClick={() => {
+            split = !split
+            change(split ? 2 : left)
           }}
-        />
-        <button title="Go" onMouseDown={(e) => e.preventDefault()}>
-          <Search />
-        </button>
-        <button
-          type="button"
-          title={marked ? 'Remove bookmark' : 'Bookmark page'}
-          aria-pressed={marked}
-          disabled={!current?.url?.startsWith('http')}
-          onClick={() =>
-            save({
-              browserBookmarks: marked
-                ? bookmarks.filter((b) => b.url !== current.url)
-                : [...bookmarks, { url: current.url, title: current.title || current.url }],
-            })
-          }
         >
-          <Star fill={marked ? 'currentColor' : 'none'} />
+          <Columns2 />
         </button>
-        {selected === 2 && imported > 0 && (
-          <>
-            <button
-              type="button"
-              title="Imported Brave history"
-              aria-pressed={history}
-              onClick={() => showHistory(!history)}
-            >
-              History
-            </button>
-            <button
-              type="button"
-              title="Open page in Brave Profile 1"
-              disabled={!current?.url?.startsWith('http')}
-              onClick={() => void host('openBrave', current.url).catch((e) => fail(String(e)))}
-            >
-              Open in Brave
-            </button>
-          </>
-        )}
-        {bookmarks.length > 0 && (
-          <select aria-label="Bookmarks" value="" onChange={(e) => run('go', e.target.value)}>
-            <option disabled value="">
-              Bookmarks
-            </option>
-            {bookmarks.map((b) => (
-              <option key={b.url} value={b.url}>
-                {b.title}
+        <div className="modes chatModes">{mode(2)}</div>
+        {(left === 1 || videos.length > 1 || info[video]) && strip(true)}
+        {strip(false)}
+      </div>
+      {(selected !== 0 || split) && (
+        <form
+          className="addressBar"
+          onSubmit={(e) => {
+            e.preventDefault()
+            open(draft ?? current?.url ?? '')
+          }}
+        >
+          <button type="button" title="Back" disabled={!current?.back} onClick={() => run('back')}>
+            <ArrowLeft />
+          </button>
+          <button
+            type="button"
+            title="Forward"
+            disabled={!current?.forward}
+            onClick={() => run('forward')}
+          >
+            <ArrowRight />
+          </button>
+          <button type="button" title="Reload page" onClick={() => run('reload')}>
+            <RotateCw />
+          </button>
+          <button
+            type="button"
+            title="Home page"
+            onClick={() =>
+              run('go', selected === 1 ? 'https://www.youtube.com/' : 'https://www.google.com/')
+            }
+          >
+            <House />
+          </button>
+          <input
+            ref={input}
+            aria-label="Address or search"
+            spellCheck={false}
+            placeholder={selected === 1 ? 'Search YouTube' : 'Search or enter a web address'}
+            value={draft ?? current?.url ?? ''}
+            onChange={(e) => edit(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            onBlur={() => edit(null)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') e.currentTarget.blur()
+            }}
+          />
+          <button title="Go" onMouseDown={(e) => e.preventDefault()}>
+            <Search />
+          </button>
+          <button
+            type="button"
+            title={marked ? 'Remove bookmark' : 'Bookmark page'}
+            aria-pressed={marked}
+            disabled={!current?.url?.startsWith('http')}
+            onClick={() =>
+              save({
+                browserBookmarks: marked
+                  ? bookmarks.filter((b) => b.url !== current.url)
+                  : [...bookmarks, { url: current.url, title: current.title || current.url }],
+              })
+            }
+          >
+            <Star fill={marked ? 'currentColor' : 'none'} />
+          </button>
+          {selected === 2 && imported > 0 && (
+            <>
+              <button
+                type="button"
+                title="Imported Brave history"
+                aria-pressed={history}
+                onClick={() => showHistory(!history)}
+              >
+                History
+              </button>
+              <button
+                type="button"
+                title="Open page in Brave Profile 1"
+                disabled={!current?.url?.startsWith('http')}
+                onClick={() => void host('openBrave', current.url).catch((e) => fail(String(e)))}
+              >
+                Open in Brave
+              </button>
+            </>
+          )}
+          {bookmarks.length > 0 && (
+            <select aria-label="Bookmarks" value="" onChange={(e) => run('go', e.target.value)}>
+              <option disabled value="">
+                Bookmarks
               </option>
-            ))}
-          </select>
-        )}
-        <button
-          type="button"
-          title="Open in default browser"
-          disabled={!current?.url?.startsWith('https://') && !current?.url?.startsWith('http://')}
-          onClick={() => void host('openLink', current.url).catch((e) => fail(String(e)))}
-        >
-          <ExternalLink />
-        </button>
-      </form>
+              {bookmarks.map((b) => (
+                <option key={b.url} value={b.url}>
+                  {b.title}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            title="Open in default browser"
+            disabled={!current?.url?.startsWith('https://') && !current?.url?.startsWith('http://')}
+            onClick={() => void host('openLink', current.url).catch((e) => fail(String(e)))}
+          >
+            <ExternalLink />
+          </button>
+          <Shield aria-label="Tracker protection" />{' '}
+        </form>
+      )}
       {history && selected === 2 && (
         <ImportedHistory
           exit={() => showHistory(false)}
           open={(url) => {
             showHistory(false)
-            run('go', url)
+            requestAnimationFrame(() => requestAnimationFrame(() => run('go', url)))
           }}
         />
       )}
       {error && <span role="status">{error}</span>}
-      <div className="siteViewport" ref={slot} />
+      <div className={'browserPanes ' + (split ? 'dual' : hasLeft ? 'soloLeft' : 'soloRight')}>
+        <div className="leftSite">
+          {hasLeft && left === 0 ? (
+            <OnlineChat switcher={null} />
+          ) : (
+            <div className="siteViewport" ref={movie} />
+          )}
+        </div>
+        <div className="siteViewport" ref={slot} />
+      </div>
     </div>
   )
 }

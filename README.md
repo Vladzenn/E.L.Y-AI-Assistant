@@ -25,16 +25,16 @@ Closing the window leaves E.L.Y in the system tray. Use **Quit E.L.Y** there to 
 
 | Resident | Role |
 | --- | --- |
-| E.L.Y | Coordinates assignments |
+| Ely | Coordinates assignments |
 | Miku | Implements changes |
 | Teto | Designs and reviews visuals |
 | Neru | Reviews work |
 
-Send work through the left dialogue panel. **Auto** asks E.L.Y to choose a solo assignment or split work across the team, including herself. Independent research runs in parallel. Implementation runs in sequence, followed by any review and finishing stages. E.L.Y reports the outcome on the left. **Tasks** and **Logs** show individual assignments, approval requests and results. Use **Solo**, **Team** or **Parallel review** for manual control. Attach context, dictate instructions or stop a running job.
+Send work through the left dialogue panel. **Auto** asks Ely to choose a solo assignment or split work across the team, including herself. Independent research runs in parallel. Implementation runs in sequence, followed by any review and finishing stages. Ely reports the outcome on the left. **Tasks** and **Logs** show individual assignments, approval requests and results. Use **Solo**, **Team** or **Parallel review** for manual control. Attach context, dictate instructions or stop a running job.
 
 **Providers** has one Personal chat model for all four residents. Changing it in any Personal conversation updates all four. The team work model and overrides under **Agents** are independent of that choice. **Free models only** requires an explicit free identifier and reported zero rates. Provider quotas still apply.
 
-Keep project instructions in **Memory**. Select a resident to chat, browse personal history or move a draft into an assignment. Personal chats are stored locally per resident across projects. Miku, Teto and Neru each have a Personal chat voice under **Agents**. Preview a voice, adjust language, engine, filters and playback, save named presets and enable automatic reading. E.L.Y uses the main app voice. Use **Read aloud** to replay an individual reply. The selected provider receives submitted content. Household routines and ambient conversations run locally without model calls.
+Keep project instructions in **Memory**. Select a resident to chat, browse personal history or move a draft into an assignment. Personal chats are stored locally per resident across projects. Miku, Teto and Neru each have a Personal chat voice under **Agents**. Preview a voice, adjust language, engine, filters and playback, save named presets and enable automatic reading. Ely uses the main app voice. Use **Read aloud** to replay an individual reply. The selected provider receives submitted content. Household routines and ambient conversations run locally without model calls.
 
 ### Cascade House
 
@@ -52,11 +52,21 @@ Keep project instructions in **Memory**. Select a resident to chat, browse perso
 | T / Home | Overhead view / reset after clicking the house |
 | Right-click | Leave a personal conversation |
 
+Residents use six directional sleeping poses and a separate overhead pose. Conversations pause walkers at ground level. Hiding walls keeps the stairs visible.
+
 ### Spotify
 
-Choose **Connect Spotify** in the lower-right corner of the house and sign in on Spotify's website. Open **Playlists** to browse your collection. Minimize the player to use its transport controls while working. Power closes the player. The animated level display shows the default Windows output, including audio from other apps. It reads peak levels without recording audio and respects reduced motion. Playback availability depends on Spotify and your account.
+Choose **Connect Spotify** in the lower-right corner of the house and sign in on Spotify's website. Open **Playlists** to browse your collection. Minimize the player to use its transport controls while working. The glass player shows track details and elapsed time when available. Power closes the player. The animated level display shows the default Windows output, including audio from other apps. It reads peak levels without recording audio and respects reduced motion. Playback availability depends on Spotify and your account.
+
+## Interface and performance
+
+Settings > Interface changes the app background independently of avatar colors. Choose pure black, or auto-hide the top bar and move the pointer to the top edge to reveal it. The background saver pauses house rendering, the avatar and HUD updates when another app has focus. After 30 seconds away the house releases its WebGL resources. The camera is saved, but residents may resume at new positions. Keep the app running for tasks and starred alerts.
 
 ## Browser
+
+- Select ChatGPT or YouTube, then press Split screen to browse Search on the right. Press it again to return to the left pane. YouTube and Search have separate tab strips. Middle-click a link to queue a background tab that loads on selection. Ctrl+L, Ctrl+T and Ctrl+W work in the active browsing pane.
+- Search and YouTube use strict WebView2 tracking prevention and a built-in list of blocked advertising and analytics hosts. First-party ads, including video ads, may still appear.
+- Settings > Interface > Show Brave Profile 1 extensions lets you import or remove individual packages. Only install trusted extensions. They can access websites in the shared browsing profile. Browser-specific features and extensions may be unsupported. Sign-ins, cookies and extension settings are excluded.
 
 - **ChatGPT** keeps its existing sign-in and read-aloud controls. **YouTube** has a dedicated viewing page. **Search** accepts website addresses and search terms, with tabs, bookmarks, back, forward, reload and an option to open in the default browser.
 - When a local Brave import is available, Search merges bookmarks once and offers a searchable archive under History. Open in Brave opens the current address in Brave Profile 1, which keeps its own sign-ins.

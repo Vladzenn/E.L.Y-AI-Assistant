@@ -4,7 +4,7 @@ import { route, Team } from '../src/team.ts'
 import { calendar, dayKey } from '../src/life.ts'
 import { pathBetween, room, desk, destination, meeting, bed, routine } from '../src/residentRoutes.ts'
 test('Auto starts with the coordinator regardless of wording', () => {
-  for(const request of ['fix the spacing','review code','parallel research, build and review after'])assert.deepEqual(route('Auto',request,'Teto'), ['E.L.Y'])
+  for(const request of ['fix the spacing','review code','parallel research, build and review after'])assert.deepEqual(route('Auto',request,'Teto'), ['Ely'])
   assert.deepEqual(route('Solo','build','Miku'),['Miku'])
   assert.deepEqual(route('Parallel review','audit','Teto'),['Teto','Neru'])
 })
@@ -37,7 +37,7 @@ test('birthdays use local dates and do not change with weather', () => {
   for (const [md, who] of [
     ['04-01', 'Teto'],
     ['08-31', 'Miku'],
-    ['09-15', 'E.L.Y'],
+    ['09-15', 'Ely'],
     ['11-01', 'Neru'],
   ]) {
     const key = dayKey(new Date('2027-' + md + 'T00:01:00'))

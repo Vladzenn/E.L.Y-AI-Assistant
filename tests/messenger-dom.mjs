@@ -1,7 +1,9 @@
 import {readFileSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 import assert from 'node:assert/strict'
-const script=readFileSync('Messenger.cs','utf8').split('$$"""')[1].split('"""')[0].replace('{{JsonSerializer.Serialize(allowed)}}','""')
+const snapshot=readFileSync('Messenger.cs','utf8').split('$$"""')[1].split('"""')[0].replace('{{JsonSerializer.Serialize(allowed)}}','""')
+const flag='{{(poll ? "true" : "false")}}'
+const script=snapshot.replace(flag,'false')
 const browser=await chromium.launch({channel:'msedge',headless:true})
 try{
 const page=await browser.newPage()
@@ -32,5 +34,18 @@ await page.setContent('<main><section role="log"><div role="row"><span dir="auto
 assert.equal((await page.evaluate(watch)).incoming,true)
 await page.locator('[role=row]').evaluate(row=>row.setAttribute('aria-label','You sent a message'))
 assert.equal((await page.evaluate(watch)).incoming,false)
+await page.setContent('<div role="main"><section aria-label="Messages with friend"><div role="row"><span dir="auto">Incoming</span></div><div role="row"><time dir="auto">8:21 PM</time></div></section></div>')
+assert.equal((await page.evaluate(watch)).incoming,true)
+await page.setContent('<nav><a href="/messages/t/123/"><span dir="auto">Example</span><strong dir="auto">Unread preview</strong></a></nav>')
+await page.goto('https://www.facebook.com/messages/t/777/')
+await page.setContent('<nav><a href="/messages/t/123/"><span dir="auto">Example</span><strong dir="auto">Unread preview</strong></a></nav>')
+assert.equal((await page.evaluate(watch)).incoming,true)
+await page.locator('strong').evaluate(el=>el.textContent='You: Sent')
+assert.equal((await page.evaluate(watch)).incoming,false)
+const poll=snapshot.replace(flag,'true')
+await page.evaluate(poll)
+assert.deepEqual(await page.evaluate(poll),{unchanged:true})
+await page.locator('strong').evaluate(el=>el.textContent='New incoming')
+assert.notEqual((await page.evaluate(poll))?.unchanged,true)
 console.log('Messenger DOM fixtures passed')
 }finally{await browser.close()}

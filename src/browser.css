@@ -237,3 +237,215 @@
 .importHistory small {
   color: var(--muted);
 }
+
+.browserToolbar {
+  gap: 7px;
+}
+.browserToolbar .modes,
+.browserToolbar > button {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.browserToolbar > button {
+  padding: 9px;
+}
+.siteTabs {
+  flex: 1;
+  min-width: 95px;
+}
+.siteTabs > div.chosen,
+.browserToolbar > button.chosen {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.browserPanes {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0fr);
+}
+.browserPanes.dual {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+.browserPanes.soloRight {
+  grid-template-columns: minmax(0, 0fr) minmax(0, 1fr);
+}
+.leftSite,
+.browserPanes > .siteViewport {
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  container-type: inline-size;
+}
+.browserPanes.soloLeft > .siteViewport {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .browserPanes {
+    transition:
+      grid-template-columns 0.27s ease,
+      gap 0.27s;
+  }
+  .browserPanes > .siteViewport {
+    transition: opacity 0.25s ease;
+  }
+  .app.hideTop > .top {
+    transition: margin-top 0.22s ease;
+  }
+}
+@container (max-width:710px) {
+  .leftSite .onlineCompanion {
+    display: none;
+  }
+  .leftSite .onlineBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.app.hideTop > .top {
+  height: 54px;
+  min-height: 54px;
+  flex: none;
+  margin-top: -50px;
+  z-index: 8;
+  position: relative;
+}
+.app.hideTop > .top:hover,
+.app.hideTop > .top:has(:focus-visible) {
+  margin-top: 0;
+}
+.app.themed {
+  --bg: var(--base);
+  --surface: color-mix(in srgb, var(--base), white 6%);
+  --line: color-mix(in srgb, var(--base), white 19%);
+  background: var(--base);
+}
+.app.themed.black {
+  --surface: #000;
+}
+.app.themed
+  :is(
+    .top,
+    .sidebar,
+    .body,
+    .localNav,
+    .notebook,
+    .notebook nav,
+    .localChat,
+    .houseWorld,
+    .houseLayout,
+    .planner article,
+    .work,
+    .companion,
+    .dialogue,
+    .stage,
+    .options,
+    .settings,
+    .browserSpace,
+    .localStage,
+    .addressBar input,
+    .story,
+    .bar,
+    .houseHead,
+    .houseFoot,
+    .teamDock,
+    .localTools,
+    .workModes,
+    .settings nav
+  ) {
+  background: var(--bg) !important;
+}
+.app.themed
+  :is(
+    .settings section,
+    .settings fieldset,
+    .settings article,
+    .projectTools,
+    .pageTools,
+    .houseNav,
+    .chatModes,
+    .top .workModes,
+    .sidebar button:hover
+  ) {
+  background: var(--surface) !important;
+}
+.interfacePrefs {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+}
+.interfacePrefs label,
+.interfacePrefs > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.interfacePrefs button {
+  margin-left: auto;
+  border: 1px solid var(--line);
+}
+.interfacePrefs h3 {
+  margin: 4px 0;
+  color: var(--accent);
+}
+.musicDock {
+  border-radius: 24px;
+  padding: 8px 13px;
+  backdrop-filter: blur(22px);
+  background:
+    linear-gradient(135deg, #e3ffff20, transparent 66%),
+    color-mix(in srgb, var(--bg) 83%, transparent);
+  box-shadow:
+    inset 0 1px 1px #ffffff36,
+    0 8px 30px #0004;
+}
+.musicDock .musicName > svg,
+.musicStrip button[title='Play or pause'] {
+  border-radius: 50%;
+  background: var(--accent);
+  color: #071019;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 8px;
+}
+.musicDock .musicName > svg {
+  background:
+    radial-gradient(circle, var(--surface) 30%, transparent 32%),
+    repeating-radial-gradient(circle, #ffffff32 0px, #ffffff10 2px);
+  color: var(--accent);
+  border: 1px solid #ffffff40;
+  width: 43px;
+  height: 43px;
+  padding: 12px;
+}
+.musicName span {
+  text-align: left;
+  font-weight: 600;
+}
+.musicName small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.musicDock .outputBars {
+  align-items: center;
+}
+.musicDock .musicTime {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 4px;
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+.musicTime progress {
+  flex: 1;
+  height: 4px;
+  accent-color: var(--accent);
+}

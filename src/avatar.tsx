@@ -75,7 +75,7 @@ export function Avatar({
     pref.performanceMode === 'Gaming' ? 8 : pref.performanceMode === 'Eco' ? 15 : 60,
   )
   useEffect(() => {
-    if (!state.visible || !avatar) return
+    if (!state.visible || (pref.gameSaver && !state.foreground) || !avatar) return
     const canvas = ref.current!,
       g = canvas.getContext('2d')!
     const vector = renderer !== 'ASCII'
@@ -358,7 +358,7 @@ export function Avatar({
     fps,
     pref.pointerLook,
     pref.resources,
-    state.visible,
+    state.visible,state.foreground,pref.gameSaver,
   ])
   return (
     <div
@@ -377,8 +377,8 @@ export function Avatar({
       className={motionAllowed() ? 'face' : 'face still'}
       style={{ '--portrait-size': zoom + 'cqmin' } as React.CSSProperties}
     >
-      {showHud && state.visible && <CodeRain phase={workPhase} />}
-      {showHud && state.visible && (
+      {showHud && state.visible && (!pref.gameSaver || state.foreground) && <CodeRain phase={workPhase} />}
+      {showHud && state.visible && (!pref.gameSaver || state.foreground) && (
         <svg
           viewBox="0 0 500 400"
           aria-hidden="true"
@@ -450,7 +450,7 @@ export function Avatar({
           ))}
         </svg>
       )}
-      {showHud && state.visible && (
+      {showHud && state.visible && (!pref.gameSaver || state.foreground) && (
         <>
           <Dashboard phase={workPhase} live={live} />
         </>

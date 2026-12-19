@@ -4,7 +4,7 @@ export const dates: Record<string, string> = {
   '03-09': 'Music day',
   '04-01': 'Teto’s birthday',
   '08-31': 'Miku’s birthday',
-  '09-15': 'E.L.Y’s birthday',
+  '09-15': 'Ely’s birthday',
   '10-31': 'Halloween',
   '11-01': 'Neru’s birthday',
   '12-24': 'Christmas Eve',

@@ -6,7 +6,7 @@ namespace Ely;
 sealed partial class Desktop
 {
     WebView2? messenger;
-    Task? messengerStart;
+
     Rectangle messengerBounds;
 
     static bool FacebookPage(string url) => Uri.TryCreate(url,UriKind.Absolute,out var u)
@@ -17,7 +17,7 @@ sealed partial class Desktop
     {
         var env = await CoreWebView2Environment.CreateAsync(null,Path.Combine(home,"FacebookMessenger"));
         if (IsDisposed) return;
-        var view = messenger = new WebView2 { Visible=false,DefaultBackgroundColor=Color.Black };
+        var view = messenger = new WebView2 { Visible=false,Size=new Size(1024,720),DefaultBackgroundColor=Color.Black };
         Controls.Add(view);
         await view.EnsureCoreWebView2Async(env);
         var core = view.CoreWebView2;
@@ -34,29 +34,126 @@ sealed partial class Desktop
         core.Navigate("https://www.facebook.com/messages/");
     }
 
-    async Task PositionMessenger(JsonElement data)
+    readonly System.Windows.Forms.Timer messengerTimer=new(){Interval=2200};
+    readonly SemaphoreSlim messengerGate=new(1,1);
+    string watchedThread="";
+    int alertVolume, watchVersion;
+    bool ticking, messengerUnread, lowMemory;
+    string? lastWatchStatus;
+    internal sealed record Signal(bool open,string source,bool incoming,string key);
+    Signal? previousSignal;
+    System.Media.SoundPlayer? alertPlayer;
+
+    async Task EnsureMessenger()
     {
-        if(data.ValueKind == JsonValueKind.Null) {
-            messengerBounds = Rectangle.Empty;
-            if(messenger != null) {
-                messenger.Visible=false;
-                if(messenger.CoreWebView2 is {} hidden){ hidden.IsMuted=true; if(watchedThread.Length==0)await hidden.TrySuspendAsync(); }
-            }
-            return;
-        }
-        int Px(string k) => data.GetProperty(k).GetInt32();
-        messengerBounds=Rectangle.Intersect(ClientRectangle,new Rectangle(Px("x"),Px("y"),Px("w"),Px("h")));
-        try { await (messengerStart ??= StartMessenger()); }
-        catch { messenger?.Dispose(); messenger=null; messengerStart=null; throw; }
-        if(IsDisposed || messengerBounds.IsEmpty || messenger == null) return;
-        messenger.Bounds=messengerBounds;
-        messenger.BringToFront();
-        messenger.CoreWebView2.Resume();
-        messenger.Visible=true;
-        messenger.CoreWebView2.IsMuted=false;
+        if(messenger?.CoreWebView2!=null)return;
+        try { await StartMessenger(); }
+        catch { messenger?.Dispose(); messenger=null; throw; }
     }
 
-    async Task<JsonElement?> MessengerSnapshot(JsonElement data)
+    // Serialize view changes so an older asynchronous suspension cannot win a tab switch.
+    async Task UpdateMessenger()
+    {
+        await messengerGate.WaitAsync();
+        try {
+            if(IsDisposed)return;
+            if(!messengerBounds.IsEmpty || watchedThread.Length>0)await EnsureMessenger();
+            if(IsDisposed || messenger?.CoreWebView2 is not {} core)return;
+            bool show=!messengerBounds.IsEmpty;
+            bool monitor=!show && watchedThread.Length>0;
+            core.IsMuted=!show;
+            if(!show) messenger.Visible=false;
+            if(core.IsSuspended && (show || monitor))core.Resume();
+            if(lowMemory!=monitor){
+                BrowserMemory(core,!monitor);
+                lowMemory=monitor;
+            }
+            if(show){
+                messenger.Bounds=messengerBounds;
+                messenger.BringToFront();
+                messenger.Visible=true;
+            } else if(!monitor && !core.IsSuspended)await core.TrySuspendAsync();
+        }finally{messengerGate.Release();}
+    }
+
+    Task PositionMessenger(JsonElement data)
+    {
+        int Px(string k)=>data.GetProperty(k).GetInt32();
+        messengerBounds=data.ValueKind==JsonValueKind.Null?Rectangle.Empty:
+            Rectangle.Intersect(ClientRectangle,new Rectangle(Px("x"),Px("y"),Px("w"),Px("h")));
+        return UpdateMessenger();
+    }
+
+    async Task ConfigureWatch(JsonElement data)
+    {
+        var id=data.GetProperty("id").GetString()??"";
+        alertVolume=Math.Clamp(data.GetProperty("volume").GetInt32(),0,100);
+        if(id==watchedThread && (id=="" || messengerTimer.Enabled))return;
+        messengerTimer.Stop();
+        watchVersion++;
+        previousSignal=null;
+        watchedThread=id;
+        messengerUnread=false;
+        SetWatchStatus(id.Length>0?"Connecting":"Off",true);
+        if(id.Length!=0)messengerTimer.Start();
+        await UpdateMessenger();
+        if(id.Length!=0)await CheckMessages();
+    }
+    void SetWatchStatus(string status,bool force=false){
+        if(IsDisposed || (lastWatchStatus==status && !force))return;
+        lastWatchStatus=status;
+        Emit(new {messengerStatus=status,messengerDot=messengerUnread});
+    }
+
+    async Task CheckMessages(){
+        if(ticking||IsDisposed||watchedThread.Length==0)return;
+        ticking=true;
+        var version=watchVersion;
+        try{
+            if(messenger?.CoreWebView2==null)await UpdateMessenger();
+            var signal=await WatchMessenger(watchedThread);
+            if(IsDisposed||version!=watchVersion)return;
+            if(signal==null){SetWatchStatus("Starred chat not detected. Keep it in the Messenger list.");return;}
+            bool reading=signal.open && messenger is {Visible:true} && Visible && WindowState!=FormWindowState.Minimized && ContainsFocus;
+            var before=messengerUnread;
+            var fresh=Arrived(previousSignal,signal);
+            previousSignal=signal;
+            if(reading)messengerUnread=false;
+            else if(fresh){
+                messengerUnread=true;
+                if(alertVolume>0)PlayMessageSound(alertVolume);
+            }
+            SetWatchStatus("Watching starred chat",before!=messengerUnread);
+        } catch(Exception){if(version==watchVersion)SetWatchStatus("Alert check failed. Retrying.",true);}
+        finally{ticking=false;}
+    }
+    internal static bool Arrived(Signal? prior,Signal now)=>
+        prior!=null && prior.source==now.source && now.incoming && (!prior.incoming || prior.key!=now.key);
+
+    internal static MemoryStream ChimeWave(int volume){
+        const int rate=24000, frames=12000;
+        var wave=new MemoryStream();
+        using var writer=new BinaryWriter(wave,System.Text.Encoding.ASCII,true);
+        writer.Write("RIFF"u8);writer.Write(36+frames*2);writer.Write("WAVEfmt "u8);
+        writer.Write(16);writer.Write((short)1);writer.Write((short)1);writer.Write(rate);
+        writer.Write(rate*2);writer.Write((short)2);writer.Write((short)16);
+        writer.Write("data"u8);writer.Write(frames*2);
+        static double Note(double t,double hz)=>t<0?0:Math.Min(1,t*130)*Math.Exp(-11*t)*Math.Sin(Math.Tau*hz*t);
+        for(int i=0;i<frames;i++){
+            double t=(double)i/rate;
+            writer.Write((short)(180*volume*(Note(t,784)+Note(t-.12,1175))*Math.Min(1,(frames-i)/300.0)));
+        }
+        wave.Position=0;
+        return wave;
+    }
+    void PlayMessageSound(int volume){
+        if(volume<=0)return;
+        alertPlayer?.Dispose();
+        alertPlayer=new System.Media.SoundPlayer(ChimeWave(Math.Min(volume,100)));
+        alertPlayer.Play();
+    }
+
+    async Task<JsonElement?> MessengerSnapshot(JsonElement data,bool poll=false)
     {
         if(messenger is not { Visible:true, CoreWebView2:{} core } || !FacebookPage(core.Source)) return null;
         var start=core.Source;
@@ -64,6 +161,21 @@ sealed partial class Desktop
         var json=await core.ExecuteScriptAsync($$"""
           (() => {
             if (!['www.facebook.com','facebook.com'].includes(location.hostname) || document.hidden) return null;
+            if ({{(poll ? "true" : "false")}}) {
+              const key=Symbol.for("ely.messenger.changes");
+              let tracker=window[key];
+              if(!tracker){
+                tracker=window[key]={dirty:true,path:'',last:0};
+                const changed=()=>{tracker.dirty=true};
+                new MutationObserver(changed).observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-label','aria-selected','aria-current','aria-hidden']});
+                document.addEventListener('scroll',changed,true);
+                window.addEventListener('resize',changed);
+              }
+              if(!tracker.dirty && tracker.path===location.pathname && performance.now()-tracker.last<10000)return {unchanged:true};
+              tracker.dirty=false;
+              tracker.path=location.pathname;
+              tracker.last=performance.now();
+            }
             const route=p=>p.match(/^\/messages\/(?:(?:e2ee|archived|requests|filtered)\/)*t\/([a-zA-Z0-9._-]+)(?:\/|$)/)?.[1];
             const visible=n=>n.getClientRects().length && !n.closest('[aria-hidden="true"]');
             const all=(root,selector)=>Array.from(root.querySelectorAll(selector)).filter(visible);
@@ -114,59 +226,70 @@ sealed partial class Desktop
         if (core.Source != start || !messenger.Visible) return null;
         return JsonSerializer.Deserialize<JsonElement?>(json);
     }
-    string watchedThread = "";
-    async Task<JsonElement?> WatchMessenger(JsonElement data)
+    async Task<Signal?> WatchMessenger(string id)
     {
-        var id = data.GetString() ?? "";
-        watchedThread = id;
-        if (id.Length == 0)
-        {
-            if (messengerBounds.IsEmpty && messenger?.CoreWebView2 is {} idle)
-                await idle.TrySuspendAsync();
-            return null;
-        }
-        try { await (messengerStart ??= StartMessenger()); }
-        catch { messenger?.Dispose(); messenger=null; messengerStart=null; throw; }
-        if (id != watchedThread || messenger?.CoreWebView2 is not {} core) return null;
-        core.Resume();
-        if (!FacebookPage(core.Source)) return null;
-        var start = core.Source;
-        var json = await core.ExecuteScriptAsync($$"""
+        if(messenger?.CoreWebView2 is not {} core || !FacebookPage(core.Source))return null;
+        var start=core.Source;
+        var json=await core.ExecuteScriptAsync($$"""
           (() => {
-            if (!['www.facebook.com','facebook.com'].includes(location.hostname)) return null;
+            if(!['www.facebook.com','facebook.com'].includes(location.hostname))return null;
             const id={{JsonSerializer.Serialize(id)}};
             const route=p=>p.match(/^\/messages\/(?:(?:e2ee|archived|requests|filtered)\/)*t\/([a-zA-Z0-9._-]+)(?:\/|$)/)?.[1];
-            const link=Array.from(document.querySelectorAll('a[href*="/messages/"]')).find(a=>route(a.pathname)===id);
             const current=route(location.pathname);
-            const open=current===id || (!current && !!link?.closest('[aria-current="page"],[aria-selected="true"]'));
-            // Keep text in the Facebook page. Only send an opaque change indicator.
+            let link;
+            function findLink(){
+              for(const a of document.querySelectorAll('a[href*="/messages/"]'))
+                if(route(a.pathname)===id && !a.closest('[aria-hidden=true]'))return a;
+            }
+            if(!current)link=findLink();
+            const open=current===id || (!current && !!link?.closest('[aria-current="page"],[aria-current="true"],[aria-selected=true]'));
+            // Only the selected thread's change indicator leaves this view.
             const stamp=value=>{
               let h=17;
               for(const c of value)h=(31*h+c.charCodeAt(0))|0;
               return String(h)
             };
             if(open){
-              const list=document.querySelector('main [role="log"],[role="main"] [role="log"],main [role="grid"],[role="main"] [aria-label^="Messages in" i]');
-              if(list && !list.querySelector('a[href*="/messages/"]')){
-                const nodes=Array.from(list.querySelectorAll('[role="row"],[data-message-id],[role="listitem"]'));
-                const last=nodes.at(-1);
-                const bubble=last?.querySelector('[dir="auto"]');
-                if(bubble){
-                  const rect=bubble.getBoundingClientRect(),frame=list.getBoundingClientRect();
-                  const outgoing=[last,...last.querySelectorAll('[aria-label]')].some(n=>/^(you (sent|replied)|sent by you|you:)/i.test(n.getAttribute('aria-label')||''));
-                  const incoming=!outgoing && rect.width>0 && rect.left-frame.left < frame.width*.28 && rect.left-frame.left+12<frame.right-rect.right;
-                  return {open,source:'row',incoming,key:stamp(last.dataset.messageId||nodes.slice(-3).map(n=>n.querySelector('[dir="auto"]')?.textContent).join('|'))};
+              const timeline='[role="log"],[role="grid"],[aria-label^="Messages in" i],[aria-label^="Messages with" i]';
+              const list=Array.from(document.querySelectorAll(timeline)).find(n=>
+                !n.closest('nav,[role=navigation],[role=complementary],[aria-hidden=true]') &&
+                !n.querySelector('a[href*="/messages/"]') && n.getBoundingClientRect().width>0);
+              if(list){
+                const nodes=list.querySelectorAll('[role="row"],[data-message-id],[role="listitem"],[role="article"]');
+                const frame=list.getBoundingClientRect();
+                for(let i=nodes.length-1;i>=Math.max(0,nodes.length-10);i--){
+                  const last=nodes[i];
+                  const bubble=Array.from(last.querySelectorAll('[dir=auto],video,audio,img[alt]:not([alt*=profile i])')).find(n=>
+                    !n.closest('button,[role=button],[role=status],time,[aria-hidden=true],[role=toolbar]') &&
+                    !n.querySelector('[dir=auto]') && n.getBoundingClientRect().width>0 &&
+                    !/^(?:seen|today|yesterday|\d{1,2}:\d{2}(?:\s*[ap]m)?)$/i.test(n.textContent.trim()));
+                  if(!bubble)continue;
+                  const rect=bubble.getBoundingClientRect();
+                  const labels=[last,...last.querySelectorAll('[aria-label]')].map(n=>n.getAttribute('aria-label')||'');
+                  const outgoing=labels.some(t=>/^(?:you (?:sent|replied)|sent by you|you:)/i.test(t));
+                  const incoming=!outgoing && (labels.some(t=>/^.+ (?:sent|replied)\b/i.test(t)) ||
+                       rect.left-frame.left+10<frame.right-rect.right);
+                  const recent=[];
+                  for(let j=i;j>=Math.max(i-3,0);j--){
+                    const n=nodes[j];
+                    recent.push(n.dataset.messageId||n.querySelector('[dir=auto]')?.textContent||'');
+                  }
+                  return {open,source:'row',incoming,key:stamp(last.closest('[data-message-id]')?.dataset.messageId||recent.join('|'))};
                 }
               }
             }
+            link??=findLink();
             if(!link)return null;
-            const row=link.closest('[role="row"]')||link;
-            const incoming=!!row.querySelector('[aria-label*="unread" i],[data-testid="unread"]')||/\bunread\b/i.test(row.getAttribute('aria-label')||link.getAttribute('aria-label')||'');
-            const preview=Array.from(link.querySelectorAll('[dir="auto"]')).filter(n=>!n.querySelector('[dir="auto"]')&&!n.closest('time,abbr')).map(n=>n.textContent).slice(0,2).join('|');
-            return {open,source:'sidebar',incoming,key:stamp(preview)};
+            const row=link.closest('[role=row],[role=listitem]')||link;
+            const unread=!!row.querySelector('[aria-label*="unread" i],[data-testid="unread"],[data-unread="true"]')||
+               /\bunread\b/i.test((row.getAttribute('aria-label')||'')+' '+(link.getAttribute('aria-label')||''));
+            const parts=Array.from(link.querySelectorAll('[dir=auto]')).filter(n=>!n.querySelector('[dir=auto]')&&!n.closest('time,abbr,[aria-hidden=true]')).filter(n=>n.textContent.trim());
+            const partsNode=parts[1],preview=partsNode?.textContent.trim()||'';
+            const outgoing=/^(?:you:|you sent\b|you replied\b)/i.test(preview);
+            return {open,source:'sidebar',incoming:(unread||(!!preview&&Number(getComputedStyle(partsNode).fontWeight)>=600))&&!outgoing,key:stamp(preview)};
           })()
           """);
-        if (watchedThread != id || core.Source != start) return null;
-        return JsonSerializer.Deserialize<JsonElement?>(json);
+        if(core.Source!=start || watchedThread!=id)return null;
+        return JsonSerializer.Deserialize<Signal?>(json);
     }
 }

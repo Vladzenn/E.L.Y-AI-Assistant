@@ -15,6 +15,7 @@ export const defaults = {
   personalModel:'',
   residentVoices:{} as Record<string,{enabled:boolean,voice:Record<string,any>,presets:Record<string,Record<string,any>>}>,
   houseFree:true,
+  gameSaver:true,autoHideTop:false,blackMode:false,surfaceColor:'',
   agentModels:{} as Record<string,string>,
   agentNotes:{} as Record<string,string>,
   houseMemory:{} as Record<string,string>,
@@ -94,7 +95,7 @@ export const defaults = {
   braveImportId:'',
   browserBookmarks:[] as {url:string,title:string}[],
   webChat: false,
-  messenger: false, starredThread:'', messengerBackground:false,
+  messenger: false, starredThread:'', messengerBackground:false, messengerVolume:70,
   chatReadVersion: 2,
   suggest: true,
   learn: false,
@@ -158,6 +159,10 @@ export const defaults = {
 }
 export type Settings = typeof defaults
 const saved = JSON.parse(localStorage.getItem('preferences') || '{}')
+for(const key of Object.keys(saved.agentNotes||{})){
+  if(key.endsWith(',"E.L.Y"]'))saved.agentNotes[key.slice(0,-8)+'"Ely"]']??=saved.agentNotes[key]
+}
+if(saved.agentModels?.['E.L.Y']) saved.agentModels.Ely ??= saved.agentModels['E.L.Y']
 if (!saved.waveformWidget) {
   for (const slot of ['hudWide', 'hudTall'])
     if (Array.isArray(saved[slot]))
@@ -214,13 +219,14 @@ export const state = {
   editHud: false,
   wake: false,
   browser:false,
-  chatMode: false, messengerDot:false,
+  chatMode: false, messengerDot:false, messengerStatus:'Off',
   chatDrawer: false,
   localBusy: false,
   localModel: 'Configured GGUF',
   profile: 'Balanced',
   online: false,
   connecting: false,
+  foreground:true,
   visible: true,
   plan: '',
   models: rows(),
@@ -1108,6 +1114,8 @@ export function events(x: Row) {
     }
     return
   }
+  if(typeof x.messengerStatus==='string'){state.messengerStatus=x.messengerStatus;state.messengerDot=!!x.messengerDot;refresh();return}
+  if(typeof x.appFocus==='boolean'){state.foreground=x.appFocus;refresh();return}
   if(x.browserStatus){window.dispatchEvent(new CustomEvent('browserStatus',{detail:x.browserStatus}));return}
   if (x.dictate) {
     window.dispatchEvent(new CustomEvent('voiceTyping', { detail: x.editOnly }))

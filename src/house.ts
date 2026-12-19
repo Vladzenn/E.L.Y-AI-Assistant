@@ -168,7 +168,7 @@ export function buildHouse(scene: T.Scene) {
         if (key === 'support') visible = (floor === 0 || below) && !spread
         if (key === 'cap') visible = roof
         if (key === 'well') visible = floor === level + 1 && !below
-        if (key === 'stairs') visible = walls !== 2
+        if (key === 'stairs') visible = true
         if (mesh.visible !== visible) {
           mesh.visible = visible
           changed = true

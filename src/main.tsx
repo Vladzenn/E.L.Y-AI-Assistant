@@ -616,7 +616,7 @@ function Companion() {
     if (subtitle && s.current?.lastCue) flip(pages.length - 1)
   }, [subtitle, s.current?.lastCue, pages.length])
   const pos = all.findIndex((x) => x.key === entry?.key)
-  const phase = pref.workplace?(s.speaking&&!s.paused&&(!s.current?.resident||s.current.resident==='E.L.Y')?'Speaking':s.team.phase):status()
+  const phase = pref.workplace?(s.speaking&&!s.paused&&(!s.current?.resident||s.current.resident==='Ely')?'Speaking':s.team.phase):status()
   useEffect(() => {
     set(-1)
   }, [all.length, pref.workplace?s.team.id:s.thread])
@@ -741,7 +741,7 @@ function Companion() {
         <div key={entry?.key} className={'quote ' + (!entry ? 'muted' : '')}>
           {!pref.workplace&&s.opening
             ? 'Opening ' + s.opening.title + '…'
-            : subtitle || (shown ? <Rich text={pageText} /> : pref.workplace ? 'E.L.Y will report here. Open Tasks for individual assignments.' : 'Spoken updates will appear here.')}
+            : subtitle || (shown ? <Rich text={pageText} /> : pref.workplace ? 'Ely will report here. Open Tasks for individual assignments.' : 'Spoken updates will appear here.')}
         </div>
         {!subtitle && pages.length > 1 && (
           <div className="leaf">
@@ -954,13 +954,14 @@ function App() {
   return (
     <div
       className={
-        'app ' +
+        'app ' + (pref.autoHideTop?'hideTop ':'') + (pref.blackMode?'themed black ':pref.surfaceColor?'themed ':'') +
         (portrait ? 'portrait ' : '') +
         (overlay ? 'overlay ' : '') +
         (!pref.avatar ? 'hiddenFace' : '')
       }
       style={
         {
+          '--base':pref.blackMode?'#000':pref.surfaceColor,
           '--accent': pref.accent,
           '--font': pref.font + 'px',
           '--split': pref.split + '%',
