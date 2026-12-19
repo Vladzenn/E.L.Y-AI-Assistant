@@ -1387,14 +1387,14 @@ function Projects() {
   )
 }
 function InterfacePrefs(){
- const [items,setItems]=useState<{id:string,name:string,added:boolean}[]>([])
+ const [items,setItems]=useState<{id:string,name:string,enabled:boolean}[]>([])
  const [busy,wait]=useState(false),[status,report]=useState('')
  async function manage(id:string|null){
    wait(true)
    try{
-     const result=await host('browserExtensions',id)
+     const result=await host('extensionTools',{action:id?'remove':'list',id})
      setItems(result)
-     report(result.length?'':'No extensions found in Brave Profile 1.')
+     report(result.length?'':'No installed extensions.')
    }catch(e){report('WebView2 could not load this extension or profile. '+String(e))}
    finally{wait(false)}
  }
@@ -1404,11 +1404,12 @@ function InterfacePrefs(){
  <label><input type="checkbox" checked={pref.blackMode} onChange={e=>save({blackMode:e.target.checked})}/>Pure black</label>
  <label><input type="checkbox" checked={pref.autoHideTop} onChange={e=>save({autoHideTop:e.target.checked})}/>Auto-hide top bar until you hover at the top edge</label>
  <label><input type="checkbox" checked={pref.gameSaver} onChange={e=>save({gameSaver:e.target.checked})}/>Pause avatar, house and HUD when another app has focus</label>
- <h3>Browser extensions</h3>
- <small>Import only extensions you trust. They may read or change pages in Search, YouTube and Spotify. WebView2 supports a subset of Chromium extensions. Settings and sign-ins stay in Brave.</small>
- <button disabled={busy} onClick={()=>manage(null)}>Show Brave Profile 1 extensions</button>
+ <h3>Browser</h3>
+ <button onClick={()=>void host("defaultBrowser")}>Set default in Windows</button>
+ <small>Manage local extensions. Use the puzzle button in Browser to pin, enable or disable an extension.</small>
+ <button disabled={busy} onClick={()=>manage(null)}>Show installed extensions</button>
  <small role="status">{status}</small>
- {items.map(item=><div key={item.id} title={item.id}>{item.name}<button disabled={busy} onClick={()=>manage(item.id)}>{item.added?'Remove':'Import'}</button></div>)}
+ {items.map(item=><div key={item.id} title={item.id}>{item.name}<button disabled={busy} onClick={()=>{if(confirm('Remove '+item.name+' from E.L.Y?'))void manage(item.id)}}>Remove</button></div>)}
  </section>
 }
 export function Settings() {

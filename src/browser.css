@@ -449,3 +449,218 @@
   height: 4px;
   accent-color: var(--accent);
 }
+
+.browserMain {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 6px;
+}
+.browserMain .browserPanes {
+  min-width: 0;
+}
+.browserToolbar .siteTabs > div button {
+  padding: 6px 4px;
+}
+.siteTabs .tabSpeaker {
+  color: var(--accent);
+}
+.siteTabs .tabSpeaker[aria-pressed='true'] {
+  color: var(--muted);
+}
+.siteTabs > div {
+  position: relative;
+  transition:
+    background-color 0.15s,
+    box-shadow 0.15s;
+}
+.siteTabs > div > button:first-child {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  transition: transform 0.1s;
+}
+.siteTabs > div.moving {
+  opacity: 0.62;
+  background: var(--tint);
+}
+.siteTabs > div.moving > button:first-child {
+  cursor: grabbing;
+}
+.siteTabs > div[data-insert='before'] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.siteTabs > div[data-insert='after'] {
+  box-shadow: inset -3px 0 var(--accent);
+}
+.extMenu,
+.extPins,
+.extMenu header,
+.extMenu section > div,
+.extName {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.extPins {
+  min-width: 0;
+  max-width: 24vw;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.extPins button {
+  padding: 5px;
+}
+.extMenu {
+  flex-direction: column;
+  align-items: stretch;
+  flex: 0 0 min(335px, 72vw);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px;
+  gap: 10px;
+}
+.extMenu header {
+  justify-content: space-between;
+  font-weight: 600;
+  padding-left: 6px;
+}
+.extMenu input {
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 8px;
+}
+.extMenu section {
+  flex: 1;
+  overflow: auto;
+}
+.extMenu section > div {
+  padding: 3px 0;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.extMenu button {
+  padding: 7px;
+  font-size: 12px;
+}
+.extMenu .extName {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  gap: 10px;
+  justify-content: start;
+}
+.extName span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.extMenu small {
+  width: 100%;
+  color: var(--muted);
+}
+.extMenu button[aria-pressed='true'],
+.extMenu button[aria-checked='true'],
+.browserToolbar button[aria-expanded='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+
+.browserSpace .extMenu {
+  position: fixed;
+  right: 10px;
+  top: 52px;
+  width: min(354px, calc(100vw - 20px));
+  z-index: 15;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: linear-gradient(140deg, var(--tint), transparent 48%), var(--surface);
+  box-shadow: 0 12px 38px #0008;
+}
+.extMenu section {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.browserToolbar .extPins {
+  flex: 0 0 auto;
+  max-width: min(34vw, 310px);
+  gap: 2px;
+  scrollbar-width: thin;
+  align-items: center;
+}
+.extPins:not(:empty) {
+  border-left: 1px solid var(--line);
+  padding-left: 7px;
+}
+.extPins:empty {
+  display: none;
+}
+.browserToolbar .extPins button {
+  padding: 6px;
+  min-width: 30px;
+  height: 32px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+}
+.extPins button:hover {
+  background: var(--tint);
+}
+.extPins img,
+.extName img {
+  object-fit: contain;
+}
+@media (max-width: 920px) {
+  .browserToolbar .extPins {
+    max-width: 28vw;
+  }
+  .browserToolbar {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .browserToolbar .siteTabs {
+    min-width: 85px;
+  }
+  .browserToolbar .extPins {
+    margin-left: auto;
+  }
+}
+
+.browserSpace .groupRow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  overflow: auto;
+  scrollbar-width: thin;
+  background: var(--bg);
+}
+.browserSpace .groupRow:empty {
+  display: none;
+}
+.browserSpace .groupRow label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.browserSpace .groupRow > * {
+  flex: none;
+  white-space: nowrap;
+}
+.browserSpace .groupRow :is(button, input, select) {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 8px;
+  color: inherit;
+  background: var(--surface);
+  max-width: 180px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.browserSpace .groupRow button:is(:hover, [aria-pressed="true"]) {
+  background: var(--tint);
+  color: var(--accent);
+}

@@ -20,7 +20,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" />
     <PackageReference Include="System.Speech" Version="10.0.0" />
-    <EmbeddedResource Include="dist\main.js;dist\main.css;dist\index.html;dist\actorEly.png;dist\actorTeto.png;dist\actorNeru.png;dist\actorMiku.png;dist\actorNano.png;dist\rain.ogg" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="dist\detached.html;dist\detached.js;dist\detached.css;dist\start.js;dist\start.css;dist\main.js;dist\main.css;dist\index.html;dist\actorEly.png;dist\actorTeto.png;dist\actorNeru.png;dist\actorMiku.png;dist\actorNano.png;dist\rain.ogg" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Browser.ico" LogicalName="Browser.ico" />
     <EmbeddedResource Include="kokoro_worker.py" LogicalName="kokoro_worker.py" />
   </ItemGroup>
   <Target Name="SkipWpf" BeforeTargets="ResolveAssemblyReferences"><ItemGroup><Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'"/></ItemGroup></Target>

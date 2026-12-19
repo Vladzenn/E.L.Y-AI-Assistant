@@ -1116,6 +1116,7 @@ export function events(x: Row) {
   }
   if(typeof x.messengerStatus==='string'){state.messengerStatus=x.messengerStatus;state.messengerDot=!!x.messengerDot;refresh();return}
   if(typeof x.appFocus==='boolean'){state.foreground=x.appFocus;refresh();return}
+  if(x.manageExtensions){state.settingsTab='Interface';state.settings=true;refresh();return}
   if(x.browserStatus){window.dispatchEvent(new CustomEvent('browserStatus',{detail:x.browserStatus}));return}
   if (x.dictate) {
     window.dispatchEvent(new CustomEvent('voiceTyping', { detail: x.editOnly }))

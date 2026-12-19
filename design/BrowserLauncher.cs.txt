@@ -1,0 +1,15 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Windows.Forms;
+using System.Reflection;
+[assembly:AssemblyTitle("E.L.Y Browser")]
+[assembly:AssemblyProduct("E.L.Y Browser")]
+static class BrowserLauncher {
+    [STAThread] static void Main() {
+        string dir=AppDomain.CurrentDomain.BaseDirectory;
+        try {
+            Process.Start(new ProcessStartInfo(Path.Combine(dir,"E.L.Y.exe"),"--browser") {WorkingDirectory=dir,UseShellExecute=false});
+        } catch(Exception e) { MessageBox.Show(e.Message,"E.L.Y Browser"); }
+    }
+}

@@ -132,6 +132,10 @@ try {
     Object.defineProperty(window.chrome, 'webview', {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
+          if(op==='tabPreview'||op==='tabStrip'||op==='extensionPanel'||op==='extensionPins'){incoming({id:host,result:op==='extensionPins'?[]:null});return}
+          if(op==='extensionTools'){
+            incoming({id:host,result:[{name:'Test extension',id:'fixture',enabled:true,popup:true,options:true}]});return
+          }
           if(op==='browserImport'){
             const page={title:'Test bookmark',url:'https://example.net/'}
             incoming({id:host,result:data===null?{id:'test',total:1,bookmarks:[page]}:[{...page,last:Date.now(),visits:1}]});return
@@ -433,21 +437,37 @@ try {
     await nav('Chat')
     assert.deepEqual(await page.locator('.chatModes button').allTextContents(),['Local','Messenger'])
     await nav('Browser')
-    assert.deepEqual(await page.locator('.chatModes button').allTextContents(),['ChatGPT','YouTube','Search'])
-    await button('Return to ChatGPT home')
+    assert.deepEqual(await page.locator('.chatModes button').allTextContents(),['Web','YouTube'])
+    await seen('tab1','show')
     await page.locator('.chatModes').getByText('YouTube').click()
     await seen('youtube1','show')
     await page.getByLabel('Address or search').fill('new music')
     await page.keyboard.press('Enter')
     await seen('youtube1','go')
     assert.equal(await page.evaluate(()=>window.pages.find(p=>p.action==='go').url),'https://www.youtube.com/results?search_query=new%20music')
-    await page.locator('.chatModes').getByText('Search').click()
+    await page.locator('.chatModes').getByText('Web').click()
     await seen('youtube1','hide')
     await seen('tab1','show')
-    await button('Imported Brave history')
-    await page.getByPlaceholder('Search Brave history').fill('Test')
+    await button('Browsing history')
+    await page.getByPlaceholder('Search history').fill('Test')
     await page.locator('.importHistory span').getByText('Test bookmark').click()
     await seen('tab1','go')
+    await page.waitForTimeout(380)
+    const pane=page.locator('.browserPanes>.siteViewport')
+    const original=await pane.boundingBox()
+    await button('Extensions')
+    await page.locator('.extMenu').waitFor()
+    assert.deepEqual(await pane.boundingBox(),original)
+    await button('Pin Test extension')
+    await button('Close extensions')
+    await page.getByTitle('Test extension',{exact:true}).waitFor()
+    await page.evaluate(()=>window.incoming({browserStatus:{key:'youtube1',url:'https://www.youtube.com/',title:'Track',playing:true,muted:false}}))
+    await button('Mute tab')
+    await seen('youtube1','mute')
+    assert.equal(await page.evaluate(()=>window.pages.find(x=>x.action==='mute').muted),true)
+    await page.evaluate(()=>window.incoming({browserStatus:{key:'youtube1',url:'https://www.youtube.com/',title:'Track',playing:false,muted:true}}))
+    await button('Unmute tab')
+    await page.waitForFunction(()=>window.pages.some(x=>x.action==='mute'&&!x.muted))
     assert.equal(await page.getByLabel('Bookmarks',{exact:true}).locator('option[value="https://example.net/"]').count(),1)
     await button('Bookmark page')
     await button('New tab')
@@ -472,6 +492,14 @@ try {
     await page.getByTitle('www.youtube.com',{exact:true}).click()
     await seen('youtube5','show')
     assert.equal(await page.evaluate(()=>window.pages.find(x=>x.key==='youtube5').initialUrl),'https://www.youtube.com/watch?v=test')
+    const tab=page.locator('.siteTabs .chosen button[draggable]').first()
+    const position=await tab.boundingBox()
+    await page.mouse.move(position.x+12,position.y+12)
+    await page.mouse.down()
+    await page.mouse.move(position.x+12,position.y+180,{steps:12})
+    await page.mouse.up()
+    await seen('youtube5','drop')
+    assert.equal(await page.locator('.tearTab,.returnTab').count(),0)
     await nav('Notebook')
     await nav('Workplace')
     await button('Connect Spotify')

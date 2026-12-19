@@ -64,14 +64,14 @@ Settings > Interface changes the app background independently of avatar colors. 
 
 ## Browser
 
-- Select ChatGPT or YouTube, then press Split screen to browse Search on the right. Press it again to return to the left pane. YouTube and Search have separate tab strips. Middle-click a link to queue a background tab that loads on selection. Ctrl+L, Ctrl+T and Ctrl+W work in the active browsing pane.
-- Search and YouTube use strict WebView2 tracking prevention and a built-in list of blocked advertising and analytics hosts. First-party ads, including video ads, may still appear.
-- Settings > Interface > Show Brave Profile 1 extensions lets you import or remove individual packages. Only install trusted extensions. They can access websites in the shared browsing profile. Browser-specific features and extensions may be unsupported. Sign-ins, cookies and extension settings are excluded.
+Run `E.L.Y.exe --browser` or use the E.L.Y Browser shortcut to browse without starting the assistant. Both modes ship in the same executable. The browser runs in its own process, keeps working when you quit the assistant and exits when its last window closes. The two modes share bookmarks and a WebView2 browsing profile. Website pages have no access to the desktop command bridge.
 
-- **ChatGPT** keeps its existing sign-in and read-aloud controls. **YouTube** has a dedicated viewing page. **Search** accepts website addresses and search terms, with tabs, bookmarks, back, forward, reload and an option to open in the default browser.
-- When a local Brave import is available, Search merges bookmarks once and offers a searchable archive under History. Open in Brave opens the current address in Brave Profile 1, which keeps its own sign-ins.
-- In Search, use Ctrl+L for the address bar, Ctrl+T for a new tab and Ctrl+W to close the current tab. Bookmarks persist locally. Searches go to Google or YouTube depending on the selected page.
-- Pages run in WebView2 without the desktop command bridge. Hidden sites can suspend. Close unused tabs to release their views. Search, YouTube and Spotify share a browsing profile separate from the desktop interface, ChatGPT and Messenger. Some sites may require a standalone browser.
+- In the main app, **Browser** opens on **Web**. Choose **YouTube** for video search or **Split screen** to put YouTube beside Web. Inactive pages can sleep while audio keeps playing.
+- Right-click a web tab or select **Tab groups** to name a group, move a tab, or ungroup it. New tabs inherit the current group. Select **Split with** to open a second group beside the first. Selecting a tab in either group changes its own pane. **Exit split** keeps the focused tab. Groups last for the window session.
+- In standalone mode, drag a tab away to open a window. Drag the only tab or empty strip space to move the window. Drop it on another standalone tab strip to merge. Drag within a strip to reorder. A tab pulled directly out of the embedded browser stays attached to the assistant process so it can return there. Use Ctrl+N for an independent window.
+- Ctrl+L selects the address, Ctrl+T opens a tab and Ctrl+W closes it. Click a speaker to mute a tab. The sliders on the new tab page change the clock and wallpaper. Hover over a shortcut to edit it.
+- The puzzle menu lists imported extensions and lets you pin tools. Manage extensions opens the assistant settings. Some extensions require features unavailable in WebView2.
+- After registration, choose **Settings > Interface > Set default in Windows** to select E.L.Y Browser for HTTP and HTTPS links. Imported data stays in the local profile.
 
 ## Chat and speech
 
