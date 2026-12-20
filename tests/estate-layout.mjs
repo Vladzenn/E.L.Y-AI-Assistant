@@ -104,6 +104,10 @@ try {
                     text: 'Restored the conversation. [Nano proof](R:/Tests/Nano.gif)\n\n[Visit example](https://example.org) [Unsafe](javascript:alert)',
                     id: 'old1',
                   },
+                  ...(window.logProof ? [
+                    {id:'upload',type:'userMessage',content:[{type:'text',text:'Check this panel'},{type:'image',url:window.logProof}]},
+                    {id:'view',type:'imageView',path:'R:/Tests/calls-settings.png'}
+                  ] : []),
                 ],
               },
             ],
@@ -133,13 +137,22 @@ try {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
           if(op==='workFiles'){incoming({id:host,result:data.paths.map(path=>data.folder+'/'+path)});return}
+          if(op==='messengerCallSettings'){incoming({id:host,result:{active:false,floating:false,options:{camera:'ask',microphone:'ask',background:false}}});return}
+          if(op==='setMessengerCalls'){window.devices=data;incoming({id:host,result:data});return}
+          if(op==='messengerCallBounds'){window.callRect=data;incoming({id:host,result:null});return}
+          if(op==='floatMessengerCall'||op==='dockMessengerCall'||op==='messengerCallClose'){
+            incoming({messengerCall:op!=='messengerCallClose',floating:op==='floatMessengerCall'})
+            incoming({id:host,result:null});return
+          }
           if(op==='messengerWatch'){window.watch=data;incoming({id:host,result:null});return}
           if(op==='messengerSnapshot'||op==='messengerPoll'){incoming({id:host,result:{id:'mom',name:'Mom',kind:'direct'}});return}
+          if(op==='priorityCached'){incoming({id:host,result:false});return}
           if(op==='priorityVoice'){window.alertSaved=data;incoming({id:host,result:null});return}
           if(op==='tabPreview'||op==='tabStrip'||op==='extensionPanel'||op==='extensionPins'){incoming({id:host,result:op==='extensionPins'?[]:null});return}
           if(op==='extensionTools'){
             incoming({id:host,result:[{name:'Test extension',id:'fixture',enabled:true,popup:true,options:true}]});return
           }
+          if(op==='openBrowser'){window.openedBrowser=true;incoming({id:host,result:true});return}
           if(op==='browserImport'){
             const page={title:'Test bookmark',url:'https://example.net/'}
             incoming({id:host,result:data===null?{id:'test',total:1,bookmarks:[page]}:[{...page,last:Date.now(),visits:1}]});return
@@ -151,6 +164,7 @@ try {
             incoming({id:host,result});return
           }
           if(op==='outputPeak'){incoming({id:host,result:0.28});return}
+          if(op==='previewPicture'&&window.logProof){window.previewReads=(window.previewReads||0)+1;incoming({id:host,result:window.logProof});return}
           if(op==='previewPicture'){incoming({id:host,result:'data:image/gif;base64,'+window.proof});return}
           if (op === 'workplaceProvider') {
             const model = { providerID: 'orcarouter', id: 'orcarouter/free', zeroCost: true }
@@ -373,6 +387,11 @@ try {
   await page.route('https://ely.local/**', (route) =>
     route.fulfill({ path: 'dist/' + new URL(route.request().url()).pathname.slice(1) }),
   )
+  if(process.argv.includes('--log-images')){
+    const fs=await import('node:fs')
+    const file=fs.existsSync('.test/calls-settings.png')?'.test/calls-settings.png':'dist/actorEly.png'
+    await page.addInitScript(p=>window.logProof='data:image/png;base64,'+p,fs.readFileSync(file,'base64'))
+  }
   if(process.argv.includes('--tools'))await page.addInitScript(p=>window.proof=p,(await import('node:fs')).readFileSync('design/rc4-walk.gif','base64'))
   await page.addInitScript(()=>{
     const play=HTMLMediaElement.prototype.play
@@ -380,6 +399,8 @@ try {
   })
   if(process.argv.includes('--inbox'))await page.addInitScript(()=>{
     localStorage.preferences=JSON.stringify({houseFolder:'R:/Tests',workplace:false})
+    localStorage['ely.messenger.assignments']=JSON.stringify({mom:{key:'ely.cards:Mom',read:false}})
+    localStorage['ely.cards']=JSON.stringify({Mom:{engine:'Kokoro',kokoro:'af_bella',rate:2,pitch:4}})
     localStorage['ely.house.v2.R:/Tests']=JSON.stringify({jobs:[
       {id:'1',agent:'Miku',status:'Done',task:'Make archive',answer:'DELIVER: results/archive.zip'},
       {id:'2',agent:'Ely',status:'Failed',task:'Check logs',answer:'Quota reached'},
@@ -393,7 +414,7 @@ try {
     localStorage['ely.house.hour']='0'
     localStorage['ely.house.camera']=JSON.stringify(view)
   },[Number(process.argv[3]),Number(process.argv[4]),2.5,-8,3.25])
-  await page.goto('https://ely.local/index.html')
+  await page.goto('https://ely.local/index.html', {timeout:30000})
   await page.waitForSelector('.picker', { timeout: 6000 }).catch(() => {
     throw Error('Startup ' + errors)
   })
@@ -403,7 +424,23 @@ try {
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text().slice(0, 550))
   })
-  if(process.argv.includes('--inbox')){
+  if(process.argv.includes('--log-images')){
+    await page.locator('.children').getByText('Review a component').first().click()
+    await page.locator('.you .sentImage').waitFor()
+    assert.equal(await page.locator('.you .plain').innerText(),'Check this panel')
+    assert.equal(await page.evaluate(()=>window.previewReads||0),0)
+    await page.locator('.imageLog>summary').click()
+    await page.waitForFunction(()=>document.querySelector('.viewedImage')?.naturalWidth>0)
+    await page.screenshot({path:'.test/image-log.png'})
+    await page.getByTitle('Enlarge viewed image').click()
+    await page.waitForFunction(()=>document.querySelector('.pictureDialog img')?.naturalWidth>0)
+    await page.keyboard.press('Escape')
+    await page.getByText('Raw details',{exact:true}).click()
+    assert.match(await page.locator('.imageLog pre').innerText(),/calls-settings.png/)
+    await page.locator('.imageLog>summary').click()
+    await page.locator('.viewedImage').waitFor({state:'detached'})
+    console.log('Image upload, lazy log thumbnail, enlarged preview and raw details passed')
+  }else if(process.argv.includes('--inbox')){
     const nav=label=>page.locator('.workModes').getByText(label,{exact:true}).click()
     await nav('Workplace')
     await page.getByTitle('Workplace inbox').click()
@@ -421,12 +458,27 @@ try {
     await page.screenshot({path:'.test/inbox.png'})
     await nav('Chat')
     await page.locator('.chatModes').getByText('Messenger').click()
+    await page.getByRole('button',{name:'Calls',exact:true}).click()
+    await page.getByRole('combobox',{name:'Camera',exact:true}).selectOption('allow')
+    await page.waitForFunction(()=>window.devices?.camera==='allow'&&window.devices.microphone==='ask')
+    await page.screenshot({path:'.test/calls-settings.png'})
+    await page.evaluate(()=>window.incoming({messengerCall:true,floating:false}))
+    await page.waitForFunction(()=>window.callRect?.w>100)
+    const width=await page.evaluate(()=>window.callRect.w)
+    await page.getByTitle('Expand panel').click()
+    await page.waitForFunction(w=>window.callRect.w>w,width)
+    await page.getByTitle('Restore panel').click()
+    await page.waitForFunction(w=>window.callRect.w===w,width)
+    await page.getByTitle('Pop out call').click()
+    await page.getByRole('button',{name:'Dock call'}).click()
+    await page.getByTitle('Close Messenger window').click()
     await page.getByText('Star chat',{exact:false}).first().click()
     await page.getByLabel('Priority alert message').fill('Mom sent you a message')
-    await page.getByLabel('Turn on priority alerts').check()
+    await page.getByLabel('Turn on priority alerts').click()
     await page.waitForFunction(()=>window.watch?.inChat&&window.watch?.priority[0]?.text==='Mom sent you a message')
     assert.equal(await page.evaluate(()=>window.alertSaved.id),'mom')
-    await nav('Browser')
+    assert.equal(await page.evaluate(()=>window.alertSaved.options.kokoro),'af_bella')
+    await nav('Codex')
     await page.waitForFunction(()=>window.watch?.inChat===false)
     await nav('Chat')
     await page.waitForFunction(()=>window.watch?.inChat===true)
@@ -457,7 +509,7 @@ try {
     const button=title=>page.getByTitle(title,{exact:true}).click()
     const capture=async name=>{await page.waitForTimeout(400);await page.screenshot({path:'.test/nav-'+name+'.png'})}
     const seen=(key,action)=>page.waitForFunction(([k,a])=>window.pages?.some(x=>x.key===k&&x.action===a),[key,action],{timeout:4000})
-    assert.deepEqual(await page.locator('.workModes button').allTextContents(),['Codex','Workplace','Chat','Browser','Notebook'])
+    assert.deepEqual(await page.locator('.workModes button').allTextContents(),['Codex','Workplace','Chat','Notebook'])
     await nav('Codex')
     await page.keyboard.press('Control+,')
     await page.locator('.settings nav').getByText('Interface',{exact:true}).click()
@@ -469,10 +521,16 @@ try {
     await button('Close settings')
     await page.mouse.move(50,200)
     await page.waitForTimeout(350)
-    assert.ok((await page.locator('header.top').boundingBox()).y < -40)
-    await page.mouse.move(50,1)
-    await page.waitForTimeout(350)
-    assert.ok((await page.locator('header.top').boundingBox()).y >= -1)
+    const area=()=>page.locator('.panels').boundingBox()
+    const before=await area()
+    for(const [i,x] of [50,700,1370].entries()){
+      await page.mouse.move(x,0)
+      await page.waitForTimeout(270)
+      const visible=await page.locator('.edgePanel').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).opacity))
+      assert.deepEqual(visible,[0,1,2].map(k=>k===i?'1':'0'))
+      assert.deepEqual(await area(),before)
+    }
+    await page.mouse.move(500,150)
     await page.keyboard.press('Control+,')
     await page.locator('.settings nav').getByText('Interface',{exact:true}).click()
     await page.getByLabel(/Auto-hide top/).click()
@@ -481,76 +539,14 @@ try {
     await button('Mute Codex dialogue')
     await page.getByTitle('Unmute Codex dialogue').waitFor()
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.preferences).mute),false)
+    await button('Unmute Codex dialogue')
     await nav('Chat')
     assert.deepEqual(await page.locator('.chatModes button').allTextContents(),['Local','Messenger'])
-    await nav('Browser')
-    assert.deepEqual(await page.locator('.chatModes button').allTextContents(),['Web','YouTube'])
-    await seen('tab1','show')
-    await page.locator('.chatModes').getByText('YouTube').click()
-    await seen('youtube1','show')
-    await page.getByLabel('Address or search').fill('new music')
-    await page.keyboard.press('Enter')
-    await seen('youtube1','go')
-    assert.equal(await page.evaluate(()=>window.pages.find(p=>p.action==='go').url),'https://www.youtube.com/results?search_query=new%20music')
-    await page.locator('.chatModes').getByText('Web').click()
-    await seen('youtube1','hide')
-    await seen('tab1','show')
-    await button('Browser menu')
-    await button('Browsing history')
-    await page.getByPlaceholder('Search history').fill('Test')
-    await page.locator('.importHistory span').getByText('Test bookmark').click()
-    await seen('tab1','go')
-    await page.waitForTimeout(380)
-    const pane=page.locator('.browserPanes>.siteViewport')
-    const original=await pane.boundingBox()
-    await button('Extensions')
-    await page.locator('.extMenu').waitFor()
-    assert.deepEqual(await pane.boundingBox(),original)
-    await button('Pin Test extension')
-    await button('Close extensions')
-    await page.getByTitle('Test extension',{exact:true}).waitFor()
-    await page.evaluate(()=>window.incoming({browserStatus:{key:'youtube1',url:'https://www.youtube.com/',title:'Track',playing:true,muted:false}}))
-    await button('Mute tab')
-    await seen('youtube1','mute')
-    assert.equal(await page.evaluate(()=>window.pages.find(x=>x.action==='mute').muted),true)
-    await page.evaluate(()=>window.incoming({browserStatus:{key:'youtube1',url:'https://www.youtube.com/',title:'Track',playing:false,muted:true}}))
-    await button('Unmute tab')
-    await page.waitForFunction(()=>window.pages.some(x=>x.action==='mute'&&!x.muted))
-    await button('Browser menu')
-    await button('Bookmarks')
-    assert.equal(await page.locator('.browserFlyout [title="https://example.net/"]').count(),1)
-    await button('Bookmark page')
-    await page.keyboard.press('Escape')
-    await button('New tab')
-    await seen('tab2','show')
-    await capture('browser')
-    await page.getByTitle('Close tab').last().click()
-    await seen('tab2','close')
-    await page.keyboard.press('Control+l')
-    assert.equal(await page.getByLabel('Address or search').evaluate(el=>el===document.activeElement),true)
-    await page.keyboard.press('Control+t')
-    await seen('tab3','show')
-    await page.keyboard.press('Control+w')
-    await seen('tab3','close')
-    await page.locator('.chatModes').getByText('YouTube').click()
-    await button('Split screen')
-    await capture('split')
-    const widths=await page.locator('.browserPanes .siteViewport').evaluateAll(nodes=>nodes.map(n=>n.clientWidth))
-    assert.ok(widths.length===2 && widths[0]>100 && Math.abs(widths[0]-widths[1])<=1)
-    await button('New YouTube tab')
-    await seen('youtube4','show')
-    await page.evaluate(()=>window.dispatchEvent(new CustomEvent('browserStatus',{detail:{key:'youtube4',newTab:'https://www.youtube.com/watch?v=test'}})))
-    await page.getByTitle('www.youtube.com',{exact:true}).click()
-    await seen('youtube5','show')
-    assert.equal(await page.evaluate(()=>window.pages.find(x=>x.key==='youtube5').initialUrl),'https://www.youtube.com/watch?v=test')
-    const tab=page.locator('.siteTabs .chosen button[draggable]').first()
-    const position=await tab.boundingBox()
-    await page.mouse.move(position.x+12,position.y+12)
-    await page.mouse.down()
-    await page.mouse.move(position.x+12,position.y+180,{steps:12})
-    await page.mouse.up()
-    await seen('youtube5','drop')
-    assert.equal(await page.locator('.tearTab,.returnTab').count(),0)
+    await page.locator('.launchBrowser').hover()
+    await button('Open E.L.Y Browser')
+    await page.waitForFunction(()=>window.openedBrowser)
+    assert.equal(await page.locator('.browserSpace').count(),0)
+    assert.equal(await page.locator('.chatModes button').first().textContent(),'Local')
     await nav('Notebook')
     await nav('Workplace')
     await button('Connect Spotify')
@@ -562,27 +558,8 @@ try {
     await capture('player')
     await button('Close Spotify and stop playback')
     await seen('spotify','close')
-    await page.setViewportSize({width:480,height:740})
-    await nav('Browser')
-    await page.setViewportSize({width:1400,height:860})
-    for(const kind of ['true','false']){
-      const strip=page.locator('.siteTabs[data-video="'+kind+'"]')
-      while(await strip.getByTitle('Close tab').count())await strip.getByTitle('Close tab').last().click()
-    }
-    await page.waitForTimeout(250)
-    assert.equal(await page.locator('.emptyBrowser button').count(),2)
-    assert.equal(await page.locator('.siteTabs>div').count(),0)
-    assert.equal(await page.evaluate(()=>window.pages.some(x=>!x.key)),false)
-    await page.locator('.emptyBrowser').last().getByRole('button').click()
-    await page.getByLabel('Address or search').fill('example.net')
-    await page.getByRole('option').filter({hasText:'Test bookmark'}).waitFor()
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('Enter')
-    await page.waitForFunction(()=>window.pages.some(x=>x.action==='go'&&x.url==='https://example.net/'))
-    await page.setViewportSize({width:480,height:740})
-    await capture('narrow')
-    assert.equal(await page.locator('.app').evaluate(x=>x.scrollWidth<=x.clientWidth),true)
-    console.log('Five workspaces, scoped mute, sites, bookmarks, tabs and Spotify controls passed')
+    await nav('Codex')
+    console.log('Standalone browser launcher, workspace switching, scoped mute and Spotify controls passed')
   }else if(process.argv.includes('--tools')){
     const button=title=>page.getByTitle(title,{exact:true}).click()
     const capture=async n=>{await page.waitForTimeout(550);await page.screenshot({path:'.test/rc5-'+n+'.png'})}

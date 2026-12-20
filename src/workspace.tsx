@@ -209,28 +209,83 @@ function GeneratedImage({ i }: { i: Row }) {
     </article>
   )
 }
+function TranscriptImage({ path, attachment = false }: { path: string; attachment?: boolean }) {
+  const [src, load] = useState('')
+  const [failed, fail] = useState(false)
+  useEffect(() => {
+    let live = true
+    if (path.startsWith('data:image/')) load(path)
+    else if (localPath.test(path) && picture(path)) {
+      void host('previewPicture', path.split(/[?#]/)[0])
+        .then((value) => {
+          if (live && value?.startsWith('data:image/')) load(value)
+          else if (live) fail(true)
+        })
+        .catch(() => { if (live) fail(true) })
+    } else fail(true)
+    return () => { live = false }
+  }, [path])
+  if (failed) return <small role="status">Image preview unavailable{attachment && localPath.test(path) ? ' \u00b7 ' + path : '.'}</small>
+  if (!src) return <small>Loading image&hellip;</small>
+  return (
+    <button className="logPicture" title={attachment ? 'Preview attachment' : 'Enlarge viewed image'}
+      onClick={() => showImage(path)}>
+      <img className={attachment ? 'sentImage' : 'viewedImage'} alt={attachment ? 'Attached image' : base(path)}
+        src={src} onError={() => fail(true)} />
+    </button>
+  )
+}
+
+function ImageViewEntry({ item }: { item: Row }) {
+  const [open, setOpen] = useState(!!item.expanded)
+  const path = String(item.path || item.details?.path || '')
+  return (
+    <details className="event imageLog" open={open} onToggle={(e) => {
+      if (e.target !== e.currentTarget) return
+      item.expanded = e.currentTarget.open
+      setOpen(item.expanded)
+    }}>
+      <summary><ChevronRight /><ScanLine /><span>imageView &middot; {base(path)}</span>
+        {!item.completed && <LoaderCircle className="spin" />}
+      </summary>
+      {open && <>
+        <TranscriptImage key={path} path={path} />
+        <div className="viewedPath">
+          <code>{path}</code>
+          {localPath.test(path) && picture(path) &&
+            <button title="Show viewed image in Explorer" onClick={() => run(host('openLink',path))}><FolderOpen /></button>}
+        </div>
+        <details><summary>Raw details</summary><pre>{json(item.details || item)}</pre></details>
+      </>}
+    </details>
+  )
+}
+
 function Entry({ i }: { i: Row }) {
   if(i.type==='exitedReviewMode'||i.type==='enteredReviewMode')return <article className="agent"><header>{i.type==='exitedReviewMode'?'Review findings':'Code review'}</header><Rich text={i.review||''}/></article>
+  if (i.type === 'imageView') return <ImageViewEntry key={i.key || i.id} item={i} />
   if (i.type === 'imageGeneration') return <GeneratedImage i={i} />
   const user = i.type === 'userMessage'
   if (user || i.type === 'agentMessage') {
     const text = user
-      ? (i.content || []).map((c: Row) => c.text || c.path || c.name || '[Image]').join('\n')
+      ? (i.content || []).filter((c: Row) => c.type !== 'image' && c.type !== 'localImage')
+          .map((c: Row) => c.text || c.path || c.name).filter(Boolean).join('\n')
       : i.text || ''
     return (
       <article className={user ? 'you' : 'agent'}>
         <header>
           {user ? 'You' : 'E.L.Y'}
           {i.phase === 'commentary' && <small>Progress</small>}
-          <CopyButton text={text} />
+          {text && <CopyButton text={text} />}
         </header>
         {user &&
           i.content?.map((part: Row, index: number) =>
-            part.type === 'image' && part.url?.startsWith('data:image/') ? (
-              <button key={index} title="Preview attachment" onClick={()=>showImage(part.url)}><img className="sentImage" src={part.url} alt="Attached image" /></button>
+            part.type === 'image' || part.type === 'localImage' ? (
+              <TranscriptImage key={index + ':' + (part.path || part.url?.slice(-48) || '')}
+                path={part.path || part.url || ''} attachment />
             ) : null,
           )}
-        {user ? <div className="plain">{text}</div> : <Rich text={text} />}
+        {user ? (text && <div className="plain">{text}</div>) : <Rich text={text} />}
       </article>
     )
   }

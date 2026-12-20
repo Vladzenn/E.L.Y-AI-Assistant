@@ -1115,7 +1115,13 @@ export function events(x: Row) {
     }
     return
   }
+  if(typeof x.messengerCall==='boolean'){window.dispatchEvent(new CustomEvent('messengerCall',{detail:{active:x.messengerCall,floating:!!x.floating}}));return}
   if(typeof x.messengerStatus==='string'){state.messengerStatus=x.messengerStatus;state.messengerDot=!!x.messengerDot;refresh();return}
+  if(typeof x.captionZone==='number'){
+    if(x.captionZone<0) delete document.documentElement.dataset.caption
+    else document.documentElement.dataset.caption=String(x.captionZone)
+    return
+  }
   if(typeof x.appFocus==='boolean'){state.foreground=x.appFocus;refresh();return}
   if(x.manageExtensions){state.settingsTab='Interface';state.settings=true;refresh();return}
   if(x.browserStatus){window.dispatchEvent(new CustomEvent('browserStatus',{detail:x.browserStatus}));return}

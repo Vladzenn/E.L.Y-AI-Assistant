@@ -4,12 +4,12 @@ namespace Ely;
 
 sealed partial class Desktop
 {
-    // This setting is separate from imported preferences and defaults to local-only.
-    string SuggestionConsent=>Path.Combine(home,"google-suggestions.opt-in");
-    bool GoogleEnabled=>File.Exists(SuggestionConsent);
+    string SuggestionOptOut=>Path.Combine(home,"google-suggestions.disabled");
+    bool GoogleEnabled=>!privateMode && !File.Exists(SuggestionOptOut);
     void SetGoogleEnabled(bool enabled){
-        if(enabled)File.WriteAllText(SuggestionConsent,"enabled");
-        else if(GoogleEnabled)File.Delete(SuggestionConsent);
+        if(privateMode)return;
+        if(enabled)File.Delete(SuggestionOptOut);
+        else File.WriteAllText(SuggestionOptOut,"disabled");
     }
 
     static readonly System.Net.Http.HttpClient suggestions=new(new System.Net.Http.HttpClientHandler{

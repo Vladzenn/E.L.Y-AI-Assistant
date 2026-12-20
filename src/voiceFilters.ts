@@ -2,7 +2,7 @@ export const filters = ['Off', 'Robot', 'Radio', 'Hologram', 'Warm']
 
 // Parallel dry and processed paths keep the original sentence timing.
 export function voiceFilter(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   input: AudioNode,
   output: AudioNode,
   mode: string,

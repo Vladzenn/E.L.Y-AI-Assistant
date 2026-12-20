@@ -21,16 +21,8 @@ sealed partial class Desktop
         Controls.Add(view);
         await view.EnsureCoreWebView2Async(env);
         var core = view.CoreWebView2;
-        core.IsMuted=messengerBounds.IsEmpty;
-        core.Settings.IsWebMessageEnabled=false;
-        core.Settings.AreHostObjectsAllowed=false;
-        core.Settings.AreDevToolsEnabled=false;
-        core.NavigationStarting += (_,e) => { if(!FacebookPage(e.Uri)) e.Cancel=true; };
-        core.NewWindowRequested += (_,e) => {
-            e.Handled=true;
-            if(e.IsUserInitiated && FacebookPage(e.Uri)) core.Navigate(e.Uri);
-        };
-        core.PermissionRequested += (_,e) => e.State=CoreWebView2PermissionState.Deny;
+        core.IsMuted=messengerBounds.IsEmpty && !CallOptions.background;
+        ConfigureMessengerView(view,false);
         core.Navigate("https://www.facebook.com/messages/");
     }
 
@@ -38,36 +30,34 @@ sealed partial class Desktop
     readonly SemaphoreSlim messengerGate=new(1,1);
     string watchedThread="";
     int alertVolume, watchVersion;
-    bool ticking, messengerUnread, lowMemory;
+    bool ticking, messengerUnread;
     string? lastWatchStatus;
     internal sealed record Signal(bool open,string source,bool incoming,string key);
     readonly Dictionary<string,Signal> previousSignals=new();
     readonly Dictionary<string,string> priorityFiles=new();
     bool inChat;
     readonly HashSet<string> unreadThreads=new();
-    string PriorityPath(string id,string text){
-        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(id+"\n"+text)));
+    string PriorityPath(JsonElement data){
+        var key=JsonSerializer.Serialize(new{ id=Field(data,"id"), text=Field(data,"text").Trim(), preset=Field(data,"preset") });
+        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
         return Path.Combine(home,"PriorityAlerts",hash+".wav");
     }
     async Task SavePriorityVoice(JsonElement data){
-        var id=Field(data,"id");
         var text=Field(data,"text").Trim();
-        if(id.Length==0 || text.Length is 0 or >160)throw new ArgumentException("Enter a message of up to 160 characters.");
-        var file=PriorityPath(id,text);
+        if(Field(data,"id").Length==0 || text.Length is 0 or >160)throw new ArgumentException("Enter a message of up to 160 characters.");
+        var file=PriorityPath(data);
         if(File.Exists(file))return;
-        await Task.Run(()=>{
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            var temp=file+"."+Guid.NewGuid()+".tmp";
-            try{
-                using(var voice=new System.Speech.Synthesis.SpeechSynthesizer()){
-                    voice.SetOutputToWaveFile(temp,new System.Speech.AudioFormat.SpeechAudioFormatInfo(22050,System.Speech.AudioFormat.AudioBitsPerSample.Sixteen,System.Speech.AudioFormat.AudioChannel.Mono));
-                    voice.Speak(text);
-                }
-                File.Move(temp,file,true);
-            }finally{if(File.Exists(temp))File.Delete(temp);}
-        });
+        var options=data.GetProperty("options").Clone();
+        var audio=Field(data,"audio");
+        if(audio.Length==0)audio=Field(options,"engine")=="Voicevox"?await Voice.Voicevox(options):await Task.Run(()=>Voice.Render(options));
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var temp=file+"."+Guid.NewGuid()+".tmp";
+        try{
+            await File.WriteAllBytesAsync(temp,Convert.FromBase64String(audio));
+            File.Move(temp,file,true);
+        }finally{if(File.Exists(temp))File.Delete(temp);}
     }
-    void PreviewPriority(JsonElement data)=>PlayPriority(PriorityPath(Field(data,"id"),Field(data,"text")),Math.Clamp(data.GetProperty("volume").GetInt32(),0,100));
+    void PreviewPriority(JsonElement data)=>PlayPriority(PriorityPath(data),Math.Clamp(data.GetProperty("volume").GetInt32(),0,100));
     void PlayPriority(string file,int volume){
         if(volume==0 || !File.Exists(file))return;
         var wav=File.ReadAllBytes(file);
@@ -100,17 +90,13 @@ sealed partial class Desktop
         await messengerGate.WaitAsync();
         try {
             if(IsDisposed)return;
-            if(!messengerBounds.IsEmpty || (watchedThread.Length>0 || priorityFiles.Count>0))await EnsureMessenger();
+            if(!messengerBounds.IsEmpty || CallOptions.background || watchedThread.Length>0 || priorityFiles.Count>0)await EnsureMessenger();
             if(IsDisposed || messenger?.CoreWebView2 is not {} core)return;
             bool show=!messengerBounds.IsEmpty;
-            bool monitor=!show && (watchedThread.Length>0 || priorityFiles.Count>0);
-            core.IsMuted=!show;
+            bool monitor=!show && (CallOptions.background || watchedThread.Length>0 || priorityFiles.Count>0 || messengerWindows.Count>0);
+            core.IsMuted=!show && !CallOptions.background;
             if(!show) messenger.Visible=false;
             if(core.IsSuspended && (show || monitor))core.Resume();
-            if(lowMemory!=monitor){
-                BrowserMemory(core,!monitor);
-                lowMemory=monitor;
-            }
             if(show){
                 messenger.Bounds=messengerBounds;
                 messenger.BringToFront();
@@ -124,6 +110,7 @@ sealed partial class Desktop
         int Px(string k)=>data.GetProperty(k).GetInt32();
         messengerBounds=data.ValueKind==JsonValueKind.Null?Rectangle.Empty:
             Rectangle.Intersect(ClientRectangle,new Rectangle(Px("x"),Px("y"),Px("w"),Px("h")));
+        if(messengerBounds.IsEmpty)FloatCall();
         return UpdateMessenger();
     }
 
@@ -138,9 +125,10 @@ sealed partial class Desktop
         if(data.TryGetProperty("priority",out var alerts))
             foreach(var a in alerts.EnumerateArray()){
                 var thread=Field(a,"id");
-                if(thread.Length>0)next[thread]=PriorityPath(thread,Field(a,"text"));
+                if(thread.Length>0)next[thread]=PriorityPath(a);
             }
         if(id==watchedThread && priorityFiles.Count==next.Count && next.All(p=>priorityFiles.GetValueOrDefault(p.Key)==p.Value)){
+            if(CallOptions.background && messenger==null)await UpdateMessenger();
             if(wasChat && !inChat){
                 foreach(var thread in priorityFiles.Keys)previousSignals.Remove(thread);
                 await CheckMessages();

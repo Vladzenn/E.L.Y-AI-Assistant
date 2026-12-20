@@ -117,7 +117,10 @@ try {
     clip: { x: 0, y: 0, width: 1100, height: 190 },
   })
   const sourceGroup = await tabs.nth(0).getAttribute('data-group')
+  const focused = await page.locator('.siteTabs .chosen').allTextContents()
   await tab(0).click({ button: 'middle' })
+  assert.deepEqual(await page.locator('.siteTabs .chosen').allTextContents(),focused)
+  assert.equal(await tabs.nth(1).evaluate(el=>el.classList.contains('chosen')),false)
   assert.equal(await tabs.count(), 6)
   assert.equal(await tabs.nth(1).getAttribute('data-group'), sourceGroup)
   assert.equal(await page.locator('.siteTabs .chosen').count(), 2)

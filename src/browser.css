@@ -292,8 +292,10 @@
   .browserPanes > .siteViewport {
     transition: opacity 0.25s ease;
   }
-  .app.hideTop > .top {
-    transition: margin-top 0.22s ease;
+  .hideTop .edgePanel {
+    transition:
+      transform 0.18s ease-out,
+      opacity 0.16s;
   }
 }
 @container (max-width:710px) {
@@ -304,17 +306,88 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.app.hideTop > .top {
-  height: 54px;
-  min-height: 54px;
-  flex: none;
-  margin-top: -50px;
-  z-index: 8;
-  position: relative;
+.edgeZone,
+.edgePanel {
+  display: contents;
 }
-.app.hideTop > .top:hover,
-.app.hideTop > .top:has(:focus-visible) {
-  margin-top: 0;
+.app.hideTop > header.top {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  position: fixed;
+  inset: 0 0 auto;
+  height: 5px;
+  min-height: 0;
+  z-index: 10;
+  padding: 0;
+  gap: 0;
+  align-items: start;
+  border: 0;
+  box-shadow: none;
+  background: transparent !important;
+  overflow: visible;
+}
+.hideTop .top > .spacer {
+  display: none;
+}
+.hideTop .edgeZone {
+  height: 5px;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+.hideTop .edgeZone:first-child {
+  justify-content: flex-start;
+}
+.hideTop .edgeZone:last-child {
+  justify-content: flex-end;
+}
+.hideTop .edgePanel {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 96vw;
+  min-height: 46px;
+  padding: 3px 15px 5px;
+  border: 1px solid var(--line);
+  border-top: none;
+  border-radius: 0 0 18px 18px;
+  background: var(--bg);
+  box-shadow: 0 6px 18px #0005;
+  transform: translateY(-105%);
+  opacity: 0;
+  pointer-events: none;
+}
+.hideTop .edgeZone:nth-child(3) .edgePanel {
+  padding-inline: 40px;
+  border: none;
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, 96% 22%, 93% 95%, 92% 100%, 8% 100%, 7% 95%, 4% 22%);
+}
+.app.hideTop .top .workModes {
+  position: static;
+  transform: none;
+  max-width: calc(96vw - 80px);
+}
+.hideTop .edgeZone:is(:hover, :has(:focus-visible)) > .edgePanel,
+html[data-caption='0'] .hideTop .edgeZone:first-child > .edgePanel,
+html[data-caption='1'] .hideTop .edgeZone:nth-child(3) > .edgePanel,
+html[data-caption='2'] .hideTop .edgeZone:last-child > .edgePanel {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+.hideTop .top .edgePanel:has(:focus-visible) {
+  z-index: 1;
+}
+.hideTop .top .edgePanel .brand,
+.hideTop .top .edgePanel b {
+  display: block;
+}
+.face.paused *,
+.face.paused *::before,
+.face.paused *::after {
+  animation-play-state: paused !important;
 }
 .app.themed {
   --bg: var(--base);
@@ -950,3 +1023,23 @@
   width: 2px;
   background: var(--accent);
 }
+
+.siteTabs .tabSpinner {
+  color: var(--accent);
+  animation: browserTabSpin 0.85s linear infinite;
+}
+@keyframes browserTabSpin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .siteTabs .tabSpinner { animation: none; }
+}
+
+.top .launchBrowser {opacity:0;transition:opacity .14s;color:var(--accent);padding:5px}
+.top .edgeZone:first-child:hover .launchBrowser,.top .launchBrowser:focus-visible,
+html[data-caption="0"] .launchBrowser,.hideTop .launchBrowser {opacity:1}
+@media (hover:none){.top .launchBrowser {opacity:1}}
+.browserSettings .importHistory {position:static;width:100%;height:auto;max-height:none;background:transparent;border:0;padding:0}
+.browserSettings .importHistory header {display:flex;flex-wrap:wrap;padding:6px;gap:5px}
+.browserSettings .importHistory>div {max-height:none;overflow:visible}
+.browserSettings .importHistory>div button {display:grid;text-align:left;width:100%;border:none}

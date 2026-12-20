@@ -1,5 +1,5 @@
 import {
-  History,
+  Phone, Video, Mic, Maximize2, Minimize2, ExternalLink, X, History,
   UserRound,
   Unlink2,
   Volume2,
@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   Play,
 } from 'lucide-react'
+import { savePriority } from './messengerAlerts'
 import { VoiceToggle } from './voiceToggle'
 import { useMemo,useState, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { host, type Row } from './client'
@@ -46,6 +47,31 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
   const [bindings, setBindings] = useState(() => local(assignments))
   const [caption, setCaption] = useState('')
   const [notice, warn] = useState('')
+  const [call,setCall]=useState({active:false,floating:false})
+  const [callPrefs,setOptions]=useState({microphone:'ask',camera:'ask',background:false})
+  const [preferences,showCalls]=useState(false)
+  const [expanded,expand]=useState(false)
+  const callSlot=useRef<HTMLDivElement>(null)
+  const docked=call.active&&!call.floating
+  const panelOpen=docked||preferences
+  useLayoutEffect(()=>{
+    let live=true
+    const changed=(event:Event)=>{
+      const data=(event as CustomEvent).detail
+      setCall(data);showCalls(false);expand(false)
+    }
+    window.addEventListener('messengerCall',changed)
+    void host('messengerCallSettings').then(data=>{
+      if(live&&data?.options){
+        setOptions(data.options)
+        setCall({active:data.active,floating:data.floating})
+      }
+    }).catch(e=>warn(String(e)))
+    return ()=>{live=false;window.removeEventListener('messengerCall',changed)}
+  },[])
+  function configure(value:Partial<typeof callPrefs>){
+    void host('setMessengerCalls',{...callPrefs,...value}).then(v=>setOptions(v)).catch(e=>warn(String(e)))
+  }
   const [attempt, retry] = useState(0)
   const active = s.chatMode && !s.notebook && !s.settings && s.visible
   const options = useMemo(()=>presets(),[active,pick])
@@ -64,7 +90,7 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
     if(!starred||generating||(!text&&enabled))return
     setGenerating(true)
     try{
-      if(enabled)await host('priorityVoice',{id,text})
+      if(enabled)await savePriority(id,text)
       save({priorityAlerts:{...pref.priorityAlerts,[id]:{enabled,text:enabled?text:alert?.text||''}}})
       setDraft(undefined)
       warn(enabled?'Voice saved. Plays only outside Chat.':'Priority alerts off.')
@@ -129,6 +155,19 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
       void host('messengerBounds', null).catch(() => {})
     }
   }, [active, attempt])
+  useLayoutEffect(()=>{
+    const el=callSlot.current
+    if(!active||!docked||!el)return
+    function position(){
+      const box=el!.getBoundingClientRect()
+      const px=(n:number)=>Math.round(n*devicePixelRatio)
+      if(box.width&&box.height)void host('messengerCallBounds',{x:px(box.left),y:px(box.top),w:px(box.width),h:px(box.height)}).catch(e=>warn(String(e)))
+    }
+    const observer=new ResizeObserver(position)
+    observer.observe(el)
+    window.addEventListener('resize',position)
+    return ()=>{observer.disconnect();window.removeEventListener('resize',position)}
+  },[active,docked,expanded])
   useLayoutEffect(() => {
     if (!active) {
       setChat({ id: '', name: '', kind: '' })
@@ -235,6 +274,8 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
       <div className="localTools">
         {switcher}
         <span className="spacer" />
+        {call.floating ? <button onClick={()=>void host('dockMessengerCall')}><Phone/> Dock call</button> :
+          !docked && <button aria-pressed={preferences} onClick={()=>{showCalls(!preferences);expand(false)}}><Phone/> Calls</button>}
         <button
           onClick={() => {
             warn('')
@@ -245,8 +286,30 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
           Reconnect
         </button>
       </div>
-      <div className="onlineBody">
+      <div className={'onlineBody'+(panelOpen&&expanded?' callWide':'')}>
         <div className="onlineCompanion">
+          {panelOpen&&<section className="callPanel" aria-label="Messenger calls">
+            <header>
+              <Phone/><strong>{docked?'Messenger':'Calls'}</strong>
+              <button title={expanded?'Restore panel':'Expand panel'} onClick={()=>expand(!expanded)}>{expanded?<Minimize2/>:<Maximize2/>}</button>
+              {docked&&<button title="Pop out call" onClick={()=>void host('floatMessengerCall')}><ExternalLink/></button>}
+              <button title={docked?'Close Messenger window':'Close call settings'} onClick={()=>docked?void host('messengerCallClose'):showCalls(false)}><X/></button>
+            </header>
+            {docked?<div className="callSlot" ref={callSlot}/>:<div className="callPreferences">
+              <h3>Voice and video</h3>
+              <p>Use the phone or camera in a Messenger conversation to call. Answer incoming calls in Messenger.</p>
+              {(['microphone','camera'] as const).map(device=><label key={device}>
+                {device==='camera'?<Video/>:<Mic/>}{device==='camera'?'Camera':'Microphone'}
+                <select aria-label={device==='camera'?'Camera':'Microphone'} value={callPrefs[device]} onChange={e=>configure({[device]:e.target.value})}>
+                  <option value="ask">Ask</option><option value="allow">Allow</option><option value="block">Block</option>
+                </select>
+              </label>)}
+              <label><input type="checkbox" checked={callPrefs.background} onChange={e=>configure({background:e.target.checked})}/> Ring in the background</label>
+              <p>Keep Messenger connected while E.L.Y is open. Other Messenger sounds may also play.</p>
+              <p>Device changes apply to new requests. End the call to stop active camera or microphone use.</p>
+              {notice&&<small role="status">{notice}</small>}
+            </div>}
+          </section>}
           {history && direct && card ? (
             <div className="messengerPicker">
               <div>
@@ -335,7 +398,7 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
                   <input style={{width:'100%'}} aria-label="Priority alert message" maxLength={160} value={phrase} onChange={e=>setDraft({id:chat.id,text:e.target.value})}/>
                   <div>
                     <button disabled={generating||!phrase.trim()} onClick={()=>void priority(true)}>{generating?'Generating...':'Save voice alert'}</button>
-                    <button disabled={!alert?.enabled||pref.mute||!pref.messengerVolume} onClick={()=>void host('priorityPreview',{id:chat.id,text:alert?.text,volume:pref.messengerVolume}).catch(e=>warn(String(e)))}>Preview</button>
+                    <button disabled={!alert?.enabled||pref.mute||!pref.messengerVolume} onClick={()=>void savePriority(chat.id,alert!.text).then(data=>host('priorityPreview',{...data,volume:pref.messengerVolume})).catch(e=>warn(String(e)))}>Preview</button>
                   </div>
                   <small>Saved speech plays for new messages only while another tab is selected.</small>
                 </div>}

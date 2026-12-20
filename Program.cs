@@ -40,7 +40,13 @@ static class Program
     static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        var url=args.Length==2 && args[0]=="--browser" && args[1]!="--exit-on-close"?args[1]:null;
+        var url=args.Length==2 && args[0]=="--browser" && !args[1].StartsWith("--")?args[1]:null;
+        string? Arg(string opt){var n=Array.IndexOf(args,opt);return n>=0&&n+1<args.Length?args[n+1]:null;}
+        var app=Arg("--web-app");
+        var profile=Arg("--profile")??"Default";
+        var incognito=args.Contains("--private");
+        if(!Desktop.ValidProfile(profile))return;
+        if(app!=null)url=app;
         if(url!=null&&!ValidWebLink(url))return;
         var test = args.Contains("--exit-on-close");
 #if DEBUG
@@ -48,7 +54,7 @@ static class Program
 #endif
         var browser=args.Contains("--browser");
         var name=(browser ? @"Local\ELY.BrowserHost." : @"Local\ELY.Desktop.")+
-            Environment.UserName + (test ? ".test." + Environment.ProcessId : "");
+            Environment.UserName + (app!=null?".app."+Environment.ProcessId:incognito?".private":profile=="Default"?"":".profile."+profile.ToLowerInvariant()) + (test ? ".test." + Environment.ProcessId : "");
         using var activate=new EventWaitHandle(false,EventResetMode.AutoReset,name,out bool first);
         using var settings=new EventWaitHandle(false,EventResetMode.AutoReset,name+".Extensions");
         if(!first){
@@ -60,7 +66,7 @@ static class Program
             }else (args.Contains("--manage-extensions")?settings:activate).Set();
             return;
         }
-        using var window=new Desktop(test,browser);
+        using var window=new Desktop(test,browser,profile,incognito,app!=null);
         _=window.Handle;
         void Queue(Action action){
             try{window.BeginInvoke(action);}catch(InvalidOperationException){}
@@ -75,7 +81,7 @@ static class Program
         using var shutdown=new CancellationTokenSource();
         try{
             if(browser){
-                if(!test)_=ListenForLinks(window,shutdown.Token);
+                if(!test&&!incognito&&profile=="Default"&&app==null)_=ListenForLinks(window,shutdown.Token);
                 Queue(()=>window.StartBrowser(url));
                 Application.Run();
             }else{
@@ -227,12 +233,17 @@ sealed partial class Desktop : Form
         if (!Visible || WindowState == FormWindowState.Minimized) capture?.Cancel();
         if (web.CoreWebView2 != null) Emit(new { visibility = Visible && WindowState != FormWindowState.Minimized });
     }
-    public Desktop(bool exitOnClose,bool standalone=false)
+    public Desktop(bool exitOnClose,bool standalone=false,string profile="Default",bool incognito=false,bool app=false)
     {
         browserOnly=standalone;
         if(standalone){
             // No assistant document, tray, shortcuts, scheduled jobs or model startup.
             if(exitOnClose)home=Path.Combine(Environment.CurrentDirectory,"browser-test-profile");
+            privateMode=incognito;
+            appMode=app;
+            profileName=incognito?"Private":profile;
+            if(incognito)home=Path.Combine(home,"Private");
+            else if(profile!="Default")home=Path.Combine(home,"Profiles","User-"+profile);
             Directory.CreateDirectory(home);
             web.Dispose();
             return;
@@ -298,6 +309,7 @@ sealed partial class Desktop : Form
             dictation.Dispose();
             CloseSessionWindow(this);
             foreach(var w in shells.Keys.ToArray())w.Close();
+            foreach(var window in messengerWindows.ToArray())window.Dispose();
             messengerTimer.Dispose();
             alertPlayer?.Dispose();
             bell.Dispose();
@@ -310,6 +322,23 @@ sealed partial class Desktop : Form
             Voice.Cancel(); Shutdown();
         };
         Resize += (_, _) => WindowVisibility();
+    }
+    int captionZone = -1;
+    protected override void WndProc(ref Message m)
+    {
+        // Maximized Windows caption sits outside the WebView client rectangle.
+        if(!browserOnly && m.Msg is 0xA0 or 0x2A2 or 0x86 && web?.CoreWebView2 != null){
+            int zone=-1;
+            if(m.Msg==0xA0 && IsMax && !full && ClientSize.Width>0){
+                var cursor=PointToClient(Cursor.Position);
+                if(cursor.Y<0)zone=Math.Clamp(cursor.X*3/ClientSize.Width,0,2);
+            }
+            if(zone!=captionZone){
+                captionZone=zone;
+                Emit(new {captionZone});
+            }
+        }
+        base.WndProc(ref m);
     }
     bool IsMax => WindowState == FormWindowState.Maximized;
     Rectangle Resting => WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
@@ -327,6 +356,7 @@ sealed partial class Desktop : Form
     {
         int dark = 1;
         DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+        int black=0; DwmSetWindowAttribute(Handle,35,ref black,4); DwmSetWindowAttribute(Handle,34,ref black,4);
         try
         {
             if (File.Exists(PlacementPath) && JsonSerializer.Deserialize<Placement>(File.ReadAllText(PlacementPath)) is { } saved &&
@@ -462,6 +492,7 @@ sealed partial class Desktop : Form
             switch (msg.GetProperty("op").GetString())
             {
                 case "extensionTools": value=await ExtensionTools(msg.GetProperty("data")); break;
+                case "browserTools":value=await BrowserTools(msg.GetProperty("data"),this);break;
                 case "session":value=BrowserSession(this,"",msg.GetProperty("data"));break;
                 case "tabStrip":RegisterStrip(this,msg.GetProperty("data"));break;
                 case "openBrowser":LaunchMode("--browser");break;
@@ -477,11 +508,18 @@ sealed partial class Desktop : Form
                 case "browserImport": value=await ImportedBrowserData(msg.GetProperty("data")); break;
                 case "browser": value=await BrowserCommand(msg.GetProperty("data")); break;
                 case "outputPeak": value=meter.Read(); break;
+                case "priorityCached":value=File.Exists(PriorityPath(msg.GetProperty("data")));break;
                 case "priorityVoice": await SavePriorityVoice(msg.GetProperty("data"));break;
                 case "priorityPreview": PreviewPriority(msg.GetProperty("data"));break;
                 case "messengerWatch": await ConfigureWatch(msg.GetProperty("data")); break;
                 case "messengerTest": PlayMessageSound(msg.GetProperty("data").GetInt32()); break;
                 case "messengerPoll": value=await MessengerSnapshot(msg.GetProperty("data"),true);break;
+                case "messengerCallSettings": value=new{options=CallOptions,active=callView!=null,floating=callFloating};break;
+                case "setMessengerCalls":value=await SetCallOptions(msg.GetProperty("data"));break;
+                case "messengerCallBounds":DockCall(msg.GetProperty("data"));break;
+                case "floatMessengerCall":FloatCall();break;
+                case "dockMessengerCall":callFloating=false;Emit(new{messengerCall=callView!=null,floating=false});break;
+                case "messengerCallClose":callWindow?.Dispose();break;
                 case "messengerBounds": await PositionMessenger(msg.GetProperty("data")); break;
                 case "messengerSnapshot": value=await MessengerSnapshot(msg.GetProperty("data")); break;
                 case "messengerHome": messenger?.CoreWebView2?.Navigate("https://www.facebook.com/messages/"); break;

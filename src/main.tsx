@@ -20,6 +20,7 @@ import { setDialogue, speechStart, stop, skip, pause, replay } from './speech'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import {
+  Globe,
   PictureInPicture2,
   Scan,
   ChartNoAxesColumn,
@@ -971,7 +972,8 @@ function App() {
       }
     >
       <header className="top">
-        <Mark />
+        <div className="edgeZone"><div className="edgePanel"><Mark />
+        <button className="launchBrowser" title="Open E.L.Y Browser" onClick={()=>run(host('openBrowser'))}><Globe/></button>
         {s.wake && (
           <button
             title="Stop listening for Hey Ellie"
@@ -1000,9 +1002,9 @@ function App() {
             Reconnect
           </button>
         )}
-        <div className="spacer" />
-        <div className="modes workModes" aria-label="Workspace">
-          {['Codex','Workplace','Chat','Browser'].map((m, index) => {const i=index>=2?1:0;const active=!book&&(i?s.chatMode&&s.browser===(index===3):!s.chatMode&&pref.workplace===(index===1));return (
+        </div></div><div className="spacer" />
+        <div className="edgeZone"><div className="edgePanel"><div className="modes workModes" aria-label="Workspace">
+          {['Codex','Workplace','Chat'].map((m, index) => {const i=index>=2?1:0;const active=!book&&(i?s.chatMode:!s.chatMode&&pref.workplace===(index===1));return (
             <button
               key={m}
               aria-pressed={active} disabled={s.editHud&&!active}
@@ -1013,8 +1015,7 @@ function App() {
                 if(!i&&pref.workplace!==(index===1)){cancelVoice();stop();save({workplace:index===1})}
                 s.notebook = false
                 showBook(false)
-                s.browser=index===3
-                pref.webChat=s.browser||pref.messenger
+                pref.webChat=pref.messenger
                 if (s.chatMode === !!i && !i) return
                 cancelVoice()
                 stop()
@@ -1068,7 +1069,7 @@ function App() {
           </button>
         </div>
 
-        <div className="spacer" />
+        </div></div><div className="spacer" /><div className="edgeZone"><div className="edgePanel">
         {!workplace && s.notices.length > 0 && (
           <button
             title="Codex configuration notices"
@@ -1109,7 +1110,7 @@ function App() {
           }}
         >
           <Settings2 />
-        </button>
+        </button></div></div>
       </header>
       {s.settings && <Settings />}
       <ImageViewer/>

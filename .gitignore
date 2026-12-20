@@ -10,3 +10,8 @@ portable/
 ELY-source.zip
 Landscape.png
 Portrait.png
+
+# Local password exports and private data
+*.[cC][sS][vV]
+*.vault
+messenger-calls.json

@@ -15,6 +15,7 @@ sealed partial class Desktop
 
     object BrowserSession(Form window, string key, JsonElement data)
     {
+        if(privateMode||appMode)return new{available=false,startup=false};
         var op = Field(data,"action");
         var first = !sessionStarted;
         if(first){

@@ -32,6 +32,7 @@ sealed partial class Desktop
     // Website views are native child windows above the React surface. Cut only
     // the flyout out of each visible window without resizing the document.
     readonly Dictionary<Form,Rectangle> flyouts=new();
+    readonly HashSet<Form> restoreCards=new();
     void ClipForMenu(WebView2 view){
         if(view.IsDisposed)return;
         if(view.Parent is not Form owner || !flyouts.TryGetValue(owner,out var area) || !area.IntersectsWith(view.Bounds)){
@@ -51,6 +52,8 @@ sealed partial class Desktop
         view.Region=region;
     }
     void ExtensionPanel(Form owner,WebView2 chrome,JsonElement data){
+        if(data.ValueKind==JsonValueKind.Object && data.TryGetProperty("recovery",out var card) && card.ValueKind==JsonValueKind.True)restoreCards.Add(owner);
+        else restoreCards.Remove(owner);
         if(data.ValueKind==JsonValueKind.Null)flyouts.Remove(owner);
         else flyouts[owner]=new Rectangle(data.GetProperty("x").GetInt32(),data.GetProperty("y").GetInt32(),
             data.GetProperty("w").GetInt32(),data.GetProperty("h").GetInt32());
@@ -61,7 +64,7 @@ sealed partial class Desktop
         view.LocationChanged+=(_,_)=>ClipForMenu(view);
         view.ParentChanged+=(_,_)=>ClipForMenu(view);
         view.GotFocus+=(_,_)=>{
-            if(view.Parent is not Form owner || !flyouts.ContainsKey(owner))return;
+            if(view.Parent is not Form owner || !flyouts.ContainsKey(owner) || restoreCards.Contains(owner))return;
             var ui=owner==this?web:shells[owner].ui;
             ExtensionPanel(owner,ui,JsonSerializer.SerializeToElement<object?>(null));
             ui.CoreWebView2.PostWebMessageAsJson("{\"browserStatus\":{\"dismissExtensions\":true}}");
@@ -297,6 +300,7 @@ sealed partial class Desktop
     sealed class BrowserFrame:Form{
         public Action? Moving;
         protected override void WndProc(ref Message m){
+            if(FormBorderStyle==FormBorderStyle.None){base.WndProc(ref m);return;}
             if(m.Msg==0x83){ // WM_NCCALCSIZE
                 var rect=System.Runtime.InteropServices.Marshal.PtrToStructure<FrameRect>(m.LParam);
                 var edge=WindowState==FormWindowState.Maximized
@@ -375,18 +379,18 @@ sealed partial class Desktop
         target.Controls.Add(view);
         SleepLater(key,view);
         var page=view.CoreWebView2;
-        SendStrip(target,new{browserStatus=new{key,redock=true,index,video,group,groupName,favicon=favicons.GetValueOrDefault(view),url=page.Source,title=page.DocumentTitle,
+        SendStrip(target,new{browserStatus=new{key,redock=true,index,video,group,groupName,loading=loadingPages.ContainsKey(view),favicon=favicons.GetValueOrDefault(view),url=page.Source,title=page.DocumentTitle,
             playing=page.IsDocumentPlayingAudio,muted=page.IsMuted,back=page.CanGoBack,forward=page.CanGoForward}});
         target.Activate();
     }
     readonly Dictionary<string,Form> floating=new();
     readonly Dictionary<string,CancellationTokenSource> naps=new();
+    readonly Dictionary<WebView2,ulong> loadingPages=new();
 
     void WakePage(string key,WebView2 view){
         if(naps.Remove(key,out var old))old.Cancel();
         var core=view.CoreWebView2;
         if(core.IsSuspended)core.Resume();
-        BrowserMemory(core,true);
     }
     async void SleepLater(string key,WebView2 view){
         if(naps.Remove(key,out var old))old.Cancel();
@@ -395,16 +399,18 @@ sealed partial class Desktop
         try{
             // Allow navigation, buffering and gaps between tracks to complete.
             await Task.Delay(!browserOnly && view.Parent==this && key!="spotify"?5000:20000,timer.Token);
-            await pageLock.WaitAsync(timer.Token);
-            try{
-                if(view.IsDisposed || view.Visible)return;
-                var core=view.CoreWebView2;
-                if(core.IsDocumentPlayingAudio || core.IsSuspended)return;
-                if(await core.ExecuteScriptAsync("Array.from(document.querySelectorAll('video,audio')).some(m=>!m.paused&&!m.ended)")=="true")return;
-                if(!view.IsDisposed && !view.Visible && !core.IsDocumentPlayingAudio)
-                    await core.TrySuspendAsync();
-            }finally{pageLock.Release();}
-        }catch(OperationCanceledException){}catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
+            // Never hold the browser-wide lock while waiting for a background renderer.
+            bool Idle()=>!timer.IsCancellationRequested && !view.IsDisposed && !view.Visible &&
+                pages.GetValueOrDefault(key)==view && !loadingPages.ContainsKey(view);
+            if(!Idle())return;
+            var core=view.CoreWebView2;
+            if(core.IsDocumentPlayingAudio || core.IsSuspended)return;
+            var playing=await core.ExecuteScriptAsync("Array.from(document.querySelectorAll('video,audio')).some(m=>!m.paused&&!m.ended)")
+                .WaitAsync(TimeSpan.FromSeconds(2),timer.Token);
+            if(playing!="false" || !Idle() || core.IsDocumentPlayingAudio)return;
+            // A tab can be selected again before suspension has finished.
+            if(await core.TrySuspendAsync() && !view.IsDisposed && view.Visible && core.IsSuspended)core.Resume();
+        }catch(OperationCanceledException){}catch(TimeoutException){}catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
         finally{if(naps.GetValueOrDefault(key)==timer)naps.Remove(key);}
     }
     const string StartUrl="https://start.ely.invalid/";
@@ -459,11 +465,14 @@ sealed partial class Desktop
         var ui=new WebView2{Dock=DockStyle.Fill,DefaultBackgroundColor=Color.Black,AllowExternalDrop=false};
         win.Controls.Add(ui);
         var prefix="w"+(++nextShell)+"_";
-        var url="https://ely.local/detached.html?first="+key+"&prefix="+prefix;
+        var url="https://ely.local/detached.html?first="+key+"&prefix="+prefix+"&profile="+Uri.EscapeDataString(profileName)+(privateMode?"&private=1":"")+(appMode?"&app=1":"");
         try{
-            await ui.EnsureCoreWebView2Async(shellEnvironment??web.CoreWebView2.Environment);
+            await InitView(ui,shellEnvironment??web.CoreWebView2.Environment);
             var chrome=ui.CoreWebView2;
-            chrome.Settings.AreDefaultContextMenusEnabled=false;
+            chrome.Settings.AreDefaultContextMenusEnabled=true;
+            chrome.ContextMenuRequested+=(_,e)=>{
+                if(!e.ContextMenuTarget.IsEditable)e.Handled=true;
+            };
             chrome.Settings.AreHostObjectsAllowed=false;
             chrome.Settings.AreDevToolsEnabled=false;
             chrome.Settings.IsZoomControlEnabled=false;
@@ -494,13 +503,14 @@ sealed partial class Desktop
                         case "suggestionSetting":result=GoogleEnabled;break;
                         case "setSuggestionSetting":SetGoogleEnabled(data.GetBoolean());result=GoogleEnabled;break;
                         case "googleSuggestions":result=await GoogleSuggestions(data.GetString()??"");break;
-                        case "browserProfiles":result=BrowserProfiles().Select(p=>p.Id).ToArray();break;
-                        case "importSelected":result=await ImportSelected(data);break;
+                        case "browserProfiles" when !privateMode:result=BrowserProfiles().Select(p=>p.Id).ToArray();break;
+                        case "importSelected" when !privateMode:result=await ImportSelected(data);break;
                         case "browserImport":result=await ImportedBrowserData(data);break;
                         case "extensionTools":result=await ExtensionTools(data,win);break;
                         case "windowDrag":BeginWindowDrag(win,data.EnumerateArray().Select(x=>new DragTab(Field(x,"id"),Field(x,"group"),Field(x,"url"),Field(x,"groupName"))).ToArray());break;
                         case "minimize":win.WindowState=FormWindowState.Minimized;break;
                         case "maximize":win.WindowState=win.WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;break;
+                        case "browserTools":result=await BrowserTools(data,win);break;
                         case "session":result=BrowserSession(win,key,data);break;
                         case "tabStrip":
                             RegisterStrip(win,data);
@@ -531,7 +541,7 @@ sealed partial class Desktop
             win.Controls.Add(view);
             win.FormClosed+=(_,_)=>{
                 CloseSessionWindow(win);
-                PreviewSlot(true);strips.Remove(win);flyouts.Remove(win);shells.Remove(win);
+                PreviewSlot(true);strips.Remove(win);flyouts.Remove(win);restoreCards.Remove(win);shells.Remove(win);
                 foreach(var k in floating.Where(p=>p.Value==win).Select(p=>p.Key).ToArray())ClosePage(k);
                 if(browserOnly)BeginInvoke(new Action(ExitBrowserIfIdle));
             };
@@ -553,21 +563,90 @@ sealed partial class Desktop
         }
     }
     readonly Dictionary<WebView2,string> favicons=new();
+    // Spotify also plays through audio elements that are never attached to the DOM.
+    const string SpotifyFade = """
+        (()=>{
+          if(window!==top || location.origin!=='https://open.spotify.com')return;
+          let current, ramp, bypass=false;
+          function finish(){
+            if(!ramp)return;
+            const {media,volume,timer}=ramp;
+            ramp=null;
+            clearInterval(timer);
+            media.volume=volume;
+          }
+          function fade(media,up,done){
+            const start=media.volume;
+            const volume=ramp?.media===media?ramp.volume:start;
+            finish();
+            const from=up?0:start, to=up?volume:0;
+            const began=performance.now();
+            media.volume=from;
+            const timer=setInterval(()=>{
+              const t=Math.min(1,(performance.now()-began)/200);
+              media.volume=from+(to-from)*(1-Math.cos(t*Math.PI))/2;
+              if(t<1)return;
+              clearInterval(timer);
+              if(up)finish();
+              else if(done){
+                if(!media.paused)done();
+                setTimeout(()=>{if(ramp?.timer===timer)finish()},350);
+              }
+            },15);
+            ramp={media,volume,timer,up};
+          }
+          const play=HTMLMediaElement.prototype.play;
+          HTMLMediaElement.prototype.play=function(...args){
+            current=this;
+            if(this.paused && !this.muted && this.volume>0){
+              this.addEventListener('playing',()=>{
+                if(!this.paused && current===this && !ramp)fade(this,true);
+              },{once:true});
+              this.addEventListener('pause',()=>{if(ramp?.media===this)finish()},{once:true});
+            }
+            return play.apply(this,args);
+          };
+          const playing=()=>current&&!current.paused?current:
+            [...document.querySelectorAll('audio,video')].find(m=>!m.paused);
+          window.elySpotifyStop=()=>{
+            const media=playing();
+            if(!media)return false;
+            fade(media,false);
+            return true;
+          };
+          document.addEventListener('click',e=>{
+            const button=e.target.closest?.('button[data-testid="control-button-playpause"]');
+            if(!button||bypass)return;
+            const media=playing();
+            if(!media)return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if(ramp&&!ramp.up){finish();return}
+            fade(media,false,()=>{
+              bypass=true;
+              try{button.click()}finally{bypass=false}
+            });
+          },true);
+        })()
+        """;
+
     async Task<WebView2> NewPage(string key)
     {
-        var env=await (browserEnvironment??=CoreWebView2Environment.CreateAsync(null,Path.Combine(home,"Browser"),new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled=true }));
-        var view=new WebView2 {Visible=false,DefaultBackgroundColor=Color.FromArgb(9,17,28),AllowExternalDrop=false};
+        var env=await (browserEnvironment??=CoreWebView2Environment.CreateAsync(null,Path.Combine(home,"Browser"),new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled=true,AdditionalBrowserArguments=Option("gpu")?"":"--disable-gpu" }));
+        var view=new WebView2 {Visible=false,DefaultBackgroundColor=Color.FromArgb(9,17,28),AllowExternalDrop=key!="spotify"};
         Controls.Add(view);
         try {
-            await view.EnsureCoreWebView2Async(env);
+            await InitView(view,env);
             var core=view.CoreWebView2;
             core.Settings.IsWebMessageEnabled=false;
             core.Settings.AreHostObjectsAllowed=false;
             core.Settings.AreDevToolsEnabled=false;
             core.Settings.IsPasswordAutosaveEnabled=false;
             core.Settings.IsGeneralAutofillEnabled=false;
+            if(key=="spotify")await core.AddScriptToExecuteOnDocumentCreatedAsync(SpotifyFade);
             if(key!="spotify"){
                 MenuHooks(view);
+                await HookSiteInput(view,key);
                 InstallStartPage(core);
                 var searchItem=env.CreateContextMenuItem("Search in Google",null,CoreWebView2ContextMenuItemKind.Command);
                 string selection="";
@@ -585,54 +664,73 @@ sealed partial class Desktop
                         TabEvent(key,new{browserStatus=new{visited=core.Source,title=core.DocumentTitle}});
                 };
                 core.Profile.PreferredTrackingPreventionLevel=CoreWebView2TrackingPreventionLevel.Strict;
-                foreach(var domain in BlockedHosts){
-                    core.AddWebResourceRequestedFilter("*://"+domain+"/*",CoreWebView2WebResourceContext.All);
-                    core.AddWebResourceRequestedFilter("*://*."+domain+"/*",CoreWebView2WebResourceContext.All);
-                }
-                core.WebResourceRequested+=(_,e)=>{
-                    if(!Uri.TryCreate(e.Request.Uri,UriKind.Absolute,out var uri))return;
-                    var host=uri.Host;
-                    while(host.Length>0){
-                        if(BlockedHosts.Contains(host)){
-                            e.Response=env.CreateWebResourceResponse(null,403,"Blocked","");
-                            return;
-                        }
-                        var dot=host.IndexOf('.');
-                        if(dot<0)break;
-                        host=host[(dot+1)..];
-                    }
-                };
+                HookDisplay(view,key);
+                FilterPage(core,env);
             }
             core.NavigationStarting+=(_,e)=>{
-                if(!SiteAddress(e.Uri,key)) e.Cancel=true;
+                if(!SiteAddress(e.Uri,key) && !(e.Uri=="about:blank"&&key!="spotify")) e.Cancel=true;
             };
-            core.NewWindowRequested+=(_,e)=>{
+            core.NewWindowRequested+=async (_,e)=>{
                 e.Handled=true;
-                if(!view.Visible || !e.IsUserInitiated || !SiteAddress(e.Uri,key))return;
-                if(key=="spotify")core.Navigate(e.Uri);
-                else TabEvent(key,new {browserStatus=new {key,newTab=e.Uri}});
+                if(!view.Visible||!e.IsUserInitiated)return;
+                if(key=="spotify"){if(SiteAddress(e.Uri,key))core.Navigate(e.Uri);return;}
+                if(e.Uri!="about:blank" && !SiteAddress(e.Uri,key))return;
+                if(middleClicks.Remove(view,out var click) && click.url==e.Uri && Environment.TickCount64-click.time<2000){
+                    TabEvent(key,new{browserStatus=new{key,newTab=e.Uri}});
+                    return;
+                }
+                // Give script-opened windows a real opener so OAuth can post its result back.
+                var deferral=e.GetDeferral();
+                var childKey="w0_tab"+(++shortcutSerial);
+                await pageLock.WaitAsync();
+                try{
+                    if(view.IsDisposed||view.Parent is not Form owner)return;
+                    var child=await NewPage(childKey);
+                    if(owner.IsDisposed||view.IsDisposed){ClosePage(childKey);return;}
+                    if(owner!=this)floating[childKey]=owner;
+                    owner.Controls.Add(child);
+                    void FocusPopup(object? sender,EventArgs args){
+                        if(!child.Visible)return;
+                        child.VisibleChanged-=FocusPopup;
+                        if(owner.ContainsFocus)child.Focus();
+                    }
+                    child.VisibleChanged+=FocusPopup;
+                    child.CoreWebView2.WindowCloseRequested+=(_,_)=>{
+                        if(!child.IsDisposed)TabEvent(childKey,new{browserStatus=new{closePopup=childKey,opener=key}});
+                    };
+                    e.NewWindow=child.CoreWebView2;
+                    TabEvent(key,new{browserStatus=new{popupKey=childKey,key,urlHint=e.Uri}});
+                }catch(Exception ex){ClosePage(childKey);System.Diagnostics.Debug.WriteLine(ex);}
+                finally{pageLock.Release();deferral.Complete();}
             };
             core.LaunchingExternalUriScheme+=(_,e)=>e.Cancel=true;
             core.PermissionRequested+=(_,e)=>{
-                e.SavesInProfile=false;
-                if(!view.Visible || !e.IsUserInitiated || e.PermissionKind==CoreWebView2PermissionKind.Notifications)
+                e.SavesInProfile=!privateMode;
+                if(!view.Visible || (e.PermissionKind==CoreWebView2PermissionKind.Notifications && !e.IsUserInitiated) || !Permissions.Contains(e.PermissionKind.ToString()))
                     e.State=CoreWebView2PermissionState.Deny;
             };
             core.DownloadStarting+=(_,e)=>{
                 if(!view.Visible || key=="spotify"){e.Cancel=true;return;}
                 using var choose=new SaveFileDialog{FileName=Path.GetFileName(e.ResultFilePath),OverwritePrompt=true};
                 if(choose.ShowDialog(view.FindForm()??this)!=DialogResult.OK)e.Cancel=true;
-                else e.ResultFilePath=choose.FileName;
+                else {
+                    e.ResultFilePath=choose.FileName;
+                    e.Handled=true;
+                    downloads[Guid.NewGuid().ToString()]=e.DownloadOperation;
+                    TabEvent(key,new{browserStatus=new{downloadStarted=true}});
+                }
             };
             void Publish(){
                 if(view.IsDisposed || IsDisposed || key=="spotify")return;
-                TabEvent(key,new {browserStatus=new { key,favicon=favicons.GetValueOrDefault(view),playing=core.IsDocumentPlayingAudio,muted=core.IsMuted,url=core.Source,title=core.DocumentTitle,back=core.CanGoBack,forward=core.CanGoForward }});
+                TabEvent(key,new {browserStatus=new { key,loading=loadingPages.ContainsKey(view),favicon=favicons.GetValueOrDefault(view),playing=core.IsDocumentPlayingAudio,muted=core.IsMuted,url=core.Source,title=core.DocumentTitle,back=core.CanGoBack,forward=core.CanGoForward }});
             }
             // Recover once per minute without putting a broken page in a reload loop.
             long lastRecovery=-60000;
             core.ProcessFailed+=(_,e)=>{
                 if(view.IsDisposed || IsDisposed || key=="spotify" ||
                    e.ProcessFailedKind!=CoreWebView2ProcessFailedKind.RenderProcessExited)return;
+                loadingPages.Remove(view);
+                Publish();
                 if(Environment.TickCount64-lastRecovery<60000){
                     TabEvent(key,new {browserStatus=new {key,problem="Tab stopped responding. Reload it or close the tab."}});
                     return;
@@ -673,16 +771,29 @@ sealed partial class Desktop
             }
             core.HistoryChanged+=(_,_)=>Publish();
             core.DocumentTitleChanged+=(_,_)=>Publish();
-            core.NavigationCompleted+=(_,_)=>Publish();
+            core.NavigationStarting+=(_,e)=>{
+                if(view.IsDisposed || e.Cancel || key=="spotify")return;
+                loadingPages[view]=e.NavigationId;
+                Publish();
+            };
+            core.NavigationCompleted+=(_,e)=>{
+                if(view.IsDisposed)return;
+                if(loadingPages.TryGetValue(view,out var id) && id==e.NavigationId){
+                    loadingPages.Remove(view);
+                    if(!view.Visible && !core.IsDocumentPlayingAudio)SleepLater(key,view);
+                }
+                Publish();
+            };
+            view.Disposed+=(_,_)=>loadingPages.Remove(view);
             core.DOMContentLoaded+=(_,_)=>Publish();
             view.GotFocus+=(_,_)=>{
                 if(key!="spotify" && view.Visible) TabEvent(key,new {browserStatus=new {key,focused=true}});
             };
             view.KeyDown+=(_,e)=>{
-                if(e.Control && (e.KeyCode is Keys.L or Keys.T or Keys.W or Keys.N or Keys.Tab) && key!="spotify"){
+                if(e.Control && (e.KeyCode is Keys.L or Keys.T or Keys.W or Keys.N or Keys.J or Keys.H or Keys.Tab || e.Shift&&e.KeyCode==Keys.A) && key!="spotify"){
                     e.SuppressKeyPress=true;
                     (floating.TryGetValue(key,out var parent)?shells[parent].ui:web).Focus();
-                    TabEvent(key,new {browserStatus=new {key,shortcut=e.KeyCode==Keys.T&&e.Shift?"Reopen":e.KeyCode==Keys.Tab&&e.Shift?"PrevTab":e.KeyCode.ToString()}});
+                    TabEvent(key,new {browserStatus=new {key,shortcut=e.Shift&&e.KeyCode==Keys.N?"Private":e.Shift&&e.KeyCode==Keys.A?"FindTab":e.KeyCode==Keys.T&&e.Shift?"Reopen":e.KeyCode==Keys.Tab&&e.Shift?"PrevTab":e.KeyCode.ToString()}});
                 }
             };
             pages[key]=view;
@@ -696,6 +807,14 @@ sealed partial class Desktop
         var action=data.GetProperty("action").GetString();
         if(key is not ("spotify" or "youtube") && !System.Text.RegularExpressions.Regex.IsMatch(key,@"^(?:w[0-9]{1,8}_)?(?:tab|youtube)[0-9]{1,8}$"))
             throw new Exception("Unknown page");
+        if(key=="spotify" && action=="close" && owner==null && pages.TryGetValue(key,out var player)){
+            try{
+                if(player.CoreWebView2 is {IsSuspended:false} music &&
+                    await music.ExecuteScriptAsync("window.elySpotifyStop?.()").WaitAsync(TimeSpan.FromMilliseconds(150))=="true")
+                    await Task.Delay(230);
+            }catch(Exception ex) when(ex is TimeoutException or InvalidOperationException or System.Runtime.InteropServices.COMException){}
+            if(pages.GetValueOrDefault(key)!=player)return null;
+        }
         await pageLock.WaitAsync();
         try {
             pages.TryGetValue(key,out var view);
@@ -731,13 +850,14 @@ sealed partial class Desktop
             }
             if(action=="hide"){
                 if(view!=null){
+                    if(view.Dock==DockStyle.Fill)exitFullscreen.GetValueOrDefault(owner??this)?.Invoke();
                     view.Visible=false;
-                    if(!view.CoreWebView2.IsDocumentPlayingAudio)BrowserMemory(view.CoreWebView2,false);
                     SleepLater(key,view);
                 }
                 return null;
             }
             if(action=="show"){
+                if(exitFullscreen.ContainsKey(owner??this))return null;
                 var bounds=Rectangle.Intersect((owner??this).ClientRectangle,new Rectangle(data.GetProperty("x").GetInt32(),data.GetProperty("y").GetInt32(),
                     data.GetProperty("w").GetInt32(),data.GetProperty("h").GetInt32()));
                 if(bounds.Width<1||bounds.Height<1)return null;
@@ -748,7 +868,7 @@ sealed partial class Desktop
                     floating[key]=owner;
                     if(view.Parent!=owner)owner.Controls.Add(view);
                 }
-                view.Bounds=bounds;
+                if(view.Dock!=DockStyle.Fill)view.Bounds=bounds;
                 view.BringToFront();
                 WakePage(key,view);
                 view.Visible=true;
@@ -790,12 +910,13 @@ sealed partial class Desktop
                 case "back" when core.CanGoBack:core.GoBack();break;
                 case "forward" when core.CanGoForward:core.GoForward();break;
                 case "reload":core.Reload();break;
+                case "stop":core.Stop();break;
                 case "go":
                     var url=data.GetProperty("url").GetString()??"";
                     if(!SiteAddress(url,key))throw new Exception("Enter an HTTP or HTTPS address.");
                     core.Navigate(url);view.Focus();break;
             }
-            return new {key,favicon=favicons.GetValueOrDefault(view),playing=core.IsDocumentPlayingAudio,muted=core.IsMuted,url=core.Source,title=core.DocumentTitle,back=core.CanGoBack,forward=core.CanGoForward};
+            return new {key,loading=loadingPages.ContainsKey(view),favicon=favicons.GetValueOrDefault(view),playing=core.IsDocumentPlayingAudio,muted=core.IsMuted,url=core.Source,title=core.DocumentTitle,back=core.CanGoBack,forward=core.CanGoForward};
         } finally {pageLock.Release();}
     }
 }

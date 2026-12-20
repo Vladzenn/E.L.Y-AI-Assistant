@@ -4,7 +4,7 @@ A Windows x64 companion for Codex. The portable executable embeds React and Type
 
 ## Workplace 3.0
 
-Use the five tabs at the top. Codex has its own dialogue mute. The global switch remains under Settings > Voice > Playback. Chat contains Local and Messenger. Browser contains ChatGPT, YouTube and Search. In Search, press Ctrl+L for the address bar, Ctrl+T to open a tab and Ctrl+W to close one. Use the star for bookmarks.
+Use the four tabs at the top. Codex has its own dialogue mute. The global switch remains under Settings > Voice > Playback. Chat contains Local and Messenger. Hover at the top left and click the globe for a separate browser window. In the browser, press Ctrl+L for the address bar, Ctrl+T to open a tab and Ctrl+W to close one. Use the star for bookmarks.
 
 In Workplace, select Connect Spotify at the lower right, sign in with Spotify and choose a playlist. Minimize to keep listening. The meter displays Windows output levels for all apps. Close the player with its power button to release its browser view.
 

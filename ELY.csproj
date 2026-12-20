@@ -24,6 +24,12 @@
     <EmbeddedResource Include="Browser.ico" LogicalName="Browser.ico" />
     <EmbeddedResource Include="kokoro_worker.py" LogicalName="kokoro_worker.py" />
   </ItemGroup>
+  <Target Name="BuildFilter" BeforeTargets="PrepareForBuild" Inputs="filters\src\lib.rs;filters\Cargo.toml;filters\Cargo.lock;filters\easylist.txt" Outputs="filters\target\release\ely_filter.dll">
+    <Exec Command="cargo build --release --locked --manifest-path filters/Cargo.toml" />
+  </Target>
+  <ItemGroup>
+    <EmbeddedResource Include="filters\target\release\ely_filter.dll" LogicalName="ely_filter.dll"/>
+  </ItemGroup>
   <Target Name="SkipWpf" BeforeTargets="ResolveAssemblyReferences"><ItemGroup><Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'"/></ItemGroup></Target>
 </Project>
 

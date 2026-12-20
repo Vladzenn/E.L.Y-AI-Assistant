@@ -3388,3 +3388,28 @@ aside > .navScroll {
 .messengerAlerts label {min-width:0;font-size:12px;flex:1 1 145px}
 .messengerAlerts input {width:60px;flex:1;min-width:32px}
 .onlineCompanion .messengerCard {overflow-y:auto}
+
+.onlineBody.callWide {grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+.callPanel {position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;overflow:hidden;background:#09111b;color:#deedf7;border:1px solid var(--line);border-radius:15px}
+.callPanel header {display:flex;align-items:center;gap:4px;padding:6px 8px 6px 14px;background:linear-gradient(110deg,var(--tint),#0d1a25);color:var(--accent);border-bottom:1px solid var(--line)}
+.callPanel header strong {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;padding-left:4px}
+.callPanel header button {flex:none;padding:7px;border-radius:8px}
+.callPanel header button:hover {background:var(--tint)}
+.callSlot {flex:1;min-height:0}
+.callPreferences {padding:16px;overflow:auto;font-size:13px}
+.callPreferences h3 {margin:0;font-size:16px}
+.callPreferences p {color:var(--muted);font-size:12px;line-height:1.55;margin:10px 0 16px}
+.callPreferences label {border-top:1px solid var(--line);padding:12px 0;gap:8px;flex-wrap:wrap}
+.callPreferences select {margin-left:auto;border:1px solid var(--line);background:var(--surface);padding:5px;border-radius:8px}
+@media(max-width:800px),(orientation:portrait){
+  .onlineBody.callWide {grid-template-columns:100%;grid-template-rows:minmax(0,3fr) minmax(0,2fr)}
+  .onlineBody:has(.callPanel):not(.callWide) {grid-template-rows:minmax(155px,40%) minmax(0,1fr)}
+}
+
+.logPicture {display:block;max-width:100%;padding:0;margin:6px 0;cursor:zoom-in;overflow:hidden;border-radius:8px}
+.logPicture img {display:block}
+.viewedImage {max-width:100%;max-height:min(48vh,460px);object-fit:contain}
+.imageLog .viewedPath {display:flex;align-items:center;gap:6px}
+.imageLog .viewedPath code {min-width:0;overflow-wrap:anywhere;font-size:12px}
+.imageLog .viewedPath button {flex:none}
+.imageLog details summary {font-size:12px;color:var(--muted)}

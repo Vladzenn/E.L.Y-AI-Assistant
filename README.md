@@ -1,6 +1,6 @@
 # E.L.Y 3.0
 
-E.L.Y is a Windows desktop companion for coding, team assignments, conversation and planning. The five tabs are Codex, Workplace, Chat, Browser and Notebook. They share a customizable animated avatar, voice controls and a layout that adapts to wide, tall and compact windows.
+E.L.Y is a Windows desktop companion for coding, team assignments, conversation and planning. The four tabs are Codex, Workplace, Chat and Notebook. They share a customizable animated avatar, voice controls and a layout that adapts to wide, tall and compact windows.
 
 [Download E.L.Y 3.0.1 for Windows x64](https://github.com/Vladzenn/E.L.Y-AI-Assistant/releases/tag/v3.0.1) | [Setup and troubleshooting](GUIDE.md)
 
@@ -69,16 +69,22 @@ Settings > Interface changes the app background independently of avatar colors. 
 
 Run `E.L.Y.exe --browser` or use the E.L.Y Browser shortcut to browse without starting the assistant. Both modes ship in the same executable. The browser runs in its own process, keeps working when you quit the assistant and exits when its last window closes. The two modes share bookmarks and a WebView2 browsing profile. Website pages have no access to the desktop command bridge.
 
-- After an unexpected exit, choose **Restore tabs** beside the navigation controls. **Browser menu > History > Restore previous session** also works after a normal exit. Enable **Continue where you left off** under **Settings** for automatic recovery after a normal exit. The embedded browser and standalone browser save separate sessions.
+- The standalone browser offers **Restore pages?** below the menu after a normal exit with saved tabs or an unexpected exit. In **Settings > Get started**, turn off **Ask before restoring after a normal exit** to resume automatically, or choose the new tab page.
+- Right-click a tab to pin it. Search open tabs with **Ctrl+Shift+A**. Ctrl+scroll changes per-site zoom. Click the percentage to reset to 100%. Use the browser menu for reader mode, picture-in-picture and desktop site shortcuts. Shortcuts open HTTPS pages in compact windows and do not install an offline web app package.
+- **Ctrl+J** shows downloads for the current process, with pause, resume when available, cancel and show in folder. **Ctrl+Shift+N** opens a private window. Downloaded files remain on disk. Use profiles in Settings to separate regular browsing data.
+- Manage site permissions, remove site cookies and clear browsing data in Settings. **Settings > System** controls graphics acceleration for website views after restart.
+- Open **Passwords and autofill** in the browser menu to add, search, change or delete logins. Import a Brave or Chrome password CSV locally. The manager stores logins encrypted for the current Windows user and browser profile. Reveal, export, update and deletion use Windows Hello when available. If Hello is not configured, create a dedicated password manager passphrase at the first verification prompt. Keep this passphrase safe as it cannot be recovered. Password exports are plaintext. Store them securely and remove them when you are finished.
+- Choose an account on a matching HTTPS sign-in field. The manager checks the exact origin including the port. Private windows, cross-origin frames and HTTP pages do not receive these suggestions. WebView2 has its own password saving and autofill controls. Its existing passwords are separate from the manager.
+- Ad filtering uses [Brave's adblock-rust with EasyList](filters/NOTICE.md). The build includes a fixed snapshot of network rules. Cosmetic filtering and scriptlets are not included.
 - Use **Ctrl+Shift+T** or **History** to reopen a tab. Each window remembers its last 25 closed tabs in memory. History can also reopen recently closed windows while the process is running.
 - Recovery saves tab URLs, titles, groups and split views locally in the E.L.Y profile. Background pages load when selected. Recovery cannot reconstruct unsent forms, page navigation stacks or sign-in state. Some sensitive links reopen as blank tabs.
-- In the main app, **Browser** opens on **Web**. Choose **YouTube** for video search or **Split screen** to put YouTube beside Web. Inactive pages can sleep while audio keeps playing.
-- Ctrl-click individual tabs or Shift-click a range. Right-click the selection and choose **Add to group**. Double-click **Untitled** to rename the folder. Use the arrow to collapse it, drag tabs onto its label to add them, and drag past the folder boundary to remove them. Hover between neighboring groups and click the split icon to show them side by side. Drag a folder name onto another folder to swap their positions. The plus button and Ctrl+T open ungrouped tabs. Middle-click a grouped tab to insert a new tab beside it in the same folder. Links opened in background tabs also stay with their source group.
-- The menu beside the address bar contains history, bookmarks and settings. Suggestions match open tabs, bookmarks, recent visits and imported history locally. Arrow keys select a result, Enter opens it and Tab fills the address. Right-click selected page text to search Google in a new tab.
+- Hover over the top-left corner of the main app and click the globe to open an independent browser window. Press **Ctrl+H** for the history page. Inactive pages can sleep while audio keeps playing.
+- Ctrl-click individual tabs or Shift-click a range. Right-click the selection and choose **Add to group**. Double-click **Untitled** to rename the folder. Use the arrow to collapse it, drag tabs onto its label to add them, and drag past the folder boundary to remove them. Hover between neighboring groups and click the split icon to show them side by side. Drag a folder name onto another folder to swap their positions. The plus button and Ctrl+T open ungrouped tabs. Middle-click a tab to open a new background tab. Grouped tabs keep the new tab in the same folder. Links opened in background tabs also stay with their source group.
+- The menu beside the address bar contains history, bookmarks and settings. Suggestions match open tabs, bookmarks, recent visits and imported history locally. Arrow keys select a result, Enter opens it and Tab accepts the visible completion. Backspace dismisses the selected suffix. Ctrl+R and F5 reload the selected page. Click Stop during loading to cancel. Right-click selected page text to search Google in a new tab.
 - Choose **Browser menu > Settings > Import browser data** and select a local Brave, Chrome, Edge or Firefox profile. Choose bookmarks, history or the Home button URL. Imports skip duplicate bookmarks and retain the newest history entry per URL. If the database is busy, close the source browser and retry.
-- **Google search suggestions** is off by default. Enabling it sends eligible partial searches typed into the Web address bar to Google before you press Enter. Turn it off in the same menu to keep suggestions local.
-- Closing the final embedded tab leaves a black empty pane until you open another tab. Sites can remember sign-ins with persistent cookies in the E.L.Y profile. Brave sign-in sessions are not imported.
-- In standalone mode, drag a tab away to open a window. Drag the only tab or empty strip space to move the window. Drop it on another standalone tab strip to merge. Drag within a strip to reorder. A tab pulled directly out of the embedded browser stays attached to the assistant process so it can return there. Use Ctrl+N for an independent window.
+- **Google search suggestions** is on by default outside private windows. It sends eligible partial searches typed into the Web address bar to Google before you press Enter. Turn it off in Settings under Search to keep suggestions local.
+- Sites can remember sign-ins with persistent cookies in the E.L.Y profile. Brave sign-in sessions are not imported.
+- In standalone mode, drag a tab away to open a window. Drag the only tab or empty strip space to move the window. Drop it on another standalone tab strip to merge. Drag within a strip to reorder. Use Ctrl+N for an independent window.
 - Ctrl+L selects the address, Ctrl+T opens a tab and Ctrl+W closes it. Click a speaker to mute a tab. The sliders on the new tab page change the clock and wallpaper. Hover over a shortcut to edit it.
 - The puzzle menu lists imported extensions and lets you pin tools. Manage extensions opens the assistant settings. Some extensions require features unavailable in WebView2.
 - After registration, choose **Settings > Interface > Set default in Windows** to select E.L.Y Browser for HTTP and HTTPS links. Imported data stays in the local profile.
@@ -88,7 +94,9 @@ Run `E.L.Y.exe --browser` or use the E.L.Y Browser shortcut to browse without st
 - The speaker in the Codex dialogue panel mutes Codex speech only. Global mute is in **Settings > Voice > Playback**. A muted preview offers an app-wide unmute button.
 
 - Use local companion chat with separate conversations, memories, profile, relationship and personality settings. Optional local GGUF models support dialogue rewriting, translation and compatible vision setups. Inspect original replies, search dialogue history, paginate long messages and replay individual lines.
-- In Messenger, star a direct chat, enter your phrase and select **Turn on priority alerts**. **Save voice alert** updates the local Windows speech recording. The recording plays for new incoming messages only while another workspace is selected. Preview plays it on demand. Keep E.L.Y running and signed in, with the starred conversation visible in Messenger's thread list.
+- In **Chat > Messenger > Calls**, choose Ask, Allow or Block for each device. Fresh profiles start on Ask. Windows privacy settings still apply. Optional background ringing keeps the signed-in Messenger page connected and audible while E.L.Y is running.
+- Start and answer calls using Messenger's controls. Popups open over the avatar. Expand the panel or pop it out into a movable window. Switching workspaces floats a docked call automatically. Return to Messenger and choose **Dock call** to bring it back. End a call in Messenger to release the devices.
+- In Messenger, star a direct chat, enter your phrase and select **Turn on priority alerts**. **Save voice alert** caches the phrase using the chat's assigned character voice and filter, falling back to the current voice when unassigned. The recording plays for new incoming messages only while another workspace is selected. Preview plays it on demand. Keep E.L.Y running and signed in, with the starred conversation visible in Messenger's thread list.
 - Choose English and Japanese voices, playback rate, pitch and volume. Options include Windows speech, Kokoro, Piper and VOICEVOX. Preview voices, apply local voice filters, control automatic reading, pause, skip, replay or stop playback. Adjust task and interface sounds separately.
 - Hold **Ctrl+Alt+Space** to speak and release to send. Press **Esc** to cancel. Change the shortcut or select edit-before-sending dictation. Chat also offers hands-free calls. Optional wake listening restores the window.
 
@@ -130,7 +138,7 @@ Local settings and WebView data live under `%LOCALAPPDATA%\ELY`. Treat exported 
 
 ## Build and verify
 
-Use Node.js 24, npm, .NET SDK 10, PowerShell 7 and Edge on Windows x64. Run from the repository root.
+Use Node.js 24, npm, .NET SDK 10, PowerShell 7, stable Rust with Cargo and the MSVC build tools, and Edge on Windows x64. Run from the repository root.
 
 ```powershell
 npm ci

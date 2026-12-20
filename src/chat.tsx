@@ -3,7 +3,6 @@ import { Conversation, LibraryFilter } from './conversations'
 import { useDialoguePage } from './language'
 import { exaggerationPrompt } from './tone'
 import { VoiceToggle } from './voiceToggle'
-import { Browser } from './Browser'
 import { useState, useEffect, useRef } from 'react'
 import {
   BookOpen,
@@ -522,7 +521,7 @@ export function Chat() {
           : undefined
       }
     >
-      {audio && !s.browser && s.chatMode && !s.notebook && s.visible && !pref.mute && (
+      {audio && s.chatMode && !s.notebook && s.visible && !pref.mute && (
         <audio
           src={audio}
           autoPlay
@@ -532,7 +531,7 @@ export function Chat() {
           }}
         />
       )}
-      {s.browser ? <Browser/> : pref.messenger ? <Messenger switcher={switcher}/> : <>
+      {pref.messenger ? <Messenger switcher={switcher}/> : <>
       {menu && (
         <aside className="localNav">
           <div>
