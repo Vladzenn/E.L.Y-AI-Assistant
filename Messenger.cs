@@ -41,7 +41,50 @@ sealed partial class Desktop
     bool ticking, messengerUnread, lowMemory;
     string? lastWatchStatus;
     internal sealed record Signal(bool open,string source,bool incoming,string key);
-    Signal? previousSignal;
+    readonly Dictionary<string,Signal> previousSignals=new();
+    readonly Dictionary<string,string> priorityFiles=new();
+    bool inChat;
+    readonly HashSet<string> unreadThreads=new();
+    string PriorityPath(string id,string text){
+        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(id+"\n"+text)));
+        return Path.Combine(home,"PriorityAlerts",hash+".wav");
+    }
+    async Task SavePriorityVoice(JsonElement data){
+        var id=Field(data,"id");
+        var text=Field(data,"text").Trim();
+        if(id.Length==0 || text.Length is 0 or >160)throw new ArgumentException("Enter a message of up to 160 characters.");
+        var file=PriorityPath(id,text);
+        if(File.Exists(file))return;
+        await Task.Run(()=>{
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            var temp=file+"."+Guid.NewGuid()+".tmp";
+            try{
+                using(var voice=new System.Speech.Synthesis.SpeechSynthesizer()){
+                    voice.SetOutputToWaveFile(temp,new System.Speech.AudioFormat.SpeechAudioFormatInfo(22050,System.Speech.AudioFormat.AudioBitsPerSample.Sixteen,System.Speech.AudioFormat.AudioChannel.Mono));
+                    voice.Speak(text);
+                }
+                File.Move(temp,file,true);
+            }finally{if(File.Exists(temp))File.Delete(temp);}
+        });
+    }
+    void PreviewPriority(JsonElement data)=>PlayPriority(PriorityPath(Field(data,"id"),Field(data,"text")),Math.Clamp(data.GetProperty("volume").GetInt32(),0,100));
+    void PlayPriority(string file,int volume){
+        if(volume==0 || !File.Exists(file))return;
+        var wav=File.ReadAllBytes(file);
+        for(int i=12;i<=wav.Length-8;){
+            var length=BitConverter.ToInt32(wav,i+4);
+            if(length<0 || length>wav.Length-i-8)return;
+            if(BitConverter.ToUInt32(wav,i)==0x61746164){
+                for(int j=i+8;j+1<i+8+length;j+=2)
+                    BitConverter.TryWriteBytes(wav.AsSpan(j,2),(short)(BitConverter.ToInt16(wav,j)*volume/100));
+                break;
+            }
+            i+=8+length+(length&1);
+        }
+        alertPlayer?.Dispose();
+        alertPlayer=new System.Media.SoundPlayer(new MemoryStream(wav));
+        alertPlayer.Play();
+    }
     System.Media.SoundPlayer? alertPlayer;
 
     async Task EnsureMessenger()
@@ -57,10 +100,10 @@ sealed partial class Desktop
         await messengerGate.WaitAsync();
         try {
             if(IsDisposed)return;
-            if(!messengerBounds.IsEmpty || watchedThread.Length>0)await EnsureMessenger();
+            if(!messengerBounds.IsEmpty || (watchedThread.Length>0 || priorityFiles.Count>0))await EnsureMessenger();
             if(IsDisposed || messenger?.CoreWebView2 is not {} core)return;
             bool show=!messengerBounds.IsEmpty;
-            bool monitor=!show && watchedThread.Length>0;
+            bool monitor=!show && (watchedThread.Length>0 || priorityFiles.Count>0);
             core.IsMuted=!show;
             if(!show) messenger.Visible=false;
             if(core.IsSuspended && (show || monitor))core.Resume();
@@ -88,16 +131,35 @@ sealed partial class Desktop
     {
         var id=data.GetProperty("id").GetString()??"";
         alertVolume=Math.Clamp(data.GetProperty("volume").GetInt32(),0,100);
-        if(id==watchedThread && (id=="" || messengerTimer.Enabled))return;
+        bool wasChat=inChat;
+        inChat=data.TryGetProperty("inChat",out var visible) && visible.GetBoolean();
+        if((inChat&&!wasChat)||alertVolume==0)alertPlayer?.Stop();
+        var next=new Dictionary<string,string>();
+        if(data.TryGetProperty("priority",out var alerts))
+            foreach(var a in alerts.EnumerateArray()){
+                var thread=Field(a,"id");
+                if(thread.Length>0)next[thread]=PriorityPath(thread,Field(a,"text"));
+            }
+        if(id==watchedThread && priorityFiles.Count==next.Count && next.All(p=>priorityFiles.GetValueOrDefault(p.Key)==p.Value)){
+            if(wasChat && !inChat){
+                foreach(var thread in priorityFiles.Keys)previousSignals.Remove(thread);
+                await CheckMessages();
+            }
+            return;
+        }
         messengerTimer.Stop();
         watchVersion++;
-        previousSignal=null;
+        previousSignals.Clear();
         watchedThread=id;
-        messengerUnread=false;
-        SetWatchStatus(id.Length>0?"Connecting":"Off",true);
-        if(id.Length!=0)messengerTimer.Start();
+        priorityFiles.Clear();
+        foreach(var item in next)priorityFiles.Add(item.Key,item.Value);
+        unreadThreads.RemoveWhere(thread=>thread!=id&&!next.ContainsKey(thread));
+        messengerUnread=unreadThreads.Count>0;
+        bool enabled=id!=""||next.Count>0;
+        SetWatchStatus(enabled?"Connecting":"Off",true);
+        if(enabled)messengerTimer.Start();
         await UpdateMessenger();
-        if(id.Length!=0)await CheckMessages();
+        if(enabled)await CheckMessages();
     }
     void SetWatchStatus(string status,bool force=false){
         if(IsDisposed || (lastWatchStatus==status && !force))return;
@@ -106,24 +168,32 @@ sealed partial class Desktop
     }
 
     async Task CheckMessages(){
-        if(ticking||IsDisposed||watchedThread.Length==0)return;
+        if(ticking||IsDisposed||(watchedThread.Length==0&&priorityFiles.Count==0))return;
         ticking=true;
         var version=watchVersion;
         try{
             if(messenger?.CoreWebView2==null)await UpdateMessenger();
-            var signal=await WatchMessenger(watchedThread);
-            if(IsDisposed||version!=watchVersion)return;
-            if(signal==null){SetWatchStatus("Starred chat not detected. Keep it in the Messenger list.");return;}
-            bool reading=signal.open && messenger is {Visible:true} && Visible && WindowState!=FormWindowState.Minimized && ContainsFocus;
             var before=messengerUnread;
-            var fresh=Arrived(previousSignal,signal);
-            previousSignal=signal;
-            if(reading)messengerUnread=false;
-            else if(fresh){
-                messengerUnread=true;
-                if(alertVolume>0)PlayMessageSound(alertVolume);
+            int found=0;
+            var ids=priorityFiles.Keys.Append(watchedThread).Where(t=>t!="").Distinct().ToArray();
+            foreach(var id in ids){
+                var signal=await WatchMessenger(id);
+                if(IsDisposed||version!=watchVersion)return;
+                if(signal==null)continue;
+                found++;
+                bool reading=signal.open && messenger is {Visible:true} && Visible && WindowState!=FormWindowState.Minimized && ContainsFocus;
+                var fresh=Arrived(previousSignals.GetValueOrDefault(id),signal);
+                previousSignals[id]=signal;
+                if(reading)unreadThreads.Remove(id);
+                else if(fresh){
+                    unreadThreads.Add(id);
+                    if(priorityFiles.TryGetValue(id,out var file)){
+                        if(!inChat && alertVolume>0)PlayPriority(file,alertVolume);
+                    }else if(alertVolume>0)PlayMessageSound(alertVolume);
+                }
             }
-            SetWatchStatus("Watching starred chat",before!=messengerUnread);
+            messengerUnread=unreadThreads.Count>0;
+            SetWatchStatus(found==ids.Length?"Watching starred chats":"Keep starred chats in the Messenger list.",before!=messengerUnread);
         } catch(Exception){if(version==watchVersion)SetWatchStatus("Alert check failed. Retrying.",true);}
         finally{ticking=false;}
     }
@@ -289,7 +359,7 @@ sealed partial class Desktop
             return {open,source:'sidebar',incoming:(unread||(!!preview&&Number(getComputedStyle(partsNode).fontWeight)>=600))&&!outgoing,key:stamp(preview)};
           })()
           """);
-        if(core.Source!=start || watchedThread!=id)return null;
+        if(core.Source!=start || (watchedThread!=id&&!priorityFiles.ContainsKey(id)))return null;
         return JsonSerializer.Deserialize<Signal?>(json);
     }
 }

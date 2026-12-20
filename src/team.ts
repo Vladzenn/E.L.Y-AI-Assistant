@@ -106,6 +106,21 @@ function trace(rows: Row[]) {
         }),
   )
 }
+function taskError(rows:Row[],agent:string){
+  const problem=rows.find(r=>r.error||r.type==='error')
+  const reason=problem?.error?.data?.message||problem?.error?.message||problem?.message||rows[0]?.reason
+  return agent+' failed. '+(typeof reason==='string'?reason.replace(/(?:sk-|Bearer |password[=:])\S+/gi,'[redacted]').slice(0,500):'Check the model or session in OpenCode.')
+}
+export function deliveries(job: Pick<Job,'answer'|'changes'>) {
+  const files=new Set<string>()
+  const add=(v:string)=>{if(v&&v.length<1024&&!/^(?:https?:|[\\/]{2})/i.test(v))files.add(v)}
+  for(const m of (job.answer||'').matchAll(/^\s*DELIVER:\s*([^\r\n]+)/gim))add(m[1].trim().replace(/^[`"]|[`"]$/g,''))
+  for(const m of (job.answer||'').matchAll(/\[[^\]]*\]\(([^)]+)\)|`([^`\n]+\.[a-z0-9]{1,10})`/gi)){
+    try{add(decodeURIComponent(m[1]||m[2]).replace(/^file:\/\/\//i,''))}catch{}
+  }
+  for(const change of job.changes||[])if(change.file && change.status!=='deleted')add(change.file)
+  return Array.from(files).slice(0,100)
+}
 export type Job = {
   changes?: Row[]
   start?: number
@@ -311,6 +326,36 @@ export class Team {
   api(action: string, id = '', body?: Row, request?: string) {
     return this.host('workplaceProvider', { action, id, body, request })
   }
+  // Reconcile a restored assignment without creating a session or sending a new prompt.
+  async checkDelivery(job:Job){
+    if(!job.id || !this.jobs.includes(job) || !['Disconnected','Failed','Stopped'].includes(job.status))return
+    const [session,messages,diff]=await Promise.all([
+      this.api('info',job.id), this.api('messages',job.id),this.api('diff',job.id).catch(()=>null)
+    ])
+    if(!this.jobs.includes(job))return
+    const rows:Row[]=messages.data||[]
+    const time=session.data?.time
+    const latest=rows[0]
+    const last=rows.find(r=>r.type==='assistant')
+    const text=last?.content?.filter((p:Row)=>p.type==='text').map((p:Row)=>p.text).join('\n')
+    if(Array.isArray(diff)&&diff.length)job.changes=diff
+    if((time?.busy||0)>(time?.idle||0)){
+      job.status='Disconnected'
+      job.answer='The session is still running in OpenCode. Check again for the final result.'
+    }else if(latest?.outcome==='failed'||latest?.type==='error'||last?.error){
+      job.status='Failed'
+      job.answer=taskError(rows,job.agent)
+    }else if(['cancelled','interrupted'].includes(latest?.outcome)){
+      job.status='Stopped'
+      job.answer='The session was interrupted.'
+    }else if(last && text && latest?.type!=='user' && last.finish!=='tool-calls' && (latest.type==='idle'||last.time?.completed)){
+      job.status='Done'
+      job.answer=text
+      if(last.time?.completed)job.end=last.time.completed
+    }
+    this.persist()
+    this.refresh()
+  }
   async discover() {
     if (this.loading || this.busy) return
     this.loading = true
@@ -379,6 +424,7 @@ export class Team {
       model: keyOf(o.model),
     }
     this.jobs.unshift(j)
+    this.persist()
     this.refresh()
     const check = () => {
       if (j.stop || this.cancelled) throw Error('Cancelled')
@@ -398,6 +444,7 @@ export class Team {
           : {}),
       })
       j.id = r.data.id
+      this.persist()
       check()
       const session = (await this.api('info', j.id)).data
       if (!session.model || keyOf(session.model) !== j.model)
@@ -416,6 +463,7 @@ export class Team {
         ' (' +
         roles[names.indexOf(agent)] +
         ') in E.L.Y Workplace. Work only on this assignment. Do not spawn agents. ' +
+        (!readOnly && !task.startsWith('Plan only.') ? 'For each requested file you actually created, add a final line DELIVER: followed by its exact project-relative or absolute local path. One path per line, no markup. This puts the file in the user inbox. Omit for text-only replies and JSON plans.\n' : '') +
         (o.memory ? 'Project notes:\n' + o.memory + '\n' : '') +
         '\n' +
         task
@@ -469,8 +517,8 @@ export class Team {
         this.refresh()
         if (active) continue
         if (!rows.length || rows[0].type === 'user') continue
-        if (rows[0].outcome === 'failed' || rows[0].type === 'error')
-          throw Error(agent + ' failed. Check the model or session in OpenCode.')
+        if (rows[0].outcome === 'failed' || rows[0].type === 'error' || rows.find(m=>m.type==='assistant')?.error)
+          throw Error(taskError(rows,agent))
         if (rows[0].type === 'idle' && ['interrupted', 'cancelled'].includes(rows[0].outcome))
           throw Error('Interrupted')
         const last = rows.find((m) => m.type === 'assistant')
@@ -501,6 +549,12 @@ export class Team {
     } catch (e) {
       j.status = j.stop || this.cancelled ? 'Stopped' : 'Failed'
       j.answer = String(e)
+      if(j.id && !readOnly && o.mode){
+        try{
+          const changes=await this.api('diff',j.id)
+          if(Array.isArray(changes))j.changes=changes.map(({file,status,additions,deletions})=>({file,status,additions,deletions}))
+        }catch{}
+      }
       if (j.id && j.status === 'Failed') await this.cancel(j)
       throw e
     } finally {

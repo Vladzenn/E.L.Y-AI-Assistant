@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,7 +15,14 @@ import {
   Volume2,
   VolumeX,
   PanelsTopLeft,
+  Menu,
+  History,
+  Settings,
   FolderPlus,
+  Folder,
+  FolderOpen,
+  ChevronRight,
+  ChevronDown,
   Minus,
   Square,
   Puzzle,
@@ -31,6 +38,7 @@ export function pageCommand(key: string, action: string, options = {}) {
   return host('browser', { key, action, ...options })
 }
 type Info = {
+  favicon?: string
   playing?: boolean
   muted?: boolean
   key: string
@@ -100,7 +108,64 @@ let split = false,
   tabs = [detached ? params.get('first')! : 'tab1'],
   active = tabs[0],
   serial = 1
-// Detached windows own their group names and remember one selection per pane.
+// Names are editable and can repeat. The group id survives a rename or window merge.
+const names = new Map<string, string>()
+const folded = new Set<string>()
+const label = (group: string) => names.get(group) || 'Untitled'
+type Destination = { index: number; group: string; folder?: string }
+function moveTabs(ids: string[], { index, group }: Destination) {
+  const moving = tabs.filter((t) => ids.includes(t))
+  if (!moving.length) return
+  const offset = tabs.slice(0, index).filter((t) => !ids.includes(t)).length
+  tabs = tabs.filter((t) => !ids.includes(t))
+  tabs.splice(offset, 0, ...moving)
+  for (const id of moving) {
+    if (group) membership.set(id, group)
+    else membership.delete(id)
+  }
+  folded.delete(group)
+  cleanGroups()
+}
+function cleanGroups() {
+  for (const g of names.keys())
+    if (!tabs.some((t) => groupOf(t) === g)) {
+      names.delete(g)
+      folded.delete(g)
+      remembered.delete(g)
+    }
+  if (
+    companion &&
+    (!groupOf(active) || !groupOf(companion) || groupOf(active) === groupOf(companion))
+  ) {
+    if (focusLeft) active = companion
+    companion = ''
+    focusLeft = false
+  }
+}
+function endOf(group: string) {
+  return tabs.findLastIndex((t) => groupOf(t) === group) + 1
+}
+function destination(list: HTMLElement, x: number, y: number): Destination | undefined {
+  const bounds = list.getBoundingClientRect()
+  if (x < bounds.left || x > bounds.right || y < bounds.top - 5 || y > bounds.bottom + 5) return
+  for (const el of list.querySelectorAll<HTMLElement>('[data-index]')) {
+    if (!el.offsetWidth) continue
+    const rect = el.getBoundingClientRect()
+    const index = Number(el.dataset.index)
+    const group = groupOf(tabs[index])
+    if (el.dataset.folder) {
+      if (x < rect.left + 6) return { index, group: '' }
+      if (x < rect.right) return { index: endOf(group), group, folder: group }
+    } else {
+      if (x < rect.left + rect.width / 2) return { index, group }
+      if (x < rect.right) {
+        const outside = group && index + 1 === endOf(group) && x > rect.right - 12
+        return { index: index + 1, group: outside ? '' : group }
+      }
+    }
+  }
+  return { index: tabs.length, group: '' }
+}
 const membership = new Map<string, string>()
 const remembered = new Map<string, string>()
 let companion = '',
@@ -113,13 +178,95 @@ function groupTab(name: string) {
     : tabs.find((t) => groupOf(t) === name) || ''
 }
 const info: Record<string, Info> = {}
+const recentKey = 'ely.browser.recent'
+function recentVisits(): Visit[] {
+  try {
+    return JSON.parse(localStorage.getItem(recentKey) || '[]')
+  } catch {
+    return []
+  }
+}
+type Choice = { title: string; url: string; kind: string; tab?: string }
+function matches(query: string, items: { title: string; url: string }[]) {
+  const q = query.toLowerCase()
+  return items.filter((i) => (i.title + ' ' + i.url).toLowerCase().includes(q))
+}
+function completions(q: string, source: string, remote: Visit[]) {
+  if (!q) return []
+  const items: Choice[] = []
+  const add = (item: Choice) => {
+    if (!item.url || item.url === home || items.some((t) => t.url === item.url)) return
+    items.push(item)
+  }
+  for (const id of [...tabs, ...(detached ? [] : videos)]) {
+    const data = info[id]
+    if (data && id !== source && matches(q, [data]).length)
+      add({ ...data, kind: 'Switch to tab', tab: id })
+  }
+  for (const b of matches(q, pref.browserBookmarks)) add({ ...b, kind: 'Bookmark' })
+  for (const v of matches(q, [...recentVisits(), ...remote])) {
+    try {
+      const url = new URL(v.url)
+      const term =
+        url.hostname === 'www.google.com'
+          ? url.searchParams.get('q')
+          : url.hostname === 'www.youtube.com'
+            ? url.searchParams.get('search_query')
+            : null
+      if (term && term.toLowerCase().includes(q.toLowerCase()))
+        add({ title: term, url: v.url, kind: 'Previous search' })
+      else add({ title: v.title, url: v.url, kind: 'History' })
+    } catch {}
+  }
+  return items.slice(0, 7)
+}
 // Keep tab state current even while another workspace owns the screen.
 window.addEventListener('browserStatus', (event) => {
   const data = (event as CustomEvent).detail
+  if (data.visited) {
+    try {
+      const url = new URL(data.visited)
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.href.length > 2048)
+        return
+      url.hash = ''
+      // Do not retain sign-in callbacks or recovery links in address suggestions.
+      if (
+        Array.from(url.searchParams.keys()).some((k) =>
+          /token|password|secret|^code$|^state$|^session/i.test(k),
+        )
+      )
+        return
+      const rows = recentVisits()
+      const old = rows.find((v) => v.url === url.href)
+      const visit = {
+        url: url.href,
+        title: (data.title || url.hostname).slice(0, 220),
+        last: Date.now(),
+        visits: (old?.visits || 0) + 1,
+      }
+      localStorage.setItem(
+        recentKey,
+        JSON.stringify([visit, ...rows.filter((v) => v !== old)].slice(0, 300)),
+      )
+    } catch {}
+    return
+  }
   if (data.redock) {
     const list = data.video && !detached ? videos : tabs
-    if (data.group && list === tabs) membership.set(data.key, data.group)
-    if (!list.includes(data.key)) list.splice(data.index ?? list.length, 0, data.key)
+    if (!list.includes(data.key)) {
+      let at = data.index ?? list.length
+      if (list === tabs) {
+        const neighbor = groupOf(tabs[at])
+        if (data.group) {
+          if (endOf(data.group)) at = endOf(data.group)
+          else if (neighbor && neighbor === groupOf(tabs[at - 1])) at = endOf(neighbor)
+          membership.set(data.key, data.group)
+          names.set(data.group, data.groupName || 'Untitled')
+        } else if (neighbor && neighbor === groupOf(tabs[at - 1]))
+          membership.set(data.key, neighbor)
+      }
+      list.splice(at, 0, data.key)
+    }
   }
   if (data.url && (tabs.includes(data.key) || videos.includes(data.key))) info[data.key] = data
 })
@@ -144,34 +291,70 @@ export function Browser() {
   const hasLeft = split || selected !== 2,
     hasSearch = split || selected === 2
   const key = selected === 1 ? video : focusLeft && companion ? companion : active
-  const [organize, setOrganize] = useState(false)
-  const [name, setName] = useState('')
+  const [picked, pick] = useState<string[]>([])
+  const anchorTab = useRef('')
+  const [renaming, rename] = useState('')
+  const [popup, openPopup] = useState<{ x: number; y: number; ids: string[]; folder?: string }>()
+  const [drop, setDrop] = useState<Destination>()
+  const context = useRef<HTMLElement>(null)
+  function selectTab(id: string, ctrl: boolean, shift: boolean) {
+    const anchor = anchorTab.current || key
+    if (shift && tabs.includes(anchor)) {
+      const a = tabs.indexOf(anchor),
+        b = tabs.indexOf(id)
+      const range = tabs.slice(Math.min(a, b), Math.max(a, b) + 1)
+      pick(ctrl ? Array.from(new Set([...picked, ...range])) : range)
+    } else if (ctrl) {
+      const before = picked.length ? picked : tabs.includes(key) ? [key] : []
+      pick(before.includes(id) ? before.filter((t) => t !== id) : [...before, id])
+      anchorTab.current = id
+    } else {
+      change(2, id)
+    }
+  }
+  function options(e: React.MouseEvent, ids: string[], folder?: string) {
+    e.preventDefault()
+    setMenu(false)
+    pick(ids)
+    openPopup({ x: e.clientX, y: e.clientY, ids, folder })
+  }
+  const contextGroup = popup?.folder || groupOf(popup?.ids[0] || '')
+  function toggleFolder(g: string) {
+    if (folded.has(g)) folded.delete(g)
+    else folded.add(g)
+    pick([])
+    refresh()
+  }
   const groups = Array.from(new Set(tabs.map(groupOf))).filter(Boolean)
   const colors = ['#67d7ef', '#c098fa', '#f1b865', '#82daa8', '#ff91a6']
   const color = (id: string) => colors[groups.indexOf(groupOf(id)) % colors.length]
-  function assign(group: string) {
-    if (selected !== 2) return
-    if (group) membership.set(key, group)
-    else membership.delete(key)
-    if (companion && (!group || groupOf(companion) === groupOf(active))) {
-      active = key
-      companion = ''
-      focusLeft = false
+  function assign(group: string, create = false) {
+    if (!popup) return
+    const ids = tabs.filter((t) => popup.ids.includes(t))
+    if (!ids.length) return
+    if (create) {
+      group = crypto.randomUUID()
+      names.set(group, 'Untitled')
     }
-    if (group) remembered.set(group, key)
-    setName('')
-    refresh()
+    const old = groupOf(ids[0])
+    // Insert a new folder at the first selected tab, never inside a different folder.
+    const index = group && !create ? endOf(group) : old ? endOf(old) : tabs.indexOf(ids[0])
+    moveTabs(ids, { index, group })
+    change(2, ids.includes(key) ? key : ids[0])
   }
   function pair(other: string) {
     split = false
+    selected = 2
     if (!other) {
       active = key
       companion = ''
     } else {
-      companion = key
+      companion = groupTab(contextGroup)
       active = groupTab(other)
-      showHistory(false)
+      folded.delete(contextGroup)
+      folded.delete(other)
     }
+    pick([])
     focusLeft = false
     edit(null)
     refresh()
@@ -180,7 +363,12 @@ export function Browser() {
     void host(
       op,
       op === 'windowDrag'
-        ? data?.map((id) => ({ id, group: groupOf(id), url: info[id]?.url }))
+        ? data?.map((id) => ({
+            id,
+            group: groupOf(id),
+            groupName: label(groupOf(id)),
+            url: info[id]?.url,
+          }))
         : data,
     ).catch((e) => fail(String(e)))
   }
@@ -190,8 +378,7 @@ export function Browser() {
   const [draft, edit] = useState<string | null>(null),
     [error, fail] = useState('')
   const shown = s.chatMode && s.browser && !s.notebook && !s.settings && s.visible
-  const [history, showHistory] = useState(false),
-    [imported, setImported] = useState(0)
+  const [imported, setImported] = useState(0)
   useEffect(() => {
     if (!shown || !hasSearch) return
     let stale = false
@@ -216,6 +403,39 @@ export function Browser() {
   }, [shown, hasSearch])
   const [extensions, setExtensions] = useState<Extension[]>([])
   const [menu, setMenu] = useState(false)
+  const [section, sectionTo] = useState<'' | 'main' | 'bookmarks' | 'history' | 'settings'>('')
+  const [highlight, highlightAt] = useState(-1)
+  const [results, setResults] = useState<Visit[]>([])
+  const more = useRef<HTMLButtonElement>(null)
+  const flyout = useRef<HTMLElement>(null)
+  const query = draft?.trim() || ''
+  useEffect(() => {
+    setResults([])
+    highlightAt(-1)
+    if (!query || !imported || query.length > 200) return
+    let stale = false
+    const timer = setTimeout(
+      () =>
+        void host('browserImport', { query, offset: 0 })
+          .then((rows) => {
+            if (!stale) setResults(rows || [])
+          })
+          .catch(() => {}),
+      160,
+    )
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [query, imported])
+  const choices = completions(query, key, results)
+  const suggesting = !!query && !popup && !section && !menu
+  function choose(item: Choice) {
+    edit(null)
+    input.current?.blur()
+    if (item.tab) change(videos.includes(item.tab) ? 1 : 2, item.tab)
+    else open(item.url)
+  }
   const bar = useRef<HTMLDivElement>(null)
   const gesture = useRef<{
     id: string
@@ -235,7 +455,13 @@ export function Browser() {
       const groups = Array.from(element.querySelectorAll<HTMLElement>('.siteTabs')).map((list) => {
         const r = list.getBoundingClientRect()
         const centers = Array.from(list.querySelectorAll(':scope>div')).map((t) => {
-          const q = t.getBoundingClientRect()
+          const q = (
+            t.clientWidth
+              ? t
+              : t.parentElement!.querySelector(
+                  '[data-folder="' + (t as HTMLElement).dataset.group + '"]',
+                ) || t
+          ).getBoundingClientRect()
           return px(q.left + q.width / 2)
         })
         return {
@@ -246,7 +472,12 @@ export function Browser() {
           centers,
         }
       })
-      const layout = { top: px(rect.top), bottom: px(rect.bottom), groups }
+      const layout = {
+        top: px(rect.top),
+        bottom: px(rect.bottom),
+        contentTop: px(slot.current?.getBoundingClientRect().top ?? rect.bottom),
+        groups,
+      }
       const stamp = JSON.stringify(layout)
       if (stamp !== published.current) {
         published.current = stamp
@@ -278,6 +509,7 @@ export function Browser() {
     dragFrame.current = 0
     const g = gesture.current
     if (!g) return
+    setDrop(undefined)
     g.button.style.removeProperty('transform')
     g.button.parentElement?.classList.remove('moving')
     if (g.drag) void host('tabPreview', true).catch(() => {})
@@ -285,7 +517,10 @@ export function Browser() {
   }
   useEffect(() => {
     function cancel(e: KeyboardEvent) {
-      if (e.key === 'Escape') cancelDrag()
+      if (e.key === 'Escape') {
+        cancelDrag()
+        pick([])
+      }
     }
     window.addEventListener('keydown', cancel)
     return () => {
@@ -296,13 +531,22 @@ export function Browser() {
   const button = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
-    const box = panel.current,
-      anchor = button.current
-    if (!shown || !menu || !box || !anchor) return
+    const box = popup ? context.current : section || suggesting ? flyout.current : panel.current,
+      anchor = suggesting ? input.current : section ? more.current : button.current
+    if (!shown || (!popup && !menu && !section && !suggesting) || !box || !anchor) return
     function place() {
       const rect = anchor!.getBoundingClientRect()
-      box!.style.top = rect.bottom + 6 + 'px'
-      box!.style.maxHeight = Math.max(80, innerHeight - rect.bottom - 16) + 'px'
+      if (popup) {
+        box!.style.left = Math.max(6, Math.min(popup.x, innerWidth - box!.offsetWidth - 6)) + 'px'
+        box!.style.top = Math.max(6, Math.min(popup.y, innerHeight - box!.offsetHeight - 6)) + 'px'
+      } else {
+        if (suggesting) {
+          box!.style.left = rect.left + 'px'
+          box!.style.width = Math.min(innerWidth - rect.left - 8, Math.max(260, rect.width)) + 'px'
+        }
+        box!.style.top = rect.bottom + 6 + 'px'
+        box!.style.maxHeight = Math.max(80, innerHeight - rect.bottom - 16) + 'px'
+      }
       const { left, top, right, bottom } = box!.getBoundingClientRect()
       const px = (n: number) => Math.round(n * devicePixelRatio)
       void host('extensionPanel', {
@@ -312,17 +556,23 @@ export function Browser() {
         h: px(bottom) - px(top),
       }).catch(() => {})
     }
+    const dismissAll = () => {
+      if (suggesting) edit(null)
+      sectionTo('')
+      setMenu(false)
+      openPopup(undefined)
+    }
     const outside = (e: PointerEvent) => {
-      if (!box.contains(e.target as Node) && !anchor.contains(e.target as Node)) setMenu(false)
+      if (!box.contains(e.target as Node) && !anchor.contains(e.target as Node)) dismissAll()
     }
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setMenu(false)
-        anchor.focus()
+        dismissAll()
+        if (!popup) anchor.focus()
       }
     }
     const dismiss = (e: Event) => {
-      if ((e as CustomEvent).detail.dismissExtensions) setMenu(false)
+      if ((e as CustomEvent).detail.dismissExtensions) dismissAll()
     }
     const observer = new ResizeObserver(place)
     observer.observe(box)
@@ -340,7 +590,7 @@ export function Browser() {
       window.removeEventListener('browserStatus', dismiss)
       void host('extensionPanel', null).catch(() => {})
     }
-  }, [shown, menu])
+  }, [shown, menu, popup, section, suggesting])
   useEffect(() => {
     if (!shown || localStorage.getItem('ely.pinsSeeded')) return
     void host('extensionPins', null)
@@ -426,7 +676,9 @@ export function Browser() {
   const bookmarks = pref.browserBookmarks
   const marked = bookmarks.some((b) => b.url === current?.url)
   function change(next: number, id = next === 1 ? video : active) {
-    showHistory(false)
+    pick([])
+    anchorTab.current = id
+    folded.delete(groupOf(id))
     selected = next
     if (next === 1) {
       companion = ''
@@ -451,8 +703,8 @@ export function Browser() {
     info[data.key] = data
     refresh()
   }
-  useSite(slot, active, shown && hasSearch && !history, receive, fail)
-  useSite(movie, companion || video, shown && (!!companion || hasLeft), receive, fail)
+  useSite(slot, active, shown && !!active && hasSearch, receive, fail)
+  useSite(movie, companion || video, shown && (!!companion || (hasLeft && !!video)), receive, fail)
   function newWindow() {
     if (!detached) {
       void host('openBrowser').catch((e) => fail(String(e)))
@@ -464,8 +716,11 @@ export function Browser() {
   }
   function newTab(yt = false, url = '') {
     const id = prefix + (yt ? 'youtube' : 'tab') + ++serial
-    ;(yt ? videos : tabs).push(id)
-    if (!yt && groupOf(key)) membership.set(id, groupOf(key))
+    const group = yt ? '' : groupOf(key)
+    if (group) {
+      tabs.splice(endOf(group), 0, id)
+      membership.set(id, group)
+    } else (yt ? videos : tabs).push(id)
     if (url) {
       info[id] = {
         key: id,
@@ -475,10 +730,11 @@ export function Browser() {
         forward: false,
       }
       refresh()
-      return
+      return id
     }
     change(yt ? 1 : 2, id)
     requestAnimationFrame(() => input.current?.focus())
+    return id
   }
   useEffect(() => {
     if (!shown) return
@@ -492,6 +748,10 @@ export function Browser() {
         input.current?.select()
       }
       if (letter === 'N') newWindow()
+      if (!source) {
+        if (letter === 'T') newTab(selected === 1)
+        return
+      }
       if (letter === 'Tab' || letter === 'PrevTab') {
         const list = source === video ? videos : tabs
         change(
@@ -506,6 +766,7 @@ export function Browser() {
       if (e.ctrlKey && e.key === 'Tab') {
         e.preventDefault()
         const list = selected === 1 ? videos : tabs
+        if (!list.length) return
         change(
           selected,
           list[(list.indexOf(key) + (e.shiftKey ? -1 : 1) + list.length) % list.length],
@@ -525,13 +786,13 @@ export function Browser() {
     window.addEventListener('keydown', keys)
     const update = (event: Event) => {
       const data = (event as CustomEvent).detail
+      if (data.visited) return
       if (data.transferred) {
         close(data.transferred, true)
         return
       }
-      if (detached && data.external) {
-        newTab(false, data.external)
-        change(2, tabs[tabs.length - 1])
+      if (data.external) {
+        change(2, newTab(false, data.external))
         return
       }
       if (data.slot !== undefined) {
@@ -589,6 +850,10 @@ export function Browser() {
     fail('')
     edit(null)
     input.current?.blur()
+    if (!key) {
+      if (action === 'go' && url) change(selected, newTab(selected === 1, url))
+      return
+    }
     void pageCommand(key, action, { url }).catch((e) => fail(String(e)))
   }
   function open(value: string) {
@@ -618,14 +883,14 @@ export function Browser() {
       list = yt ? videos : tabs
     const i = list.indexOf(id)
     if (i < 0) return
+    pick((prev) => prev.filter((t) => t !== id))
     list.splice(i, 1)
     if (!list.length && detached) {
       if (!moved) void pageCommand(id, 'close').catch(() => {})
       void host('closeBrowser').catch(() => {})
       return
     }
-    if (!list.length) list.push(prefix + (yt ? 'youtube' : 'tab') + ++serial)
-    const next = list[Math.min(i, list.length - 1)]
+    const next = list[Math.min(i, list.length - 1)] || ''
     if (video === id) video = next
     if (key === id) edit(null)
     const group = groupOf(id)
@@ -640,131 +905,247 @@ export function Browser() {
       } else if (id === companion) companion = replacement
       else active = replacement
     } else if (active === id) active = (group && groupTab(group)) || next
+    cleanGroups()
     delete info[id]
     if (!moved) void pageCommand(id, 'close').catch((e) => fail(String(e)))
     refresh()
+  }
+  function folder(group: string, index: number) {
+    const members = tabs.filter((t) => groupOf(t) === group)
+    const closed = folded.has(group)
+    const Arrow = closed ? ChevronRight : ChevronDown
+    const Glyph = closed ? Folder : FolderOpen
+    return (
+      <span
+        className="folderChip"
+        data-index={index}
+        data-folder={group}
+        data-target={drop?.folder === group || undefined}
+        data-before={(drop?.index === index && !drop.group) || undefined}
+        style={{ color: color(members[0]) }}
+        onContextMenu={(e) => options(e, members, group)}
+      >
+        <button
+          title={closed ? 'Expand group' : 'Collapse group'}
+          aria-expanded={!closed}
+          onClick={() => toggleFolder(group)}
+        >
+          <Arrow />
+          <Glyph />
+        </button>
+        {renaming === group ? (
+          <input
+            autoFocus
+            aria-label="Group name"
+            maxLength={48}
+            defaultValue={label(group)}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') {
+                e.currentTarget.value = label(group)
+                e.currentTarget.blur()
+              }
+            }}
+            onBlur={(e) => {
+              names.set(group, e.currentTarget.value.trim() || 'Untitled')
+              rename('')
+            }}
+          />
+        ) : (
+          <button
+            className="folderLabel"
+            title={label(group)}
+            onClick={() => change(2, groupTab(group))}
+            onDoubleClick={() => rename(group)}
+          >
+            {label(group)}
+          </button>
+        )}
+        <small>{members.length}</small>
+      </span>
+    )
   }
   function strip(yt: boolean) {
     const Icon = yt ? Youtube : Globe
     return (
       <div className="siteTabs" data-video={yt}>
+        {!(yt ? videos : tabs).length && (
+          <button title={yt ? 'YouTube home' : 'Web home'} onClick={() => change(yt ? 1 : 2)}>
+            <House />
+          </button>
+        )}
         {(yt ? videos : tabs).map((id, index) => (
-          <div
-            key={id}
-            data-focused={companion && key === id ? true : undefined}
-            style={groupOf(id) ? { borderBottom: '3px solid ' + color(id) } : undefined}
-            onContextMenu={
-              !yt
-                ? (e) => {
-                    e.preventDefault()
-                    change(2, id)
-                    setOrganize(true)
-                  }
-                : undefined
-            }
-            data-insert={
-              slotMark?.video === yt
-                ? slotMark.slot === index
-                  ? 'before'
-                  : slotMark.slot === index + 1 && index === (yt ? videos : tabs).length - 1
-                    ? 'after'
-                    : undefined
-                : undefined
-            }
-            onAuxClick={(e) => {
-              if (e.button === 1) close(id)
-            }}
-            className={
-              ((yt ? video : active) === id || companion === id) && (yt ? hasLeft : hasSearch)
-                ? 'chosen'
-                : ''
-            }
-          >
-            <button
-              draggable={false}
-              onPointerDown={(e) => {
-                if (e.button !== 0) return
-                e.currentTarget.setPointerCapture(e.pointerId)
-                gesture.current = {
-                  id,
-                  x: e.clientX,
-                  y: e.clientY,
-                  drag: false,
-                  button: e.currentTarget,
-                }
-              }}
-              onPointerMove={(e) => {
-                const g = gesture.current
-                if (!g || g.id !== id) return
-                const dx = e.clientX - g.x,
-                  dy = e.clientY - g.y
-                if (!g.drag && Math.hypot(dx, dy) < 6) return
-                if (
-                  detached &&
-                  (tabs.length === 1 ||
-                    e.clientY < -10 ||
-                    e.clientY > (bar.current?.getBoundingClientRect().bottom ?? 50) + 10 ||
-                    e.clientX < -10 ||
-                    e.clientX > innerWidth + 10)
-                ) {
-                  cancelDrag()
-                  e.currentTarget.releasePointerCapture(e.pointerId)
-                  if (tabs.length === 1) frame('windowDrag', [id])
-                  else void detach(id)
-                  return
-                }
-                g.drag = true
-                g.button.parentElement?.classList.add('moving')
-                g.button.style.transform = 'translateX(' + dx + 'px)'
-                if (!dragFrame.current)
-                  dragFrame.current = requestAnimationFrame(() => {
-                    dragFrame.current = 0
-                    void host('tabPreview', {}).catch(() => {})
-                  })
-              }}
-              onPointerUp={(e) => {
-                if (!gesture.current) return
-                const drag = gesture.current.drag
-                cancelDrag()
-                if (drag) {
-                  e.preventDefault()
-                  void detach(id)
-                } else if (e.button === 0) change(yt ? 1 : 2, id)
-              }}
-              onLostPointerCapture={cancelDrag}
-              title={
-                (groupOf(id) ? groupOf(id) + ' \u00b7 ' : '') + (info[id]?.title || 'Untitled tab')
+          <Fragment key={id}>
+            {!yt &&
+              groupOf(id) &&
+              groupOf(tabs[index - 1]) !== groupOf(id) &&
+              folder(groupOf(id), index)}
+            <div
+              data-index={index}
+              data-group={groupOf(id)}
+              data-folded={folded.has(groupOf(id)) || undefined}
+              data-picked={(!yt && picked.includes(id)) || undefined}
+              data-focused={companion && key === id ? true : undefined}
+              style={groupOf(id) ? { borderBottom: '3px solid ' + color(id) } : undefined}
+              onContextMenu={
+                !yt
+                  ? (e) => {
+                      options(e, picked.includes(id) ? picked : [id])
+                    }
+                  : undefined
               }
-              onClick={(e) => {
-                if (e.detail === 0) change(yt ? 1 : 2, id)
+              data-insert={
+                !yt && drop
+                  ? drop.folder
+                    ? undefined
+                    : drop.index === index && (drop.group || !groupOf(id))
+                      ? 'before'
+                      : drop.index === index + 1 &&
+                          (drop.index === tabs.length || drop.group !== groupOf(tabs[index + 1]))
+                        ? 'after'
+                        : undefined
+                  : slotMark?.video === yt
+                    ? slotMark.slot === index
+                      ? 'before'
+                      : slotMark.slot === index + 1 && index === (yt ? videos : tabs).length - 1
+                        ? 'after'
+                        : undefined
+                    : undefined
+              }
+              onAuxClick={(e) => {
+                if (e.button === 1) close(id)
               }}
+              className={
+                ((yt ? video : active) === id || companion === id) && (yt ? hasLeft : hasSearch)
+                  ? 'chosen'
+                  : ''
+              }
             >
-              {info[id]?.url === home ? <House /> : <Icon />}
-              {info[id]?.title || (yt ? 'YouTube' : 'New tab')}
-            </button>
-            {(info[id]?.playing || info[id]?.muted) && (
               <button
-                className="tabSpeaker"
-                title={info[id].muted ? 'Unmute tab' : 'Mute tab'}
-                aria-pressed={!!info[id].muted}
-                onClick={() => {
-                  void pageCommand(id, 'mute', {
-                    muted: !info[id].muted,
-                  }).catch((e) => fail(String(e)))
+                draggable={false}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                  gesture.current = {
+                    id,
+                    x: e.clientX,
+                    y: e.clientY,
+                    drag: false,
+                    button: e.currentTarget,
+                  }
+                }}
+                onPointerMove={(e) => {
+                  const g = gesture.current
+                  if (!g || g.id !== id) return
+                  const dx = e.clientX - g.x,
+                    dy = e.clientY - g.y
+                  if (!g.drag && Math.hypot(dx, dy) < 6) return
+                  if (
+                    detached &&
+                    (tabs.length === 1 ||
+                      e.clientY < -10 ||
+                      e.clientY > (bar.current?.getBoundingClientRect().bottom ?? 50) + 10 ||
+                      e.clientX < -10 ||
+                      e.clientX > innerWidth + 10)
+                  ) {
+                    cancelDrag()
+                    e.currentTarget.releasePointerCapture(e.pointerId)
+                    if (tabs.length === 1) frame('windowDrag', [id])
+                    else void detach(id)
+                    return
+                  }
+                  g.drag = true
+                  g.button.parentElement?.classList.add('moving')
+                  g.button.style.transform = 'translateX(' + dx + 'px)'
+                  if (!yt) {
+                    const list = g.button.closest<HTMLElement>('.siteTabs')!
+                    if (e.clientX < list.getBoundingClientRect().left + 18) list.scrollLeft -= 12
+                    if (e.clientX > list.getBoundingClientRect().right - 18) list.scrollLeft += 12
+                    const dest = destination(list, e.clientX, e.clientY)
+                    setDrop(dest)
+                    if (dest) return
+                  }
+                  if (!dragFrame.current)
+                    dragFrame.current = requestAnimationFrame(() => {
+                      dragFrame.current = 0
+                      void host('tabPreview', {}).catch(() => {})
+                    })
+                }}
+                onPointerUp={(e) => {
+                  if (!gesture.current) return
+                  const drag = gesture.current.drag
+                  cancelDrag()
+                  if (drag) {
+                    e.preventDefault()
+                    const dest =
+                      !yt &&
+                      destination(
+                        e.currentTarget.closest<HTMLElement>('.siteTabs')!,
+                        e.clientX,
+                        e.clientY,
+                      )
+                    if (dest) {
+                      moveTabs(picked.includes(id) ? picked : [id], dest)
+                      change(2, id)
+                    } else void detach(id)
+                  } else if (e.button === 0) {
+                    if (yt) change(1, id)
+                    else selectTab(id, e.ctrlKey || e.metaKey, e.shiftKey)
+                  }
+                }}
+                onLostPointerCapture={cancelDrag}
+                title={
+                  (groupOf(id) ? label(groupOf(id)) + ' \u00b7 ' : '') +
+                  (info[id]?.title || 'Untitled tab')
+                }
+                onClick={(e) => {
+                  if (e.detail === 0) change(yt ? 1 : 2, id)
                 }}
               >
-                {info[id].muted ? <VolumeX /> : <Volume2 />}
+                {info[id]?.url === home ? (
+                  <House />
+                ) : info[id]?.favicon ? (
+                  <img
+                    className="tabIcon"
+                    alt=""
+                    width="16"
+                    height="16"
+                    draggable={false}
+                    src={info[id].favicon}
+                  />
+                ) : (
+                  <Icon />
+                )}
+                {info[id]?.title || (yt ? 'YouTube' : 'New tab')}
               </button>
-            )}
+              {(info[id]?.playing || info[id]?.muted) && (
+                <button
+                  className="tabSpeaker"
+                  title={info[id].muted ? 'Unmute tab' : 'Mute tab'}
+                  aria-pressed={!!info[id].muted}
+                  onClick={() => {
+                    void pageCommand(id, 'mute', {
+                      muted: !info[id].muted,
+                    }).catch((e) => fail(String(e)))
+                  }}
+                >
+                  {info[id].muted ? <VolumeX /> : <Volume2 />}
+                </button>
+              )}
 
-            <button title="Close tab" onClick={() => close(id)}>
-              <X />
-            </button>
-          </div>
+              <button title="Close tab" onClick={() => close(id)}>
+                <X />
+              </button>
+            </div>
+          </Fragment>
         ))}
-        <button title={yt ? 'New YouTube tab' : 'New tab'} onClick={() => newTab(yt)}>
-          <Plus />
-        </button>
+        {!!(yt ? videos : tabs).length && (
+          <button title={yt ? 'New YouTube tab' : 'New tab'} onClick={() => newTab(yt)}>
+            <Plus />
+          </button>
+        )}
       </div>
     )
   }
@@ -779,7 +1160,11 @@ export function Browser() {
         className="browserToolbar"
         ref={bar}
         onPointerDown={(e) => {
-          if (!detached || e.button !== 0 || (e.target as Element).closest('button,.siteTabs>div'))
+          if (
+            !detached ||
+            e.button !== 0 ||
+            (e.target as Element).closest('button,input,.folderChip,.siteTabs>div')
+          )
             return
           const x = e.clientX,
             y = e.clientY
@@ -800,7 +1185,8 @@ export function Browser() {
           }
         }}
         onDoubleClick={(e) => {
-          if (detached && !(e.target as Element).closest('button,.siteTabs>div')) frame('maximize')
+          if (detached && !(e.target as Element).closest('button,input,.folderChip,.siteTabs>div'))
+            frame('maximize')
         }}
       >
         {!detached && (
@@ -826,43 +1212,13 @@ export function Browser() {
           </>
         )}
         {strip(false)}
-        {hasSearch && (
-          <button
-            title="Tab groups"
-            aria-expanded={organize}
-            onClick={() => {
-              if (selected !== 2) change(2)
-              setOrganize(!organize)
-            }}
-          >
-            <FolderPlus />
+        {companion && (
+          <button title="Exit split" onClick={() => pair('')}>
+            <Columns2 />
           </button>
         )}
         <button title="New window (Ctrl+N)" onClick={newWindow}>
           <PanelsTopLeft />
-        </button>
-        <div className="extPins" aria-label="Pinned extensions">
-          {pins.map((id) => {
-            const ext = extensions.find((x) => x.id === id)
-            return (
-              ext?.enabled && (
-                <button title={ext.name} key={id} onClick={() => launch(ext)}>
-                  {extensionIcon(ext)}
-                </button>
-              )
-            )
-          })}
-        </div>
-        <button
-          ref={button}
-          title="Extensions"
-          aria-expanded={menu}
-          onClick={() => {
-            find('')
-            setMenu(!menu)
-          }}
-        >
-          <Puzzle />
         </button>
         {detached && (
           <div className="captionButtons">
@@ -878,79 +1234,77 @@ export function Browser() {
           </div>
         )}
       </div>
-      {selected === 2 && (organize || groups.length > 0) && (
-        <div className="groupRow">
-          {groups.map((group) => (
-            <button
-              key={group}
-              title={group}
-              style={{ borderColor: color(groupTab(group)) }}
-              aria-pressed={groupOf(key) === group}
-              onClick={() => change(2, groupTab(group))}
-            >
-              {group} &middot; {tabs.filter((t) => groupOf(t) === group).length}
-            </button>
-          ))}
-          {groupOf(key) && groups.length > 1 && (
-            <label>
-              <Columns2 size={15} /> Split with
-              <select
-                aria-label="Split with"
-                value={companion ? groupOf(focusLeft ? active : companion) : ''}
-                onChange={(e) => pair(e.target.value)}
-              >
-                <option value="">Off</option>
-                {groups
-                  .filter((g) => g !== groupOf(key))
-                  .map((g) => (
-                    <option key={g}>{g}</option>
-                  ))}
-              </select>
-            </label>
-          )}
-          {companion && <button onClick={() => pair('')}>Exit split</button>}
-        </div>
-      )}
-      {selected === 2 && organize && (
-        <form
-          className="groupRow"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (name.trim()) assign(name.trim())
+      {popup && (
+        <aside
+          className="tabOptions"
+          ref={context}
+          aria-label="Tab options"
+          role="menu"
+          onClick={(e) => {
+            if ((e.target as Element).closest('button')) openPopup(undefined)
           }}
         >
-          <label>
-            Move tab to
-            <select
-              aria-label="Move tab to"
-              value={groupOf(key)}
-              onChange={(e) => assign(e.target.value)}
-            >
-              <option value="">Ungrouped</option>
-              {groups.map((g) => (
-                <option key={g}>{g}</option>
+          <small>
+            {popup.folder
+              ? label(popup.folder)
+              : popup.ids.length === 1
+                ? 'Tab options'
+                : popup.ids.length + ' tabs selected'}
+          </small>
+          {popup.folder && (
+            <>
+              <button onClick={() => rename(popup.folder!)}>Rename group</button>
+              <button onClick={() => toggleFolder(popup.folder!)}>
+                {folded.has(popup.folder) ? 'Expand' : 'Collapse'} group
+              </button>
+            </>
+          )}
+          {!popup.folder && (
+            <button onClick={() => assign('', true)}>
+              <FolderPlus /> Add to group
+            </button>
+          )}
+          {groups
+            .filter((g) => popup.ids.some((id) => groupOf(id) !== g))
+            .map((g) => (
+              <button key={g} onClick={() => assign(g)}>
+                <Folder style={{ color: color(groupTab(g)) }} />
+                Add to {label(g)}
+              </button>
+            ))}
+          {popup.ids.some((id) => groupOf(id)) && (
+            <button onClick={() => assign('')}>
+              {popup.folder ? 'Ungroup tabs' : 'Remove from group'}
+            </button>
+          )}
+          {contextGroup &&
+            groups
+              .filter((g) => g !== contextGroup)
+              .map((g) => (
+                <button key={g} onClick={() => pair(g)}>
+                  <Columns2 />
+                  Split with {label(g)}
+                </button>
               ))}
-            </select>
-          </label>
-          <input
-            aria-label="New group name"
-            placeholder="New group name"
-            maxLength={32}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button disabled={!name.trim()}>Create group</button>
-          <button type="button" title="Done" onClick={() => setOrganize(false)}>
-            <X size={15} />
+          {companion && <button onClick={() => pair('')}>Exit split</button>}
+          <hr />
+          <button onClick={() => popup.ids.forEach((id) => close(id))}>
+            <X />
+            {popup.folder
+              ? 'Close group'
+              : popup.ids.length > 1
+                ? 'Close selected tabs'
+                : 'Close tab'}
           </button>
-        </form>
+        </aside>
       )}
       {
         <form
           className="addressBar"
           onSubmit={(e) => {
             e.preventDefault()
-            open(draft ?? (atHome ? '' : (current?.url ?? '')))
+            if (suggesting && choices[highlight]) choose(choices[highlight])
+            else open(draft ?? (atHome ? '' : (current?.url ?? '')))
           }}
         >
           <button type="button" title="Back" disabled={!current?.back} onClick={() => run('back')}>
@@ -976,6 +1330,11 @@ export function Browser() {
           </button>
           <input
             ref={input}
+            role="combobox"
+            aria-expanded={suggesting}
+            aria-controls="addressResults"
+            aria-autocomplete="list"
+            aria-activedescendant={highlight >= 0 ? 'choice' + highlight : undefined}
             aria-label="Address or search"
             spellCheck={false}
             placeholder={selected === 1 ? 'Search YouTube' : 'Search or enter a web address'}
@@ -985,61 +1344,240 @@ export function Browser() {
             onBlur={() => edit(null)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') e.currentTarget.blur()
+              if (suggesting && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                e.preventDefault()
+                const next =
+                  e.key === 'ArrowDown'
+                    ? highlight >= choices.length - 1
+                      ? -1
+                      : highlight + 1
+                    : highlight < 0
+                      ? choices.length - 1
+                      : highlight - 1
+                highlightAt(next)
+                document.getElementById('choice' + next)?.scrollIntoView({ block: 'nearest' })
+              }
+              if (suggesting && e.key === 'Tab' && choices.length) {
+                e.preventDefault()
+                edit(choices[highlight < 0 ? 0 : highlight].url)
+              }
             }}
           />
           <button title="Go" onMouseDown={(e) => e.preventDefault()}>
             <Search />
           </button>
+          <div className="extPins" aria-label="Pinned extensions">
+            {pins.map((id) => {
+              const ext = extensions.find((x) => x.id === id)
+              return (
+                ext?.enabled && (
+                  <button type="button" title={ext.name} key={id} onClick={() => launch(ext)}>
+                    {extensionIcon(ext)}
+                  </button>
+                )
+              )
+            })}
+          </div>
           <button
             type="button"
-            title={marked ? 'Remove bookmark' : 'Bookmark page'}
-            aria-pressed={marked}
-            disabled={atHome || !current?.url?.startsWith('http')}
-            onClick={() =>
-              storeBookmarks({
-                browserBookmarks: marked
-                  ? bookmarks.filter((b) => b.url !== current.url)
-                  : [...bookmarks, { url: current.url, title: current.title || current.url }],
-              })
-            }
+            ref={button}
+            title="Extensions"
+            aria-expanded={menu}
+            onClick={() => {
+              openPopup(undefined)
+              find('')
+              setMenu(!menu)
+            }}
           >
-            <Star fill={marked ? 'currentColor' : 'none'} />
+            <Puzzle />
           </button>
-          {selected === 2 && imported > 0 && (
-            <>
-              <button
-                type="button"
-                title="Browsing history"
-                aria-pressed={history}
-                onClick={() => showHistory(!history)}
-              >
-                History
-              </button>
-            </>
-          )}
-          {bookmarks.length > 0 && (
-            <select aria-label="Bookmarks" value="" onChange={(e) => run('go', e.target.value)}>
-              <option disabled value="">
-                Bookmarks
-              </option>
-              {bookmarks.map((b) => (
-                <option key={b.url} value={b.url}>
-                  {b.title}
-                </option>
-              ))}
-            </select>
-          )}
-          <Shield aria-label="Tracker protection" />{' '}
+          <button
+            ref={more}
+            type="button"
+            title="Browser menu"
+            aria-expanded={!!section}
+            onClick={() => {
+              setMenu(false)
+              openPopup(undefined)
+              sectionTo(section ? '' : 'main')
+            }}
+          >
+            <Menu />
+          </button>
         </form>
       }
-      {history && selected === 2 && (
-        <ImportedHistory
-          exit={() => showHistory(false)}
-          open={(url) => {
-            showHistory(false)
-            requestAnimationFrame(() => requestAnimationFrame(() => run('go', url)))
-          }}
-        />
+      {suggesting && (
+        <aside
+          ref={flyout}
+          className="browserFlyout addressResults"
+          id="addressResults"
+          role="listbox"
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <button role="option" aria-selected={highlight === -1} onClick={() => open(query)}>
+            <Search />
+            <span>{query}</span>
+            <small>{selected === 1 ? 'YouTube' : 'Go or search'}</small>
+          </button>
+          {choices.map((item, i) => (
+            <button
+              key={item.url}
+              id={'choice' + i}
+              role="option"
+              aria-selected={highlight === i}
+              onClick={() => choose(item)}
+            >
+              {item.kind === 'Bookmark' ? <Star /> : <History />}
+              <span>
+                {item.title}
+                <small>{item.url}</small>
+              </span>
+              <small>{item.kind}</small>
+            </button>
+          ))}
+        </aside>
+      )}
+      {section && (
+        <aside ref={flyout} className="browserFlyout" aria-label="Browser options">
+          {section === 'main' ? (
+            <>
+              <button
+                onClick={() => {
+                  sectionTo('')
+                  newTab(selected === 1)
+                }}
+              >
+                <Plus />
+                New tab <kbd>Ctrl+T</kbd>
+              </button>
+              <button
+                onClick={() => {
+                  sectionTo('')
+                  newWindow()
+                }}
+              >
+                <PanelsTopLeft />
+                New window <kbd>Ctrl+N</kbd>
+              </button>
+              <hr />
+              <button title="Browsing history" onClick={() => sectionTo('history')}>
+                <History />
+                History
+                <ChevronRight />
+              </button>
+              <button title="Bookmarks" onClick={() => sectionTo('bookmarks')}>
+                <Star />
+                Bookmarks
+                <ChevronRight />
+              </button>
+              <button
+                onClick={() => {
+                  sectionTo('')
+                  setMenu(true)
+                }}
+              >
+                <Puzzle />
+                Extensions
+              </button>
+              <button onClick={() => sectionTo('settings')}>
+                <Settings />
+                Settings
+                <ChevronRight />
+              </button>
+            </>
+          ) : (
+            <>
+              <button onClick={() => sectionTo('main')}>
+                <ArrowLeft />
+                {section === 'bookmarks'
+                  ? 'Bookmarks'
+                  : section === 'history'
+                    ? 'History'
+                    : 'Settings'}
+              </button>
+              <hr />
+              {section === 'bookmarks' && (
+                <>
+                  <button
+                    type="button"
+                    title={marked ? 'Remove bookmark' : 'Bookmark page'}
+                    aria-pressed={marked}
+                    disabled={atHome || !current?.url?.startsWith('http')}
+                    onClick={() =>
+                      storeBookmarks({
+                        browserBookmarks: marked
+                          ? bookmarks.filter((b) => b.url !== current.url)
+                          : [
+                              ...bookmarks,
+                              { url: current.url, title: current.title || current.url },
+                            ],
+                      })
+                    }
+                  >
+                    <Star />
+                    {marked ? 'Remove bookmark' : 'Bookmark page'}
+                  </button>
+
+                  {bookmarks.map((b) => (
+                    <button
+                      key={b.url}
+                      title={b.url}
+                      onClick={() => {
+                        sectionTo('')
+                        open(b.url)
+                      }}
+                    >
+                      <Globe />
+                      <span>
+                        {b.title}
+                        <small>{b.url}</small>
+                      </span>
+                    </button>
+                  ))}
+                </>
+              )}
+              {section === 'history' && (
+                <ImportedHistory
+                  exit={() => sectionTo('')}
+                  open={(url) => {
+                    sectionTo('')
+                    open(url)
+                  }}
+                />
+              )}
+              {section === 'settings' && (
+                <>
+                  <button
+                    onClick={() => {
+                      sectionTo('')
+                      if (detached) void host('manageExtensions')
+                      else {
+                        s.settingsTab = 'Interface'
+                        s.settings = true
+                        redraw()
+                      }
+                    }}
+                  >
+                    <Settings2 />
+                    Browser settings
+                  </button>
+                  <button
+                    onClick={() => {
+                      localStorage.removeItem(recentKey)
+                      sectionTo('')
+                    }}
+                  >
+                    <History />
+                    Clear recent E.L.Y history
+                  </button>
+                  <small>
+                    <Shield /> Tracker protection is on. Address suggestions use local data.
+                  </small>
+                </>
+              )}
+            </>
+          )}
+        </aside>
       )}
       {error && <span role="status">{error}</span>}
       <div className="browserMain">
@@ -1049,9 +1587,25 @@ export function Browser() {
           }
         >
           <div className="leftSite">
-            <div className="siteViewport" ref={movie} />
+            <div className="siteViewport" ref={movie}>
+              {hasLeft && !video && !companion && (
+                <div className="emptyBrowser">
+                  <button title="New YouTube tab" onClick={() => newTab(true)}>
+                    <Plus /> New YouTube tab
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
-          <div className="siteViewport" ref={slot} />
+          <div className="siteViewport" ref={slot}>
+            {hasSearch && !active && (
+              <div className="emptyBrowser">
+                <button title="New tab" onClick={() => newTab()}>
+                  <Plus /> New tab
+                </button>
+              </div>
+            )}
+          </div>
         </div>
         {menu && (
           <aside ref={panel} className="extMenu" aria-label="Extensions">
@@ -1147,9 +1701,10 @@ function ImportedHistory({ open, exit }: { open: (value: string) => void; exit: 
     let closed = false
     setBusy(true)
     const timer = setTimeout(() => {
-      void host('browserImport', { query, offset })
+      const local = matches(query, recentVisits()) as Visit[]
+      void host('browserImport', { query, offset: Math.max(0, offset - local.length) })
         .then((rows) => {
-          if (!closed) setRows(rows || [])
+          if (!closed) setRows([...local.slice(offset), ...(rows || [])].slice(0, 51))
         })
         .catch((e) => {
           if (!closed) fail(String(e))

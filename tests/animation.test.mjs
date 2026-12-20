@@ -20,7 +20,12 @@ test('six dedicated views share eight stride phases and a separate overhead cycl
       assert.equal(spriteFrame(d, true, step, -1), 104 + k)
     }
     assert.equal(spriteFrame(d, true, -1, -1), 100)
-    assert.equal(spriteFrame(d, true, -1, 1), 101)
+    assert.equal(spriteFrame(d, true, -1, 1), 112+d)
+    for(const over of [true,false]){
+      const pose=sleepTransform(0,over,d*Math.PI/3,1.35,d)
+      assert.equal(pose.rotation,0)
+      assert.equal(pose.size,1.55)
+    }
     assert.equal(spriteFrame(d, true, -1, 2), 102)
     assert.equal(spriteFrame(d, true, -1, 3), 103)
   }

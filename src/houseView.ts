@@ -550,7 +550,7 @@ export function openHouse(
       const atRest = !point && !walking && (!selected || pitch > 1.19)
       const asleep = atRest && p.pose === 'Sleeping'
       const overhead = pitch > 1.19
-      const dir = selected && !walking ? 0 : facing(asleep ? p.home.heading : heading, angle)
+      const dir = selected && !walking && !asleep ? 0 : facing(asleep ? p.home.heading : heading, angle)
       const action =
         (selected || (speaking && !overhead)) && !walking && !asleep
           ? 0
@@ -615,7 +615,7 @@ export function openHouse(
         const pose = sleepTransform(i, overhead, p.home.heading - angle, pitch, dir)
         sprite.center.set(pose.x, pose.y)
         sprite.material.rotation = pose.rotation
-        sprite.scale.setScalar(pose.size * 0.92)
+        sprite.scale.setScalar(pose.size)
         sprite.position.set(
           loc.x + Math.sign(loc.x) * 0.56,
           loc.y + 1.02 + 0.39 * Math.cos(pitch) + (reduced ? 0 : 0.009 * Math.sin(time * 1.65 + i)),

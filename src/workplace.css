@@ -775,3 +775,25 @@
 .estateTools button{min-height:26px}
 .houseScene .residentHit:has(em:not(:empty)){z-index:3;overflow:visible}
 .houseScene .residentHit em{max-width:min(215px,50vw);line-height:1.34;text-align:left;left:50%;transform:translateX(-50%);white-space:normal;overflow:visible}
+
+.housePanel .delivery summary b {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:5px}
+.delivery time {float:right;color:var(--muted);font-size:11px}
+.delivery [data-status] {margin-left:6px;color:var(--accent)}
+.delivery [data-status="Failed"],.delivery [data-status="Disconnected"] {color:#ff967c}
+.delivery p {white-space:pre-wrap;overflow-wrap:anywhere}
+.delivery button {display:inline-flex;align-items:center;gap:6px;color:var(--accent);overflow-wrap:anywhere}
+.delivery small {display:block;overflow-wrap:anywhere;color:var(--muted)}
+
+.houseHead .projectPick{display:flex;min-width:0;align-items:center;gap:6px;max-width:42%;padding:6px 9px;border:1px solid var(--line);border-radius:8px}
+.projectPick svg{flex:none}
+.projectPick span,.housePageTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.houseHead button[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+
+.housePanel .inboxSearch {width:min(100%,420px);padding:8px 12px;border:1px solid var(--line);border-radius:8px}
+.housePanel .delivery summary{display:grid;grid-template-columns:auto auto 1fr;gap:6px 10px;align-items:center}
+.housePanel .delivery summary b{grid-column:1/-1;font-weight:500}
+.housePanel .delivery time{text-align:right}
+.housePanel .delivery button{display:inline-flex;border:1px solid var(--line);border-radius:7px;padding:6px 10px;margin:6px 5px 0 0}
+.housePanel .delivery button:hover{background:var(--tint)}
+.housePanel .delivery small{margin-top:7px}
+.housePanel .delivery small:empty,.housePanel .delivery p:empty{display:none}

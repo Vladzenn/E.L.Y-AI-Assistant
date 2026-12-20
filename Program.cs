@@ -468,6 +468,8 @@ sealed partial class Desktop : Form
                 case "browserImport": value=await ImportedBrowserData(msg.GetProperty("data")); break;
                 case "browser": value=await BrowserCommand(msg.GetProperty("data")); break;
                 case "outputPeak": value=meter.Read(); break;
+                case "priorityVoice": await SavePriorityVoice(msg.GetProperty("data"));break;
+                case "priorityPreview": PreviewPriority(msg.GetProperty("data"));break;
                 case "messengerWatch": await ConfigureWatch(msg.GetProperty("data")); break;
                 case "messengerTest": PlayMessageSound(msg.GetProperty("data").GetInt32()); break;
                 case "messengerPoll": value=await MessengerSnapshot(msg.GetProperty("data"),true);break;
@@ -555,6 +557,22 @@ sealed partial class Desktop : Form
                 case "dictationKey":
                     if (!testInstance) dictation.Bind(msg.GetProperty("data").GetString() ?? "");
                     break;
+                case "workFiles":{
+                    var payload=msg.GetProperty("data");
+                    var root=Field(payload,"folder");
+                    var files=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach(var item in payload.GetProperty("paths").EnumerateArray().Take(100)){
+                        var path=item.GetString();
+                        if(string.IsNullOrWhiteSpace(path)||path.Any(char.IsControl)||path.Contains('"')||path.StartsWith(@"\\")||path.StartsWith("//"))continue;
+                        try{
+                            var full=Path.IsPathFullyQualified(path)?Path.GetFullPath(path):Path.GetFullPath(path,root);
+                            if(!System.Text.RegularExpressions.Regex.IsMatch(full,@"^[A-Za-z]:[\\/]")||full.AsSpan(2).Contains(':'))continue;
+                            if(File.Exists(full))files.Add(full);
+                        }catch(Exception ex) when(ex is ArgumentException or IOException or NotSupportedException){}
+                    }
+                    value=files;
+                    break;
+                }
                 case "openLink":
                     var link = msg.GetProperty("data").GetString() ?? "";
                     if (link.Any(char.IsControl)) throw new ArgumentException("Invalid link.");

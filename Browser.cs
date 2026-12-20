@@ -258,7 +258,7 @@ sealed partial class Desktop
             base.WndProc(ref m);
         }
     }
-    record DragTab(string Key,string Group,string Url);
+    record DragTab(string Key,string Group,string Url,string GroupName="");
     void BeginWindowDrag(BrowserFrame win,DragTab[] tabs){
         // Enter the modal Windows move loop outside WebView2's message callback.
         win.BeginInvoke(new Action(async ()=>{
@@ -290,7 +290,7 @@ sealed partial class Desktop
                         view.CoreWebView2.Navigate(SiteAddress(tab.Url,key)?tab.Url:StartUrl);
                     }
                     if(floating.GetValueOrDefault(key)!=win)continue;
-                    MovePage(key,view,target.win,target.video,index++,tab.Group);
+                    MovePage(key,view,target.win,target.video,index++,tab.Group,tab.GroupName);
                     SendStrip(win,new{browserStatus=new{transferred=key}});
                 }
                 if(!win.IsDisposed && !floating.ContainsValue(win) && tabs.Length==1)win.Close();
@@ -308,13 +308,13 @@ sealed partial class Desktop
         indicator=slot;
         if(slot.win!=null)SendStrip(slot.win,new{browserStatus=new{slot=slot.index,slot.video}});
     }
-    void MovePage(string key,WebView2 view,Form target,bool video,int index,string group=""){
+    void MovePage(string key,WebView2 view,Form target,bool video,int index,string group="",string groupName=""){
         view.Visible=false;
         if(target==this)floating.Remove(key);else floating[key]=target;
         target.Controls.Add(view);
         SleepLater(key,view);
         var page=view.CoreWebView2;
-        SendStrip(target,new{browserStatus=new{key,redock=true,index,video,group,url=page.Source,title=page.DocumentTitle,
+        SendStrip(target,new{browserStatus=new{key,redock=true,index,video,group,groupName,favicon=favicons.GetValueOrDefault(view),url=page.Source,title=page.DocumentTitle,
             playing=page.IsDocumentPlayingAudio,muted=page.IsMuted,back=page.CanGoBack,forward=page.CanGoForward}});
         target.Activate();
     }
@@ -418,6 +418,8 @@ sealed partial class Desktop
             chrome.NavigationStarting+=(_,e)=>e.Cancel=e.Uri!=url;
             chrome.NewWindowRequested+=(_,e)=>e.Handled=true;
             chrome.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
+            // Keep the source page in place until React has laid out the new window.
+            var layoutReady=new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
             chrome.WebMessageReceived+=async (_,e)=>{
                 if(e.Source!=url || win.IsDisposed)return;
                 string? id=null;
@@ -430,10 +432,14 @@ sealed partial class Desktop
                         case "browser":result=await BrowserCommand(data,win);break;
                         case "browserImport":result=await ImportedBrowserData(data);break;
                         case "extensionTools":result=await ExtensionTools(data);break;
-                        case "windowDrag":BeginWindowDrag(win,data.EnumerateArray().Select(x=>new DragTab(Field(x,"id"),Field(x,"group"),Field(x,"url"))).ToArray());break;
+                        case "windowDrag":BeginWindowDrag(win,data.EnumerateArray().Select(x=>new DragTab(Field(x,"id"),Field(x,"group"),Field(x,"url"),Field(x,"groupName"))).ToArray());break;
                         case "minimize":win.WindowState=FormWindowState.Minimized;break;
                         case "maximize":win.WindowState=win.WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;break;
-                        case "tabStrip":RegisterStrip(win,data);break;
+                        case "tabStrip":
+                            RegisterStrip(win,data);
+                            if(data.ValueKind==JsonValueKind.Object && data.TryGetProperty("contentTop",out var top))
+                                layoutReady.TrySetResult(top.GetInt32());
+                            break;
                         case "tabPreview":DragFeedback(data);break;
                         case "extensionPanel":ExtensionPanel(win,ui,data);break;
                         case "extensionPins":result=await InitialPins();break;
@@ -446,6 +452,12 @@ sealed partial class Desktop
                     if(!win.IsDisposed)chrome.PostWebMessageAsJson(JsonSerializer.Serialize(new{id,error=new{message=ex.Message}}));
                 }
             };
+            chrome.Navigate(url);
+            var contentTop=0;
+            if(follow){
+                contentTop=await layoutReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                if(view.IsDisposed || previous?.IsDisposed==true)throw new InvalidOperationException("Tab closed during drag.");
+            }
             shells[win]=(ui,prefix);
             floating[key]=win;
             view.Visible=false;
@@ -455,11 +467,10 @@ sealed partial class Desktop
                 foreach(var k in floating.Where(p=>p.Value==win).Select(p=>p.Key).ToArray())ClosePage(k);
                 if(browserOnly)BeginInvoke(new Action(ExitBrowserIfIdle));
             };
-            chrome.Navigate(url);
             if(follow){
                 var mouse=Cursor.Position;
                 win.Location=new Point(mouse.X-90,mouse.Y-24);
-                view.Bounds=new Rectangle(0,96,win.ClientSize.Width,win.ClientSize.Height-96);
+                view.Bounds=new Rectangle(0,contentTop,win.ClientSize.Width,win.ClientSize.Height-contentTop);
                 view.BringToFront();
                 WakePage(key,view);
                 view.Visible=true;
@@ -467,12 +478,13 @@ sealed partial class Desktop
             win.Show();
             if(follow)BeginWindowDrag(win,[new DragTab(key,"","")]);
         }catch{
-            floating.Remove(key);shells.Remove(win);
+            floating.Remove(key);shells.Remove(win);strips.Remove(win);
             if(previous is Form old && shells.ContainsKey(old))floating[key]=old;
             if(view.Parent==win && previous!=null)previous.Controls.Add(view);
             win.Dispose();throw;
         }
     }
+    readonly Dictionary<WebView2,string> favicons=new();
     async Task<WebView2> NewPage(string key)
     {
         var env=await (browserEnvironment??=CoreWebView2Environment.CreateAsync(null,Path.Combine(home,"Browser"),new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled=true }));
@@ -489,6 +501,21 @@ sealed partial class Desktop
             if(key!="spotify"){
                 MenuHooks(view);
                 InstallStartPage(core);
+                var searchItem=env.CreateContextMenuItem("Search in Google",null,CoreWebView2ContextMenuItemKind.Command);
+                string selection="";
+                searchItem.CustomItemSelected+=(_,_)=>{
+                    if(!view.IsDisposed && view.Visible && selection.Length>0)
+                        TabEvent(key,new{browserStatus=new{key,external="https://www.google.com/search?q="+Uri.EscapeDataString(selection)}});
+                };
+                core.ContextMenuRequested+=(_,e)=>{
+                    var target=e.ContextMenuTarget;
+                    selection=target.HasSelection ? target.SelectionText?.Trim()??"" : "";
+                    if(selection.Length is >0 and <=4096)e.MenuItems.Insert(Math.Min(1,e.MenuItems.Count),searchItem);
+                };
+                core.NavigationCompleted+=(_,e)=>{
+                    if(!view.IsDisposed && e.IsSuccess && core.Source!=StartUrl && SiteAddress(core.Source,key))
+                        TabEvent(key,new{browserStatus=new{visited=core.Source,title=core.DocumentTitle}});
+                };
                 core.Profile.PreferredTrackingPreventionLevel=CoreWebView2TrackingPreventionLevel.Strict;
                 foreach(var domain in BlockedHosts){
                     core.AddWebResourceRequestedFilter("*://"+domain+"/*",CoreWebView2WebResourceContext.All);
@@ -531,7 +558,7 @@ sealed partial class Desktop
             };
             void Publish(){
                 if(view.IsDisposed || IsDisposed || key=="spotify")return;
-                TabEvent(key,new {browserStatus=new { key,playing=core.IsDocumentPlayingAudio,muted=core.IsMuted,url=core.Source,title=core.DocumentTitle,back=core.CanGoBack,forward=core.CanGoForward }});
+                TabEvent(key,new {browserStatus=new { key,favicon=favicons.GetValueOrDefault(view),playing=core.IsDocumentPlayingAudio,muted=core.IsMuted,url=core.Source,title=core.DocumentTitle,back=core.CanGoBack,forward=core.CanGoForward }});
             }
             // Recover once per minute without putting a broken page in a reload loop.
             long lastRecovery=-60000;
@@ -552,7 +579,30 @@ sealed partial class Desktop
                 if(!view.Visible && !core.IsDocumentPlayingAudio)SleepLater(key,view);
             };
             core.IsMutedChanged+=(_,_)=>Publish();
-            core.SourceChanged+=(_,_)=>Publish();
+            if(key!="spotify"){
+                // Use the current page's own icon. Only pass PNG data to the toolbar.
+                int iconVersion=0;
+                async void ReadIcon(){
+                    var version=++iconVersion;
+                    try{
+                        if(string.IsNullOrEmpty(core.FaviconUri))return;
+                        using var stream=await core.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
+                        if(stream==null || version!=iconVersion || view.IsDisposed)return;
+                        using var bytes=new MemoryStream();
+                        await stream.CopyToAsync(bytes);
+                        if(version!=iconVersion || view.IsDisposed || bytes.Length is 0 or >262144)return;
+                        favicons[view]="data:image/png;base64,"+Convert.ToBase64String(bytes.GetBuffer(),0,(int)bytes.Length);
+                        Publish();
+                    }catch(Exception e) when(e is InvalidOperationException or IOException or NotImplementedException or System.Runtime.InteropServices.COMException){}
+                }
+                view.Disposed+=(_,_)=>{iconVersion++;favicons.Remove(view);};
+                core.SourceChanged+=(_,e)=>{
+                    if(e.IsNewDocument){iconVersion++;favicons.Remove(view);}
+                    Publish();
+                };
+                core.FaviconChanged+=(_,_)=>ReadIcon();
+                core.NavigationCompleted+=(_,_)=>ReadIcon();
+            }
             core.HistoryChanged+=(_,_)=>Publish();
             core.DocumentTitleChanged+=(_,_)=>Publish();
             core.NavigationCompleted+=(_,_)=>Publish();
@@ -677,7 +727,7 @@ sealed partial class Desktop
                     if(!SiteAddress(url,key))throw new Exception("Enter an HTTP or HTTPS address.");
                     core.Navigate(url);view.Focus();break;
             }
-            return new {key,playing=core.IsDocumentPlayingAudio,muted=core.IsMuted,url=core.Source,title=core.DocumentTitle,back=core.CanGoBack,forward=core.CanGoForward};
+            return new {key,favicon=favicons.GetValueOrDefault(view),playing=core.IsDocumentPlayingAudio,muted=core.IsMuted,url=core.Source,title=core.DocumentTitle,back=core.CanGoBack,forward=core.CanGoForward};
         } finally {pageLock.Release();}
     }
 }

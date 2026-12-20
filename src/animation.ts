@@ -3,7 +3,7 @@
 export const atlasRows = 15
 export function spriteFrame(direction: number, over: boolean, step: number, action: number) {
   if (over) {
-    if (action === 1) return 101
+    if (action === 1) return 112 + direction
     if (action === 2 || action === 6) return 102
     if (action === 3) return 103
     if (action === 7) return 97
@@ -34,22 +34,15 @@ export function sleepTransform(
   pitch: number,
   direction = 0,
 ) {
-  if (!over && direction) {
+  if (direction) {
     const rear = direction === 2 || direction === 4
     return {
       x: direction === 3 ? 0.5 : direction < 3 ? 0.31 : 0.69,
       y: direction === 3 ? 0.35 : rear ? 0.41 : 0.61,
       rotation: 0,
-      size: 2.55,
+      size: 1.55,
     }
   }
-  const [x, y] = over ? [64, 48] : pillows[actor]
-  const u = Math.sin(relative),
-    v = -Math.cos(relative) * Math.sin(pitch)
-  return {
-    x: x / 128,
-    y: 1 - y / 128,
-    rotation: over ? Math.atan2(u, -v) : 0,
-    size: over ? 2.32 : Math.min(2.76, Math.max(2.04, (128 * 1.52 * Math.hypot(u, v)) / (108 - y))),
-  }
+  const [x, y] = pillows[actor]
+  return { x: x / 128, y: 1 - y / 128, rotation: 0, size: 1.55 }
 }

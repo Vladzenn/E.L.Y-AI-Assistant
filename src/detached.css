@@ -19,7 +19,7 @@
 }
 .detached .siteTabs {
   gap: 4px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 .detached .siteTabs > div {
   flex: 0 1 218px;
@@ -94,7 +94,7 @@
   min-width: 0;
   flex: 1 1 160px;
 }
-.detached .browserToolbar .extPins {
+.detached .addressBar .extPins {
   min-width: 0;
   flex-shrink: 1;
 }
@@ -119,7 +119,7 @@
   width: 12px;
 }
 @media (max-width: 680px) {
-  .detached .browserToolbar .extPins {
+  .detached .addressBar .extPins {
     display: none;
   }
   .detached .captionButtons button {
@@ -130,5 +130,26 @@
   }
   .detached .browserToolbar > button {
     padding: 5px;
+  }
+}
+
+.detached .browserToolbar {
+  height: 45px;
+  box-sizing: border-box;
+}
+.detached .addressBar .extPins {
+  scrollbar-width: none;
+}
+@media (max-width: 540px) {
+  .detached .addressBar {
+    padding-inline: 4px;
+    gap: 1px;
+  }
+  .detached .addressBar button {
+    padding: 5px;
+  }
+  .detached .addressBar input {
+    min-width: 80px;
+    padding-inline: 8px;
   }
 }

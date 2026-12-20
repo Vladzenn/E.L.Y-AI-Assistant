@@ -54,10 +54,31 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
   const card = options.find((o) => o.key === bound?.key)
   const read = !!card && !!bound?.read && !pref.mute
   const speaking = !!chat.id && s.current?.messenger === chat.id
+  const starred=direct && (chat.id===pref.starredThread || Object.hasOwn(pref.priorityAlerts,chat.id))
+  const alert=pref.priorityAlerts[chat.id]
+  const [draft,setDraft]=useState<{id:string,text:string}>()
+  const phrase=draft?.id===chat.id?draft.text:alert?.text||'Message from '+chat.name
+  const [generating,setGenerating]=useState(false)
+  async function priority(enabled:boolean){
+    const id=chat.id, text=phrase.trim()
+    if(!starred||generating||(!text&&enabled))return
+    setGenerating(true)
+    try{
+      if(enabled)await host('priorityVoice',{id,text})
+      save({priorityAlerts:{...pref.priorityAlerts,[id]:{enabled,text:enabled?text:alert?.text||''}}})
+      setDraft(undefined)
+      warn(enabled?'Voice saved. Plays only outside Chat.':'Priority alerts off.')
+    }catch(e){warn(String(e))}
+    finally{setGenerating(false)}
+  }
   async function star(){
     const current=await host('messengerSnapshot','').catch(()=>null)
     if(!direct || current?.kind!=='direct'||current.id!==chat.id||current.name!==chat.name){warn('Reopen the conversation and try again.');return}
-    save(chat.id===pref.starredThread?{starredThread:'',messengerBackground:false}:{starredThread:chat.id})
+    const alerts={...pref.priorityAlerts}
+    if(pref.starredThread && !alerts[pref.starredThread])alerts[pref.starredThread]={enabled:false,text:''}
+    if(starred)delete alerts[chat.id]
+    else alerts[chat.id]={enabled:false,text:''}
+    save({priorityAlerts:alerts,...(starred?(chat.id===pref.starredThread?{starredThread:'',messengerBackground:false}:{}):{})})
   }
   async function past() {
     if (!direct || !card) return
@@ -305,11 +326,20 @@ export function Messenger({ switcher }: { switcher: ReactNode }) {
                   <VoiceToggle />
                 </header>
                 <div className="mActions">
-                <button disabled={!direct} aria-pressed={direct&&chat.id===pref.starredThread} onClick={star}>
-                {direct&&chat.id===pref.starredThread?'★ Unstar chat':'☆ Star chat'}</button>
-                <label title="Only the starred one-to-one chat can trigger a sound and the Chat dot."><input type="checkbox" disabled={!pref.starredThread} checked={pref.messengerBackground} onChange={e=>save({messengerBackground:e.target.checked})}/> Background alerts</label>
+                <button disabled={!direct||generating} aria-pressed={starred} onClick={star}>
+                {starred?'★ Unstar chat':'☆ Star chat'}</button>
+                {starred&&<label><input type="checkbox" checked={pref.messengerBackground&&chat.id===pref.starredThread} onChange={e=>save({starredThread:chat.id,messengerBackground:e.target.checked})}/> Background alerts</label>}
                 </div>
-                {pref.messengerBackground&&pref.starredThread&&<div className="messengerAlerts">
+                {starred&&<div className="messengerAlerts">
+                  <label style={{flex:'none'}}><input type="checkbox" disabled={generating} checked={!!alert?.enabled} onChange={e=>void priority(e.target.checked)}/> Turn on priority alerts</label>
+                  <input style={{width:'100%'}} aria-label="Priority alert message" maxLength={160} value={phrase} onChange={e=>setDraft({id:chat.id,text:e.target.value})}/>
+                  <div>
+                    <button disabled={generating||!phrase.trim()} onClick={()=>void priority(true)}>{generating?'Generating...':'Save voice alert'}</button>
+                    <button disabled={!alert?.enabled||pref.mute||!pref.messengerVolume} onClick={()=>void host('priorityPreview',{id:chat.id,text:alert?.text,volume:pref.messengerVolume}).catch(e=>warn(String(e)))}>Preview</button>
+                  </div>
+                  <small>Saved speech plays for new messages only while another tab is selected.</small>
+                </div>}
+                {starred&&(alert?.enabled||pref.messengerBackground)&&<div className="messengerAlerts">
                  <small role="status">{s.messengerStatus}</small>
                  <div><label>Alert volume<input aria-label="Messenger alert volume" type="range" min={0} max={100} value={pref.messengerVolume} onChange={e=>save({messengerVolume:e.target.valueAsNumber})}/>{pref.messengerVolume}%</label>
                  <button disabled={pref.mute||!pref.messengerVolume} onClick={()=>void host('messengerTest',pref.messengerVolume).catch(e=>warn(String(e)))}>Test chime</button></div>

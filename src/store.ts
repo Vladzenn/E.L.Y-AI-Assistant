@@ -95,6 +95,7 @@ export const defaults = {
   braveImportId:'',
   browserBookmarks:[] as {url:string,title:string}[],
   webChat: false,
+  priorityAlerts: {} as Record<string,{enabled:boolean,text:string}>,
   messenger: false, starredThread:'', messengerBackground:false, messengerVolume:70,
   chatReadVersion: 2,
   suggest: true,

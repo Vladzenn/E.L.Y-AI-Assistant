@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { assignments, Team } from '../src/team.ts'
+import { assignments, deliveries, Team } from '../src/team.ts'
 import { arrival } from '../src/arrival.ts'
 import { spriteFrame } from '../src/animation.ts'
 import { conversation, today } from '../src/life.ts'
@@ -76,4 +76,28 @@ test('distinct overhead activities and three hours of unique exchanges', () => {
     seen.add(lines.join('|'))
   }
   assert.equal(seen.size, 640)
+})
+
+test('Workplace deliveries preserve spaces and recover older local links without remote URLs',()=>{
+  assert.deepEqual(deliveries({
+    answer:'DELIVER: results/final report.zip\n[report](summary%20notes.txt) [remote](https://example.org/archive.zip)',
+    changes:[{file:'results/final report.zip'},{file:'obsolete',status:'deleted'},{file:'index.html'}]
+  }),['results/final report.zip','summary notes.txt','index.html'])
+})
+
+test('refreshing a disconnected assignment recovers files without submitting work',async()=>{
+ const team=new Team()
+ const job={id:'record',agent:'Miku',status:'Disconnected',answer:'',task:'Export'}
+ team.jobs.push(job)
+ const calls=[]
+ team.connect(async(_,request)=>{
+  calls.push(request.action)
+  if(request.action==='info')return {data:{time:{idle:4,busy:1}}}
+  if(request.action==='diff')return [{file:'archive.zip'}]
+  return {data:[{type:'idle'},{type:'assistant',content:[{type:'text',text:'DELIVER: archive.zip'}]}]}
+ },()=>{})
+ await team.checkDelivery(job)
+ assert.equal(job.status,'Done')
+ assert.deepEqual(deliveries(job),['archive.zip'])
+ assert.deepEqual(calls,['info','messages','diff'])
 })

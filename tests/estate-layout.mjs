@@ -132,6 +132,10 @@ try {
     Object.defineProperty(window.chrome, 'webview', {
       value: {
         postMessage: ({ rpc: r, op, host, data }) => {
+          if(op==='workFiles'){incoming({id:host,result:data.paths.map(path=>data.folder+'/'+path)});return}
+          if(op==='messengerWatch'){window.watch=data;incoming({id:host,result:null});return}
+          if(op==='messengerSnapshot'||op==='messengerPoll'){incoming({id:host,result:{id:'mom',name:'Mom',kind:'direct'}});return}
+          if(op==='priorityVoice'){window.alertSaved=data;incoming({id:host,result:null});return}
           if(op==='tabPreview'||op==='tabStrip'||op==='extensionPanel'||op==='extensionPins'){incoming({id:host,result:op==='extensionPins'?[]:null});return}
           if(op==='extensionTools'){
             incoming({id:host,result:[{name:'Test extension',id:'fixture',enabled:true,popup:true,options:true}]});return
@@ -374,6 +378,14 @@ try {
     const play=HTMLMediaElement.prototype.play
     HTMLMediaElement.prototype.play=function(){if(this.src.endsWith('.ogg'))window.bed=this;return play.call(this)}
   })
+  if(process.argv.includes('--inbox'))await page.addInitScript(()=>{
+    localStorage.preferences=JSON.stringify({houseFolder:'R:/Tests',workplace:false})
+    localStorage['ely.house.v2.R:/Tests']=JSON.stringify({jobs:[
+      {id:'1',agent:'Miku',status:'Done',task:'Make archive',answer:'DELIVER: results/archive.zip'},
+      {id:'2',agent:'Ely',status:'Failed',task:'Check logs',answer:'Quota reached'},
+      {id:'3',agent:'Teto',status:'Working',task:'Design',answer:''}
+    ]})
+  })
   await page.goto('https://ely.local/index.html')
   await page.waitForSelector('.picker', { timeout: 6000 }).catch(() => {
     throw Error('Startup ' + errors)
@@ -384,7 +396,32 @@ try {
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text().slice(0, 550))
   })
-  if(process.argv.includes('--saver')){
+  if(process.argv.includes('--inbox')){
+    const nav=label=>page.locator('.workModes').getByText(label,{exact:true}).click()
+    await nav('Workplace')
+    await page.getByTitle('Workplace inbox').click()
+    await page.locator('.delivery summary').first().click()
+    await page.getByTitle('R:/Tests/results/archive.zip').waitFor()
+    assert.equal(await page.locator('.delivery').count(),3)
+    await page.locator('.delivery').getByText('Disconnected',{exact:true}).waitFor()
+    await page.locator('.delivery summary').nth(1).click()
+    await page.getByText('Quota reached',{exact:true}).waitFor()
+    const button=await page.locator('.projectPick').boundingBox()
+    assert(button.x<(await page.getByTitle('Workplace inbox').boundingBox()).x)
+    await page.screenshot({path:'.test/inbox.png'})
+    await nav('Chat')
+    await page.locator('.chatModes').getByText('Messenger').click()
+    await page.getByText('Star chat',{exact:false}).first().click()
+    await page.getByLabel('Priority alert message').fill('Mom sent you a message')
+    await page.getByLabel('Turn on priority alerts').check()
+    await page.waitForFunction(()=>window.watch?.inChat&&window.watch?.priority[0]?.text==='Mom sent you a message')
+    assert.equal(await page.evaluate(()=>window.alertSaved.id),'mom')
+    await nav('Browser')
+    await page.waitForFunction(()=>window.watch?.inChat===false)
+    await nav('Chat')
+    await page.waitForFunction(()=>window.watch?.inChat===true)
+    console.log('Restored inbox, output paths and priority alert gating passed')
+  }else   if(process.argv.includes('--saver')){
     await page.locator('.workModes').getByText('Workplace',{exact:true}).click()
     await page.locator('.diorama').waitFor()
     await page.evaluate(()=>{
@@ -448,6 +485,7 @@ try {
     await page.locator('.chatModes').getByText('Web').click()
     await seen('youtube1','hide')
     await seen('tab1','show')
+    await button('Browser menu')
     await button('Browsing history')
     await page.getByPlaceholder('Search history').fill('Test')
     await page.locator('.importHistory span').getByText('Test bookmark').click()
@@ -468,8 +506,11 @@ try {
     await page.evaluate(()=>window.incoming({browserStatus:{key:'youtube1',url:'https://www.youtube.com/',title:'Track',playing:false,muted:true}}))
     await button('Unmute tab')
     await page.waitForFunction(()=>window.pages.some(x=>x.action==='mute'&&!x.muted))
-    assert.equal(await page.getByLabel('Bookmarks',{exact:true}).locator('option[value="https://example.net/"]').count(),1)
+    await button('Browser menu')
+    await button('Bookmarks')
+    assert.equal(await page.locator('.browserFlyout [title="https://example.net/"]').count(),1)
     await button('Bookmark page')
+    await page.keyboard.press('Escape')
     await button('New tab')
     await seen('tab2','show')
     await capture('browser')
@@ -513,6 +554,22 @@ try {
     await seen('spotify','close')
     await page.setViewportSize({width:480,height:740})
     await nav('Browser')
+    await page.setViewportSize({width:1400,height:860})
+    for(const kind of ['true','false']){
+      const strip=page.locator('.siteTabs[data-video="'+kind+'"]')
+      while(await strip.getByTitle('Close tab').count())await strip.getByTitle('Close tab').last().click()
+    }
+    await page.waitForTimeout(250)
+    assert.equal(await page.locator('.emptyBrowser button').count(),2)
+    assert.equal(await page.locator('.siteTabs>div').count(),0)
+    assert.equal(await page.evaluate(()=>window.pages.some(x=>!x.key)),false)
+    await page.locator('.emptyBrowser').last().getByRole('button').click()
+    await page.getByLabel('Address or search').fill('example.net')
+    await page.getByRole('option').filter({hasText:'Test bookmark'}).waitFor()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(()=>window.pages.some(x=>x.action==='go'&&x.url==='https://example.net/'))
+    await page.setViewportSize({width:480,height:740})
     await capture('narrow')
     assert.equal(await page.locator('.app').evaluate(x=>x.scrollWidth<=x.clientWidth),true)
     console.log('Five workspaces, scoped mute, sites, bookmarks, tabs and Spotify controls passed')
