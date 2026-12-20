@@ -186,7 +186,8 @@ sealed partial class Desktop : Form
     }
     int shortcutSerial;
     public void OpenBrowserWindow()=>OpenBrowserWindow(StartUrl);
-    public async void OpenBrowserWindow(string address){
+    public void OpenBrowserWindow(string address)=>OpenBrowserWindow(address,null);
+    async void OpenBrowserWindow(string address, JsonElement? snapshot){
         opening++;
         try{
             await browserReady.Task;
@@ -201,6 +202,7 @@ sealed partial class Desktop : Form
                 }
             }
             var key="w0_tab"+(++shortcutSerial);
+            if(snapshot.HasValue)restoring[key]=snapshot.Value;
             await BrowserCommand(JsonSerializer.SerializeToElement(new{key,action="detach",url=address}));
         }catch(Exception e){
             if(!IsDisposed)MessageBox.Show(e.Message,"E.L.Y Browser");
@@ -294,6 +296,7 @@ sealed partial class Desktop : Form
             SetWake(false);
             capture?.Dispose();
             dictation.Dispose();
+            CloseSessionWindow(this);
             foreach(var w in shells.Keys.ToArray())w.Close();
             messengerTimer.Dispose();
             alertPlayer?.Dispose();
@@ -459,12 +462,18 @@ sealed partial class Desktop : Form
             switch (msg.GetProperty("op").GetString())
             {
                 case "extensionTools": value=await ExtensionTools(msg.GetProperty("data")); break;
+                case "session":value=BrowserSession(this,"",msg.GetProperty("data"));break;
                 case "tabStrip":RegisterStrip(this,msg.GetProperty("data"));break;
                 case "openBrowser":LaunchMode("--browser");break;
                 case "tabPreview":DragFeedback(msg.GetProperty("data"));break;
                 case "extensionPanel": ExtensionPanel(this,web,msg.GetProperty("data"));break;
                 case "extensionPins":value=await InitialPins();break;
                 case "defaultBrowser":Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=ELYBrowser"){UseShellExecute=true});break;
+                case "suggestionSetting":value=GoogleEnabled;break;
+                case "setSuggestionSetting":SetGoogleEnabled(msg.GetProperty("data").GetBoolean());value=GoogleEnabled;break;
+                case "googleSuggestions":value=await GoogleSuggestions(msg.GetProperty("data").GetString()??"");break;
+                case "browserProfiles":value=BrowserProfiles().Select(p=>p.Id).ToArray();break;
+                case "importSelected":value=await ImportSelected(msg.GetProperty("data"));break;
                 case "browserImport": value=await ImportedBrowserData(msg.GetProperty("data")); break;
                 case "browser": value=await BrowserCommand(msg.GetProperty("data")); break;
                 case "outputPeak": value=meter.Read(); break;

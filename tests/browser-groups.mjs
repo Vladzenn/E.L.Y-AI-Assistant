@@ -93,7 +93,18 @@ try {
     path: '.test/inline-menu.png',
     clip: { x: 0, y: 0, width: 1100, height: 360 },
   })
-  await action('Split with Work')
+  assert.equal(await menu.getByText('Split with Work').count(), 0)
+  await page.keyboard.press('Escape')
+  const gap = page.locator('.splitGap')
+  await gap.first().hover()
+  await gap.first().click()
+  const panes = () =>
+    page.evaluate(() => {
+      const state = sent.filter((m) => m.op === 'session' && m.data.action === 'save').at(-1)
+        .data.state
+      return [state.web[state.left]?.name, state.web[state.active]?.name]
+    })
+  assert.deepEqual(await panes(), ['Reading', 'Work'])
   assert.equal(await top(), baseline)
   await page.waitForTimeout(400)
   const bounds = await page
@@ -105,9 +116,60 @@ try {
     path: '.test/groups.png',
     clip: { x: 0, y: 0, width: 1100, height: 190 },
   })
+  const sourceGroup = await tabs.nth(0).getAttribute('data-group')
+  await tab(0).click({ button: 'middle' })
+  assert.equal(await tabs.count(), 6)
+  assert.equal(await tabs.nth(1).getAttribute('data-group'), sourceGroup)
+  assert.equal(await page.locator('.siteTabs .chosen').count(), 2)
+  await tabs.nth(1).getByTitle('Close tab').click()
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('browserStatus', {
+        detail: { key: 'tab1', newTab: 'https://link.example/' },
+      }),
+    ),
+  )
+  assert.equal(await tabs.count(), 6)
+  assert.equal(await tabs.nth(1).getAttribute('data-group'), sourceGroup)
+  await tabs.nth(1).getByTitle('Close tab').click()
   await tab(1).click()
   await click('New tab')
   assert.equal(await tabs.count(), 6)
+  assert.equal(await tabs.last().getAttribute('data-group'), '')
+  await tab(4).click({ button: 'right' })
+  await action('Add to group')
+  await rename(2, 'Third')
+  await gap.first().click()
+  assert.deepEqual(await panes(), ['Reading', 'Work'])
+  for (let i = 0; i < 3; i++) await page.getByTitle('Collapse group').first().click()
+  await gap.nth(1).hover()
+  await page.waitForTimeout(150)
+  assert.equal(
+    await gap
+      .nth(1)
+      .locator('svg')
+      .evaluate((el) => getComputedStyle(el).opacity),
+    '1',
+  )
+  await gap.nth(1).click()
+  assert.equal(await page.getByTitle('Expand group').count(), 3)
+  assert.deepEqual(await panes(), ['Work', 'Third'])
+  const swap = async () => {
+    const a = await folders.nth(1).boundingBox(),
+      b = await folders.nth(2).boundingBox()
+    await page.mouse.move(a.x + 6, a.y + 9)
+    await page.mouse.down()
+    await page.mouse.move(b.x + 6, b.y + 9, { steps: 15 })
+    await page.mouse.up()
+    await page.waitForTimeout(80)
+  }
+  await swap()
+  assert.deepEqual(await folders.allInnerTexts(), ['Reading', 'Third', 'Work'])
+  assert.deepEqual(await panes(), ['Third', 'Work'])
+  await swap()
+  assert.deepEqual(await panes(), ['Work', 'Third'])
+  for (let i = 0; i < 3; i++) await page.getByTitle('Expand group').first().click()
+  await gap.first().click()
   assert.equal(await page.locator('.siteTabs .chosen').count(), 2)
   await folders.first().click({ button: 'right' })
   await action('Close group')

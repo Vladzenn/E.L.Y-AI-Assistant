@@ -16,6 +16,7 @@ import {
   VolumeX,
   PanelsTopLeft,
   Menu,
+  Download,
   History,
   Settings,
   FolderPlus,
@@ -33,6 +34,13 @@ import {
 import { state as s, pref, save, refresh as redraw } from './store'
 import { host } from './client'
 import './browser.css'
+import {
+  BrowserPrivacy,
+  ImportBrowserData,
+  homeKey,
+  historyChange,
+  suggestionChange,
+} from './BrowserOptions'
 
 export function pageCommand(key: string, action: string, options = {}) {
   return host('browser', { key, action, ...options })
@@ -100,6 +108,13 @@ const detached = location.pathname === '/detached.html'
 const params = new URLSearchParams(location.search)
 const prefix = detached ? params.get('prefix') || '' : ''
 const home = 'https://start.ely.invalid/'
+// The assistant can save preferences while its Browser component is unmounted.
+window.addEventListener('storage', (event) => {
+  if (event.key !== 'preferences' || !event.newValue) return
+  const next = JSON.parse(event.newValue)
+  pref.browserBookmarks = next.browserBookmarks || []
+  pref.braveImportId = next.braveImportId || ''
+})
 const modes = { 1: 'YouTube', 2: 'Web' }
 let split = false,
   videos = ['youtube1'],
@@ -171,6 +186,12 @@ const remembered = new Map<string, string>()
 let companion = '',
   focusLeft = false
 const groupOf = (id: string) => membership.get(id) || ''
+function orderPanes() {
+  if (companion && tabs.indexOf(companion) > tabs.indexOf(active)) {
+    ;[companion, active] = [active, companion]
+    focusLeft = !focusLeft
+  }
+}
 function groupTab(name: string) {
   const last = remembered.get(name)
   return last && tabs.includes(last) && groupOf(last) === name
@@ -178,6 +199,85 @@ function groupTab(name: string) {
     : tabs.find((t) => groupOf(t) === name) || ''
 }
 const info: Record<string, Info> = {}
+const startupKey = detached ? 'ely.continue.browser' : 'ely.continue.embedded'
+function safePage(raw: string) {
+  try {
+    const u = new URL(raw)
+    if (
+      !/^https?:$/.test(u.protocol) ||
+      u.username ||
+      u.password ||
+      raw.length > 4096 ||
+      Array.from(u.searchParams.keys()).some((k) =>
+        /token|password|secret|^code$|^state$|^session|signature/i.test(k),
+      )
+    )
+      return home
+    if (/token|password|secret|code=|session|signature/i.test(u.hash)) u.hash = ''
+    return u.href
+  } catch {
+    return home
+  }
+}
+function captureTab(id: string) {
+  const source = info[id]
+  const url = safePage(source?.url || (videos.includes(id) ? 'https://www.youtube.com/' : home))
+  const group = groupOf(id)
+  return {
+    url,
+    title: url === home ? 'New tab' : (source?.title || new URL(url).hostname).slice(0, 220),
+    group,
+    name: label(group),
+    collapsed: folded.has(group),
+    last: remembered.get(group) === id,
+  }
+}
+type SavedTab = ReturnType<typeof captureTab>
+function snapshot() {
+  const web = tabs.map(captureTab),
+    media = detached ? [] : videos.map(captureTab)
+  const useful =
+    (!detached && (!web.length || !media.length)) ||
+    web.length > 1 ||
+    web.some((t) => t.url !== home || t.group) ||
+    media.length > 1 ||
+    !!info[video] ||
+    split
+  return {
+    web,
+    media,
+    useful,
+    selected,
+    split,
+    focusLeft,
+    active: tabs.indexOf(active),
+    video: videos.indexOf(video),
+    left: tabs.indexOf(companion),
+  }
+}
+type Snapshot = ReturnType<typeof snapshot>
+const closedTabs: { tab: SavedTab; index: number; yt: boolean }[] = []
+let initialized = false,
+  available = false,
+  crashed = false,
+  externalLaunch = false,
+  lastSaved = ''
+function loadTab(tab: SavedTab, yt: boolean, index: number, group: string) {
+  const id = prefix + (yt ? 'youtube' : 'tab') + ++serial
+  const url = safePage(tab.url)
+  info[id] = { key: id, url, title: tab.title, back: false, forward: false }
+  const list = yt ? videos : tabs
+  list.splice(index, 0, id)
+  if (group) {
+    if (!names.has(group)) {
+      names.set(group, tab.name)
+      if (tab.collapsed) folded.add(group)
+    }
+    membership.set(id, group)
+    if (tab.last) remembered.set(group, id)
+  }
+  return id
+}
 const recentKey = 'ely.browser.recent'
 function recentVisits(): Visit[] {
   try {
@@ -268,7 +368,12 @@ window.addEventListener('browserStatus', (event) => {
       list.splice(at, 0, data.key)
     }
   }
-  if (data.url && (tabs.includes(data.key) || videos.includes(data.key))) info[data.key] = data
+  if (
+    data.url &&
+    data.url !== 'about:blank' &&
+    (tabs.includes(data.key) || videos.includes(data.key))
+  )
+    info[data.key] = data
 })
 type Extension = {
   id: string
@@ -318,7 +423,6 @@ export function Browser() {
     pick(ids)
     openPopup({ x: e.clientX, y: e.clientY, ids, folder })
   }
-  const contextGroup = popup?.folder || groupOf(popup?.ids[0] || '')
   function toggleFolder(g: string) {
     if (folded.has(g)) folded.delete(g)
     else folded.add(g)
@@ -327,7 +431,8 @@ export function Browser() {
   }
   const groups = Array.from(new Set(tabs.map(groupOf))).filter(Boolean)
   const colors = ['#67d7ef', '#c098fa', '#f1b865', '#82daa8', '#ff91a6']
-  const color = (id: string) => colors[groups.indexOf(groupOf(id)) % colors.length]
+  const color = (id: string) =>
+    colors[Array.from(names.keys()).indexOf(groupOf(id)) % colors.length]
   function assign(group: string, create = false) {
     if (!popup) return
     const ids = tabs.filter((t) => popup.ids.includes(t))
@@ -342,22 +447,59 @@ export function Browser() {
     moveTabs(ids, { index, group })
     change(2, ids.includes(key) ? key : ids[0])
   }
-  function pair(other: string) {
+  function pair(left: string, right = '') {
     split = false
     selected = 2
-    if (!other) {
-      active = key
-      companion = ''
-    } else {
-      companion = groupTab(contextGroup)
-      active = groupTab(other)
-      folded.delete(contextGroup)
-      folded.delete(other)
-    }
-    pick([])
+    companion = left ? groupTab(left) : ''
+    active = right ? groupTab(right) : key
     focusLeft = false
+    pick([])
     edit(null)
     refresh()
+  }
+  const folderDrag = useRef<{ x: number; y: number; moving: boolean } | null>(null)
+  const [swapTarget, markSwap] = useState('')
+  function swapFolders(a: string, b: string) {
+    if (!a || !b || a === b) return
+    const left = groups.indexOf(groupOf(companion)),
+      right = groups.indexOf(groupOf(active))
+    const first = tabs.filter((t) => groupOf(t) === a),
+      second = tabs.filter((t) => groupOf(t) === b)
+    tabs = tabs.flatMap((t) =>
+      t === first[0]
+        ? second
+        : t === second[0]
+          ? first
+          : groupOf(t) === a || groupOf(t) === b
+            ? []
+            : [t],
+    )
+    if (left >= 0 && right >= 0) {
+      remembered.set(groupOf(companion), companion)
+      remembered.set(groupOf(active), active)
+      const ordered = groups.map((g) => (g === a ? b : g === b ? a : g))
+      companion = groupTab(ordered[left])
+      active = groupTab(ordered[right])
+      edit(null)
+    }
+    refresh()
+  }
+  function splitGap(left: string, right: string) {
+    if (!left || left === right) return null
+    const paired = groupOf(companion) === left && groupOf(active) === right
+    return (
+      <button
+        type="button"
+        className="splitGap"
+        aria-pressed={paired}
+        title={
+          paired ? 'Exit split between groups' : 'Split ' + label(left) + ' and ' + label(right)
+        }
+        onClick={() => (paired ? pair('') : pair(left, right))}
+      >
+        <Columns2 />
+      </button>
+    )
   }
   function frame(op: string, data?: string[]) {
     void host(
@@ -385,7 +527,7 @@ export function Browser() {
     void host('browserImport', null)
       .then((data) => {
         if (stale || !data) return
-        setImported(data.total)
+        setImported(data.total || (localStorage.getItem(historyChange) ? 1 : 0))
         if (data.id === pref.braveImportId) return
         const existing = new Set(pref.browserBookmarks.map((b) => b.url))
         const added = data.bookmarks.filter((b: { url: string }) => !existing.has(b.url))
@@ -403,7 +545,115 @@ export function Browser() {
   }, [shown, hasSearch])
   const [extensions, setExtensions] = useState<Extension[]>([])
   const [menu, setMenu] = useState(false)
-  const [section, sectionTo] = useState<'' | 'main' | 'bookmarks' | 'history' | 'settings'>('')
+  const [section, sectionTo] = useState<
+    '' | 'main' | 'bookmarks' | 'history' | 'settings' | 'import'
+  >('')
+  const [closedWindows, setClosedWindows] = useState(0)
+  const [resume, setResume] = useState(() => localStorage.getItem(startupKey) === 'true')
+  function reopenWindow() {
+    sectionTo('')
+    void host('session', { action: 'reopenWindow' }).catch((e) => fail(String(e)))
+  }
+  function reopen(index = 0) {
+    const entry = closedTabs.splice(index, 1)[0]
+    if (!entry) {
+      reopenWindow()
+      return
+    }
+    const { tab, yt } = entry
+    let at = entry.index
+    if (tab.group && names.has(tab.group)) {
+      at = Math.min(
+        endOf(tab.group),
+        Math.max(
+          at,
+          tabs.findIndex((t) => groupOf(t) === tab.group),
+        ),
+      )
+    } else if (at > 0 && groupOf(tabs[at]) && groupOf(tabs[at - 1]) === groupOf(tabs[at]))
+      at = endOf(groupOf(tabs[at]))
+    const id = loadTab(tab, yt, at, tab.group)
+    sectionTo('')
+    change(yt ? 1 : 2, id)
+  }
+  function applySession(state: Snapshot) {
+    // Replace only untouched placeholders. Preserve links opened during startup.
+    const replace =
+      !externalLaunch &&
+      !snapshot().useful &&
+      !draft &&
+      tabs.every((id) => !info[id]?.url || [home, 'about:blank'].includes(info[id].url))
+    if (replace) {
+      for (const id of [...tabs, ...(detached ? [] : videos)]) {
+        void pageCommand(id, 'close').catch(() => {})
+        delete info[id]
+      }
+      tabs = []
+      videos = []
+      membership.clear()
+      cleanGroups()
+    }
+    const groups = new Map<string, string>()
+    const web = state.web.map((t) => {
+      if (t.group && !groups.has(t.group)) groups.set(t.group, crypto.randomUUID())
+      return loadTab(t, false, tabs.length, groups.get(t.group) || '')
+    })
+    const media = detached ? [] : state.media.map((t) => loadTab(t, true, videos.length, ''))
+    active = web[state.active] || web[0] || (replace ? '' : active)
+    video = media[state.video] || media[0] || (replace ? '' : video)
+    companion = web[state.left] || ''
+    focusLeft = !!companion && state.focusLeft
+    orderPanes()
+    split = !detached && state.split
+    selected = !detached && state.selected === 1 ? 1 : 2
+    pick([])
+    edit(null)
+    sectionTo('')
+    lastSaved = ''
+    refresh()
+  }
+  async function restore() {
+    try {
+      const response = await host('session', { action: 'restore' })
+      if (response?.state) applySession(response.state)
+      available = crashed = false
+      refresh()
+    } catch (e) {
+      fail(String(e))
+    }
+  }
+  useEffect(() => {
+    if (!shown || initialized) return
+    initialized = true
+    void host('session', { action: 'init' })
+      .then(async (result) => {
+        available = !!result?.available
+        crashed = available && !!result?.crashed
+        externalLaunch = !!result?.external
+        if (result?.state) applySession(result.state)
+        else if (result?.startup && available && !crashed && resume) await restore()
+        refresh()
+      })
+      .catch((e) => fail(String(e)))
+  }, [shown])
+  useEffect(() => {
+    if (!initialized || (!tabs.length && detached)) return
+    const state = snapshot()
+    const stamp = JSON.stringify(state)
+    if (stamp === lastSaved) return
+    lastSaved = stamp
+    void host('session', { action: 'save', state }).catch((e) => fail(String(e)))
+  })
+  useEffect(() => {
+    if (section === 'history')
+      void host('session', { action: 'status' })
+        .then((result) => {
+          setClosedWindows(result?.closed || 0)
+          available = !!result?.available
+          refresh()
+        })
+        .catch((e) => fail(String(e)))
+  }, [section])
   const [highlight, highlightAt] = useState(-1)
   const [results, setResults] = useState<Visit[]>([])
   const more = useRef<HTMLButtonElement>(null)
@@ -428,7 +678,67 @@ export function Browser() {
       clearTimeout(timer)
     }
   }, [query, imported])
-  const choices = completions(query, key, results)
+  const [google, setGoogle] = useState(false)
+  const [online, setOnline] = useState<{ term: string; values: string[] }>()
+  const [composing, compose] = useState(false)
+  const [historyVersion, historyUpdated] = useState(0)
+  useEffect(() => {
+    if (!shown) return
+    let seq = 0
+    function update() {
+      const id = ++seq
+      void host('suggestionSetting')
+        .then((v) => {
+          if (seq === id) setGoogle(v === true)
+        })
+        .catch(() => {
+          if (seq === id) setGoogle(false)
+        })
+    }
+    function sync(e: StorageEvent) {
+      if (e.key === suggestionChange) update()
+      if (e.key === historyChange) historyUpdated((v) => v + 1)
+    }
+    update()
+    window.addEventListener('storage', sync)
+    return () => {
+      ++seq
+      window.removeEventListener('storage', sync)
+    }
+  }, [shown])
+  useEffect(() => {
+    if (historyVersion) setImported((v) => v || 1)
+  }, [historyVersion])
+  useEffect(() => {
+    setOnline(undefined)
+    if (!shown || !google || composing || selected !== 2 || !/^['\p{L} -]{3,80}$/u.test(query))
+      return
+    let stale = false
+    const timer = setTimeout(() => {
+      if (document.activeElement !== input.current || !document.hasFocus()) return
+      void host('googleSuggestions', query)
+        .then((values) => {
+          if (!stale && Array.isArray(values)) setOnline({ term: query, values })
+        })
+        .catch(() => {})
+    }, 350)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [shown, google, query, selected, composing])
+  const local = completions(query, key, results)
+  const extra: Choice[] =
+    google && online?.term === query
+      ? online.values
+          .map((title) => ({
+            title,
+            url: 'https://www.google.com/search?q=' + encodeURIComponent(title),
+            kind: 'Google',
+          }))
+          .filter((choice) => !local.some((item) => item.url === choice.url))
+      : []
+  const choices = [...local.slice(0, 4), ...extra, ...local.slice(4)].slice(0, 8)
   const suggesting = !!query && !popup && !section && !menu
   function choose(item: Choice) {
     edit(null)
@@ -619,22 +929,28 @@ export function Browser() {
     pin(next)
     localStorage.setItem('ely.extensionPins', JSON.stringify(next))
   }
-  async function tools(action = 'list', id = '') {
+  async function tools(action = 'list', id = '', anchor?: HTMLElement | null) {
     try {
-      const data = await host('extensionTools', { action, id })
+      const rect = anchor?.getBoundingClientRect()
+      const data = await host('extensionTools', {
+        action,
+        id,
+        x: rect && Math.round(rect.right * devicePixelRatio),
+        y: rect && Math.round((rect.bottom + 5) * devicePixelRatio),
+      })
       if (Array.isArray(data)) setExtensions(data)
     } catch (e) {
       fail(String(e))
     }
   }
-  const launch = (ext: Extension) => {
+  const launch = (ext: Extension, anchor: HTMLElement | null) => {
     if (!ext.enabled || (!ext.popup && !ext.options)) {
       find(ext.name)
       setMenu(true)
       return
     }
     setMenu(false)
-    void tools(ext.popup ? 'popup' : 'options', ext.id)
+    void tools(ext.popup ? 'popup' : 'options', ext.id, anchor)
   }
   useEffect(() => {
     if (shown && (menu || pins.length)) void tools()
@@ -646,10 +962,7 @@ export function Browser() {
   }, [current?.title])
   useEffect(() => {
     function sync(e: StorageEvent) {
-      if (e.key === 'preferences' && e.newValue) {
-        pref.browserBookmarks = JSON.parse(e.newValue).browserBookmarks || []
-        refresh()
-      }
+      if (e.key === 'preferences' && e.newValue) refresh()
       if (e.key === 'ely.extensionPins') pin(JSON.parse(e.newValue || '[]'))
     }
     window.addEventListener('storage', sync)
@@ -663,7 +976,6 @@ export function Browser() {
       save(p)
       return
     }
-    pref.browserBookmarks = p.browserBookmarks
     localStorage.setItem(
       'preferences',
       JSON.stringify({
@@ -671,6 +983,7 @@ export function Browser() {
         ...p,
       }),
     )
+    Object.assign(pref, p)
     refresh()
   }
   const bookmarks = pref.browserBookmarks
@@ -692,6 +1005,7 @@ export function Browser() {
         active = id
       }
       if (groupOf(id)) remembered.set(groupOf(id), id)
+      orderPanes()
     }
     if (next === 1) video = id
     edit(null)
@@ -700,6 +1014,7 @@ export function Browser() {
   }
   function receive(data: Info) {
     if (!data?.key) return
+    if (data.url === 'about:blank' && info[data.key]?.url) return
     info[data.key] = data
     refresh()
   }
@@ -714,13 +1029,14 @@ export function Browser() {
       fail(String(e)),
     )
   }
-  function newTab(yt = false, url = '') {
+  function newTab(yt = false, url = '', source = '') {
     const id = prefix + (yt ? 'youtube' : 'tab') + ++serial
-    const group = yt ? '' : groupOf(key)
+    const list = yt ? videos : tabs
+    const group = !yt && tabs.includes(source) ? groupOf(source) : ''
     if (group) {
-      tabs.splice(endOf(group), 0, id)
+      list.splice(list.indexOf(source) + 1, 0, id)
       membership.set(id, group)
-    } else (yt ? videos : tabs).push(id)
+    } else list.push(id)
     if (url) {
       info[id] = {
         key: id,
@@ -747,6 +1063,10 @@ export function Browser() {
         input.current?.focus()
         input.current?.select()
       }
+      if (letter === 'Reopen') {
+        reopen()
+        return
+      }
       if (letter === 'N') newWindow()
       if (!source) {
         if (letter === 'T') newTab(selected === 1)
@@ -763,6 +1083,11 @@ export function Browser() {
       if (letter === 'W') close(source)
     }
     const keys = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        reopen()
+        return
+      }
       if (e.ctrlKey && e.key === 'Tab') {
         e.preventDefault()
         const list = selected === 1 ? videos : tabs
@@ -836,6 +1161,7 @@ export function Browser() {
             data.key.startsWith('youtube') &&
             /(^|\.)youtube\.com$/.test(new URL(data.newTab).hostname),
           data.newTab,
+          data.key,
         )
       else if (data.shortcut) shortcut(data.shortcut, data.key)
       else receive(data)
@@ -883,6 +1209,10 @@ export function Browser() {
       list = yt ? videos : tabs
     const i = list.indexOf(id)
     if (i < 0) return
+    if (!moved) {
+      closedTabs.unshift({ tab: captureTab(id), yt, index: i })
+      closedTabs.splice(25)
+    }
     pick((prev) => prev.filter((t) => t !== id))
     list.splice(i, 1)
     if (!list.length && detached) {
@@ -920,9 +1250,39 @@ export function Browser() {
         className="folderChip"
         data-index={index}
         data-folder={group}
-        data-target={drop?.folder === group || undefined}
+        data-target={swapTarget === group || drop?.folder === group || undefined}
         data-before={(drop?.index === index && !drop.group) || undefined}
         style={{ color: color(members[0]) }}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || (e.target as Element).closest('input')) return
+          folderDrag.current = { x: e.clientX, y: e.clientY, moving: false }
+          const handle = (e.target as Element).closest('button') || e.currentTarget
+          handle.setPointerCapture(e.pointerId)
+        }}
+        onPointerMove={(e) => {
+          const drag = folderDrag.current
+          if (!drag || !(e.target as Element).hasPointerCapture(e.pointerId)) return
+          if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return
+          drag.moving = true
+          const el = document
+            .elementFromPoint(e.clientX, e.clientY)
+            ?.closest<HTMLElement>('[data-folder],[data-group]')
+          const target = el?.dataset.folder || el?.dataset.group
+          markSwap(target && target !== group ? target : '')
+        }}
+        onPointerUp={(e) => {
+          if (e.button !== 0) return
+          if (folderDrag.current?.moving) swapFolders(group, swapTarget)
+          markSwap('')
+        }}
+        onPointerCancel={() => {
+          folderDrag.current = null
+          markSwap('')
+        }}
+        onClickCapture={(e) => {
+          if (e.detail && folderDrag.current?.moving) e.stopPropagation()
+          folderDrag.current = null
+        }}
         onContextMenu={(e) => options(e, members, group)}
       >
         <button
@@ -978,10 +1338,12 @@ export function Browser() {
         )}
         {(yt ? videos : tabs).map((id, index) => (
           <Fragment key={id}>
-            {!yt &&
-              groupOf(id) &&
-              groupOf(tabs[index - 1]) !== groupOf(id) &&
-              folder(groupOf(id), index)}
+            {!yt && groupOf(id) && groupOf(tabs[index - 1]) !== groupOf(id) && (
+              <>
+                {splitGap(groupOf(tabs[index - 1]), groupOf(id))}
+                {folder(groupOf(id), index)}
+              </>
+            )}
             <div
               data-index={index}
               data-group={groupOf(id)}
@@ -1015,7 +1377,10 @@ export function Browser() {
                     : undefined
               }
               onAuxClick={(e) => {
-                if (e.button === 1) close(id)
+                if (e.button !== 1) return
+                e.preventDefault()
+                if (!yt && groupOf(id)) newTab(false, '', id)
+                else close(id)
               }}
               className={
                 ((yt ? video : active) === id || companion === id) && (yt ? hasLeft : hasSearch)
@@ -1277,16 +1642,6 @@ export function Browser() {
               {popup.folder ? 'Ungroup tabs' : 'Remove from group'}
             </button>
           )}
-          {contextGroup &&
-            groups
-              .filter((g) => g !== contextGroup)
-              .map((g) => (
-                <button key={g} onClick={() => pair(g)}>
-                  <Columns2 />
-                  Split with {label(g)}
-                </button>
-              ))}
-          {companion && <button onClick={() => pair('')}>Exit split</button>}
           <hr />
           <button onClick={() => popup.ids.forEach((id) => close(id))}>
             <X />
@@ -1307,6 +1662,28 @@ export function Browser() {
             else open(draft ?? (atHome ? '' : (current?.url ?? '')))
           }}
         >
+          {crashed && available && (
+            <span className="restorePrompt" role="status">
+              <button
+                type="button"
+                title="E.L.Y closed unexpectedly. Restore the previous session"
+                onClick={() => void restore()}
+              >
+                Restore tabs
+              </button>
+              <button
+                type="button"
+                title="Dismiss recovery prompt"
+                onClick={() => {
+                  crashed = false
+                  void host('session', { action: 'dismiss' }).catch((e) => fail(String(e)))
+                  refresh()
+                }}
+              >
+                <X />
+              </button>
+            </span>
+          )}
           <button type="button" title="Back" disabled={!current?.back} onClick={() => run('back')}>
             <ArrowLeft />
           </button>
@@ -1324,7 +1701,12 @@ export function Browser() {
           <button
             type="button"
             title="Home page"
-            onClick={() => run('go', selected === 1 ? 'https://www.youtube.com/' : home)}
+            onClick={() =>
+              run(
+                'go',
+                selected === 1 ? 'https://www.youtube.com/' : localStorage.getItem(homeKey) || home,
+              )
+            }
           >
             <House />
           </button>
@@ -1335,6 +1717,8 @@ export function Browser() {
             aria-controls="addressResults"
             aria-autocomplete="list"
             aria-activedescendant={highlight >= 0 ? 'choice' + highlight : undefined}
+            onCompositionStart={() => compose(true)}
+            onCompositionEnd={() => compose(false)}
             aria-label="Address or search"
             spellCheck={false}
             placeholder={selected === 1 ? 'Search YouTube' : 'Search or enter a web address'}
@@ -1359,7 +1743,8 @@ export function Browser() {
               }
               if (suggesting && e.key === 'Tab' && choices.length) {
                 e.preventDefault()
-                edit(choices[highlight < 0 ? 0 : highlight].url)
+                const choice = choices[highlight < 0 ? 0 : highlight]
+                edit(choice.kind === 'Google' ? choice.title : choice.url)
               }
             }}
           />
@@ -1371,7 +1756,12 @@ export function Browser() {
               const ext = extensions.find((x) => x.id === id)
               return (
                 ext?.enabled && (
-                  <button type="button" title={ext.name} key={id} onClick={() => launch(ext)}>
+                  <button
+                    type="button"
+                    title={ext.name}
+                    key={id}
+                    onClick={(e) => launch(ext, e.currentTarget)}
+                  >
                     {extensionIcon(ext)}
                   </button>
                 )
@@ -1427,10 +1817,16 @@ export function Browser() {
               aria-selected={highlight === i}
               onClick={() => choose(item)}
             >
-              {item.kind === 'Bookmark' ? <Star /> : <History />}
+              {item.kind === 'Google' ? (
+                <Search />
+              ) : item.kind === 'Bookmark' ? (
+                <Star />
+              ) : (
+                <History />
+              )}
               <span>
                 {item.title}
-                <small>{item.url}</small>
+                {item.kind !== 'Google' && <small>{item.url}</small>}
               </span>
               <small>{item.kind}</small>
             </button>
@@ -1487,13 +1883,15 @@ export function Browser() {
             </>
           ) : (
             <>
-              <button onClick={() => sectionTo('main')}>
+              <button onClick={() => sectionTo(section === 'import' ? 'settings' : 'main')}>
                 <ArrowLeft />
-                {section === 'bookmarks'
-                  ? 'Bookmarks'
-                  : section === 'history'
-                    ? 'History'
-                    : 'Settings'}
+                {section === 'import'
+                  ? 'Import browser data'
+                  : section === 'bookmarks'
+                    ? 'Bookmarks'
+                    : section === 'history'
+                      ? 'History'
+                      : 'Settings'}
               </button>
               <hr />
               {section === 'bookmarks' && (
@@ -1537,16 +1935,76 @@ export function Browser() {
                 </>
               )}
               {section === 'history' && (
-                <ImportedHistory
-                  exit={() => sectionTo('')}
-                  open={(url) => {
-                    sectionTo('')
-                    open(url)
+                <>
+                  <button disabled={!available} onClick={() => void restore()}>
+                    <PanelsTopLeft />
+                    Restore previous session
+                  </button>
+                  <button disabled={!closedTabs.length} onClick={() => reopen()}>
+                    <RotateCw />
+                    Reopen closed tab<kbd>Ctrl+Shift+T</kbd>
+                  </button>
+                  {closedWindows > 0 && (
+                    <button onClick={reopenWindow}>
+                      <PanelsTopLeft />
+                      Reopen closed window <small>{closedWindows}</small>
+                    </button>
+                  )}
+                  {closedTabs.length > 0 && <small>Recently closed</small>}
+                  {closedTabs.map(({ tab }, i) => (
+                    <button key={i} title={tab.url} onClick={() => reopen(i)}>
+                      <span>{tab.title}</span>
+                    </button>
+                  ))}
+                  <hr />
+                  <ImportedHistory
+                    exit={() => sectionTo('')}
+                    open={(url) => {
+                      sectionTo('')
+                      open(url)
+                    }}
+                  />
+                </>
+              )}
+              {section === 'import' && (
+                <ImportBrowserData
+                  merge={(links) => {
+                    const current = pref.browserBookmarks
+                    const urls = new Set(current.map((item) => item.url))
+                    const added = links.filter((item) => !urls.has(item.url))
+                    if (added.length) storeBookmarks({ browserBookmarks: [...current, ...added] })
+                    return added.length
                   }}
+                  onHistory={() => historyUpdated((v) => v + 1)}
                 />
               )}
               {section === 'settings' && (
                 <>
+                  <button onClick={() => sectionTo('import')}>
+                    <Download />
+                    Import browser data
+                    <ChevronRight />
+                  </button>
+                  <div className="browserOptions">
+                    <label>
+                      <input
+                        role="switch"
+                        type="checkbox"
+                        checked={resume}
+                        onChange={(e) => {
+                          localStorage.setItem(startupKey, String(e.target.checked))
+                          setResume(e.target.checked)
+                        }}
+                      />
+                      Continue where you left off
+                    </label>
+                    <small>
+                      After a crash, ask before restoring. Tab addresses are saved locally for
+                      recovery.
+                    </small>
+                  </div>
+                  <BrowserPrivacy enabled={google} setEnabled={setGoogle} />
+                  <hr />
                   <button
                     onClick={() => {
                       sectionTo('')
@@ -1571,7 +2029,7 @@ export function Browser() {
                     Clear recent E.L.Y history
                   </button>
                   <small>
-                    <Shield /> Tracker protection is on. Address suggestions use local data.
+                    <Shield /> Tracker protection is on.
                   </small>
                 </>
               )}
@@ -1635,7 +2093,7 @@ export function Browser() {
                             ? 'Open options'
                             : 'Extension details'
                       }
-                      onClick={() => launch(ext)}
+                      onClick={() => launch(ext, button.current)}
                     >
                       {extensionIcon(ext)}
                       <span>{ext.name}</span>

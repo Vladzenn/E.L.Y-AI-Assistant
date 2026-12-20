@@ -4,7 +4,7 @@ import {CodexSections} from './codexSections'
 import {now as renderStore} from './store'
 import {ThreadTools} from './threadTools'
 import {flushSync} from "react-dom"
-import {WorkModes,Workplace,TeamDock,TeamNav,chooseProject} from './workplace'
+import {WorkModes,Workplace,TeamDock,TeamNav,WorkplaceCorners,chooseProject} from './workplace'
 import { Conversation, LibraryFilter } from './conversations'
 import { useDialoguePage } from './language'
 import { Notebook, Reminders } from './dashboard'
@@ -685,6 +685,7 @@ function Companion() {
       </div>
       <div className="stage">
         {!s.chatMode && !s.notebook && <Avatar live mood={emotion(shown)} phase={phase} />}
+        {pref.workplace && !s.mini && <WorkplaceCorners/>}
         <div className="phase">
           <i />
           {phase}

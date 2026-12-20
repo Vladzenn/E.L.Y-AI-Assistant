@@ -18,7 +18,7 @@ import {
   Maximize2,
   Minimize2,
 } from 'lucide-react'
-import { deliveries, type Job, team as t, names, roles, route, pick, free, keyOf } from './team'
+import { deliveryMail, type Job, team as t, names, roles, route, pick, free, keyOf } from './team'
 import { pref, state as s, save, refresh, now } from './store'
 import { host } from './client'
 import { ResidentVoice } from './settings'
@@ -187,6 +187,7 @@ function Activity() {
           )}
           {j.permission && <p>Approval needed / {j.permission.action}</p>}
           {j.answer && <Rich text={j.answer} />}
+          {j.id&&['Disconnected','Failed','Stopped'].includes(j.status)&&<CheckAssignment job={j}/>}
           {['Starting', 'Waiting', 'Working'].includes(j.status) && (
             <>
               <p>
@@ -205,10 +206,7 @@ function Activity() {
     </>
   )
 }
-function Delivery({job}:{job:Job}){
-  const [files,setFiles]=useState<string[]>([])
-  const [error,fail]=useState('')
-  const [open,expand]=useState(false)
+function CheckAssignment({job}:{job:Job}){
   const [checking,check]=useState(false)
   const [lastCheck,checked]=useState('')
   async function reconcile(){
@@ -217,42 +215,57 @@ function Delivery({job}:{job:Job}){
     catch(e){checked('Could not check this session. '+String(e))}
     finally{check(false)}
   }
+  return <>
+    <button disabled={checking} onClick={reconcile}><RefreshCw/>{checking?'Checking...':'Check status'}</button>
+    <small>{lastCheck}</small>
+  </>
+}
+function Delivery({job,files:paths,messages}:{job:Job,files:string[],messages:string[]}){
+  const [files,setFiles]=useState<string[]>([])
+  const [error,fail]=useState('')
+  const [open,expand]=useState(false)
   const folder=pref.houseFolder
   useEffect(()=>{
     if(!open)return
     let stale=false
-    const paths=deliveries(job)
     setFiles([])
     fail('')
     if(paths.length)void host('workFiles',{folder,paths}).then(result=>{
       if(stale)return
       setFiles(result||[])
-      if(!result?.length)fail('Reported files could not be found on this computer.')
+      if(!result?.length)fail('Delivered files could not be found on this computer.')
     }).catch(e=>{if(!stale)fail(String(e))})
     return ()=>{stale=true}
-  },[folder,open,job.answer,job.status,job.changes])
+  },[folder,open,job.answer])
   return <details className="delivery" onToggle={e=>expand(e.currentTarget.open)}>
-    <summary><strong>{job.agent}</strong> <span data-status={job.status}>{job.status}</span>
-      <time>{job.start?new Date(job.start).toLocaleString():''}</time>
-      <b>{job.task.slice(0,160)}</b>
+    <summary><strong>{job.agent==='Ely'?'E.L.Y':job.agent}</strong>
+      <time>{job.end||job.start?new Date((job.end||job.start)!).toLocaleString():''}</time>
+      {(!open || !messages.length)&&<b>{messages[0]?.slice(0,160)||paths.map(base).join(', ')}</b>}
     </summary>
     {open&&<>
-      {files.length>0&&<small>{job.status==='Done'?'Files':'Partial files'} &middot; Select to show in Explorer</small>}
+      {messages.map((message,i)=><p key={i}>{message}</p>)}
+      {files.length>0&&<small>Select a file to show it in Explorer</small>}
       {files.map(file=><button key={file} title={file} onClick={()=>void host('openLink',encodeURI(file)).catch(e=>fail(String(e)))}><FolderOpen/>{base(file)}</button>)}
       {error&&<p role="alert">{error}</p>}
-      <p>{job.answer.replace(/^\s*DELIVER:[^\n]+/gim,'').trim()||job.events?.at(-1)||''}</p>
-      {job.id&&['Disconnected','Failed','Stopped'].includes(job.status)&&<button disabled={checking} onClick={reconcile}><RefreshCw/>{checking?'Checking...':'Check status'}</button>}
-      <small>{lastCheck}</small>
-      <small>{job.model} {job.id}</small>
     </>}
   </details>
 }
 function Inbox(){
   const [filter,setFilter]=useState('')
+  const mail=t.jobs.filter(job=>job.status==='Done').map(job=>({job,...deliveryMail(job)}))
+    .filter(({job,files,messages})=>(files.length||messages.length)&&[job.agent,...messages,...files].join(' ').toLowerCase().includes(filter.trim().toLowerCase()))
   return <>
-    <input className="inboxSearch" type="search" aria-label="Search inbox" placeholder="Search tasks, files or status" value={filter} onChange={e=>setFilter(e.target.value)}/>
-    {!t.jobs.length&&<p>Assignments and files for this project will appear here.</p>}
-    {t.jobs.filter(j=>[j.agent,j.answer,j.status,j.task,...deliveries(j)].join(' ').toLowerCase().includes(filter.toLowerCase())).map(j=><Delivery key={j.agent+':'+j.start+':'+j.id} job={j}/>)}
+    <input className="inboxSearch" type="search" aria-label="Search inbox" placeholder="Search senders, files or messages" value={filter} onChange={e=>setFilter(e.target.value)}/>
+    {!mail.length&&<p>{filter?'No matching deliveries.':'Files and messages sent with DELIVER will appear here.'}</p>}
+    {mail.map(item=><Delivery key={item.job.agent+':'+item.job.start+':'+item.job.id} {...item}/>)}
+  </>
+}
+export function WorkplaceCorners(){
+  return <>
+    <button className="projectPick" disabled={t.busy} aria-label="Choose a project"
+      title={pref.houseFolder || 'Choose a project'} onClick={chooseProject}><FolderOpen /></button>
+    <button className="mailPick" title="Workplace inbox" aria-pressed={t.page==='Inbox'}
+      onClick={()=>go(t.page==='Inbox'?'House':'Inbox')}><Mail /></button>
   </>
 }
 function Panel() {
@@ -435,17 +448,8 @@ export function Workplace({ companion }: { companion: ReactNode }) {
       {!s.mini && (
         <section className="houseWorld">
           <div className="houseHead">
-          <button className="projectPick"
-            disabled={t.busy}
-            title={pref.houseFolder || 'Choose a project'}
-            onClick={chooseProject}
-          >
-            <FolderOpen />
-            <span>{base(pref.houseFolder) || 'Choose project'}</span>
-          </button>
             <strong className="housePageTitle">{t.page === 'House' ? 'The Estate' : t.page}</strong>
             <div className="spacer" />
-            <button title="Workplace inbox" aria-pressed={t.page==='Inbox'} onClick={()=>go(t.page==='Inbox'?'House':'Inbox')}><Mail /></button>
             <button
               title="Workplace sound settings"
               onClick={() => go(t.page === 'Sound' ? 'House' : 'Sound')}

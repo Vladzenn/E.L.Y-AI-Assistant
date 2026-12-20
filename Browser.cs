@@ -75,7 +75,7 @@ sealed partial class Desktop
         foreach(var k in keys)if(node.ValueKind!=JsonValueKind.Object || !node.TryGetProperty(k,out node))return "";
         return node.ValueKind==JsonValueKind.String?node.GetString()??"":"";
     }
-    async Task<object?> ExtensionTools(JsonElement data){
+    async Task<object?> ExtensionTools(JsonElement data,Form? owner=null){
         await pageLock.WaitAsync();
         try{
             using var temporary=pages.Count==0?await NewPage("tab0"):null;
@@ -102,7 +102,7 @@ sealed partial class Desktop
                         var path=action=="popup"?popup:options;
                         if(!ext.IsEnabled || path=="" || !Uri.TryCreate(new Uri("chrome-extension://"+ext.Id+"/"),path,out var uri)
                            || uri.Scheme!="chrome-extension" || uri.Host!=ext.Id)throw new Exception("Extension page unavailable.");
-                        await ExtensionWindow(browser.Environment,ext.Name,uri,action=="popup");
+                        await ExtensionWindow(browser.Environment,ext.Name,uri,action=="popup",owner??this,data);
                         return null;
                     }
                 }
@@ -121,8 +121,38 @@ sealed partial class Desktop
         }finally{pageLock.Release();}
     }
 
-    async Task ExtensionWindow(CoreWebView2Environment env,string name,Uri uri,bool compact){
-        var win=new Form{Text=name,Icon=Icon,Width=compact?440:900,Height=640,StartPosition=FormStartPosition.CenterParent};
+    Form? extensionPopup;
+    async Task ExtensionWindow(CoreWebView2Environment env,string name,Uri uri,bool compact,Form owner,JsonElement data){
+        if(owner.IsDisposed)return;
+        var chrome=owner==this?web:shells[owner].ui;
+        var win=new Form{Text=name,Icon=Icon,Width=900,Height=640,StartPosition=FormStartPosition.CenterParent};
+        void Place(int width,int height){
+            var anchor=chrome.PointToScreen(new Point(data.GetProperty("x").GetInt32(),data.GetProperty("y").GetInt32()));
+            var area=Screen.FromPoint(anchor).WorkingArea;
+            var w=Math.Min(width,area.Width);
+            var h=Math.Min(height,Math.Max(100,area.Bottom-anchor.Y));
+            win.Bounds=new Rectangle(Math.Clamp(anchor.X-w,area.Left,area.Right-w),Math.Min(anchor.Y,area.Bottom-h),w,h);
+        }
+        void Dismiss(object? sender,EventArgs args){
+            if(!win.IsDisposed && !win.Disposing)win.Close();
+        }
+        if(compact){
+            extensionPopup?.Close();
+            extensionPopup=win;
+            win.FormBorderStyle=FormBorderStyle.None;
+            win.ShowInTaskbar=false;
+            win.StartPosition=FormStartPosition.Manual;
+            win.BackColor=Color.FromArgb(25,29,36);
+            win.Padding=new Padding(1);
+            win.Deactivate+=Dismiss;
+            owner.LocationChanged+=Dismiss;
+            owner.SizeChanged+=Dismiss;
+            win.Disposed+=(_,_)=>{
+                owner.LocationChanged-=Dismiss;
+                owner.SizeChanged-=Dismiss;
+                if(extensionPopup==win)extensionPopup=null;
+            };
+        }
         var view=new WebView2{Dock=DockStyle.Fill,AllowExternalDrop=false};
         win.Controls.Add(view);
         try{
@@ -140,8 +170,35 @@ sealed partial class Desktop
                         Text="WebView2 could not open this extension page. "+e.WebErrorStatus});
                 }
             };
+            if(owner.IsDisposed||win.IsDisposed){win.Dispose();return;}
+            if(compact){
+                view.KeyDown+=(_,e)=>{
+                    if(e.KeyCode==Keys.Escape){e.Handled=true;win.BeginInvoke(new Action(win.Close));}
+                };
+                Place(owner.DeviceDpi*400/96,owner.DeviceDpi*540/96);
+                core.NavigationCompleted+=async (_,e)=>{
+                    if(!e.IsSuccess||win.IsDisposed)return;
+                    try{
+                        // Only read layout dimensions. Extension pages have no desktop bridge.
+                        var json=await core.ExecuteScriptAsync("""
+                            (()=>{
+                              const body=document.body, box=body.getBoundingClientRect()
+                              const scale=devicePixelRatio
+                              return [Math.ceil(Math.max(body.scrollWidth,box.width)*scale),
+                                Math.ceil(Math.max(body.scrollHeight,box.height)*scale)]
+                            })()
+                            """);
+                        if(!win.IsDisposed && JsonSerializer.Deserialize<int[]>(json) is [var w,var h]){
+                            var dpi=owner.DeviceDpi;
+                            Place(Math.Clamp(w,dpi*240/96,dpi*800/96)+2,
+                                Math.Clamp(h+16,dpi*96/96,dpi*600/96)+2);
+                        }
+                    }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
+                };
+            }
             core.Navigate(uri.AbsoluteUri);
-            win.Show(Form.ActiveForm??this);
+            win.Show(owner);
+            if(compact)view.Focus();
         }catch{win.Dispose();throw;}
     }
     // Read only from the current user's local E.L.Y import. No browsing
@@ -149,7 +206,11 @@ sealed partial class Desktop
     async Task<object?> ImportedBrowserData(JsonElement data)
     {
         var root=Path.Combine(home,"BrowserImport");
-        if(!File.Exists(Path.Combine(root,"summary.json")))return null;
+        var history=HistoryPath(root);
+        if(!File.Exists(Path.Combine(root,"summary.json"))){
+            if(data.ValueKind==JsonValueKind.Null)return File.Exists(history)?new{id="",total=1,bookmarks=Array.Empty<object>()}:null;
+        }
+        if(data.ValueKind!=JsonValueKind.Null&&!File.Exists(history))return Array.Empty<object>();
         if(data.ValueKind==JsonValueKind.Null)
             return JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(Path.Combine(root,"summary.json")));
         var query=(data.GetProperty("query").GetString()??"").Trim();
@@ -157,7 +218,7 @@ sealed partial class Desktop
         if(query.Length>200)throw new ArgumentException("Search text is too long.");
         return await Task.Run(()=>{
             var rows=new List<JsonElement>();
-            foreach(var line in File.ReadLines(Path.Combine(root,"history.jsonl"))){
+            foreach(var line in File.ReadLines(history)){
                 if(!line.Contains(query,StringComparison.OrdinalIgnoreCase))continue;
                 if(offset-->0)continue;
                 rows.Add(JsonSerializer.Deserialize<JsonElement>(line));
@@ -430,11 +491,17 @@ sealed partial class Desktop
                     object? result=null;
                     switch(Field(msg,"op")){
                         case "browser":result=await BrowserCommand(data,win);break;
+                        case "suggestionSetting":result=GoogleEnabled;break;
+                        case "setSuggestionSetting":SetGoogleEnabled(data.GetBoolean());result=GoogleEnabled;break;
+                        case "googleSuggestions":result=await GoogleSuggestions(data.GetString()??"");break;
+                        case "browserProfiles":result=BrowserProfiles().Select(p=>p.Id).ToArray();break;
+                        case "importSelected":result=await ImportSelected(data);break;
                         case "browserImport":result=await ImportedBrowserData(data);break;
-                        case "extensionTools":result=await ExtensionTools(data);break;
+                        case "extensionTools":result=await ExtensionTools(data,win);break;
                         case "windowDrag":BeginWindowDrag(win,data.EnumerateArray().Select(x=>new DragTab(Field(x,"id"),Field(x,"group"),Field(x,"url"),Field(x,"groupName"))).ToArray());break;
                         case "minimize":win.WindowState=FormWindowState.Minimized;break;
                         case "maximize":win.WindowState=win.WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;break;
+                        case "session":result=BrowserSession(win,key,data);break;
                         case "tabStrip":
                             RegisterStrip(win,data);
                             if(data.ValueKind==JsonValueKind.Object && data.TryGetProperty("contentTop",out var top))
@@ -463,6 +530,7 @@ sealed partial class Desktop
             view.Visible=false;
             win.Controls.Add(view);
             win.FormClosed+=(_,_)=>{
+                CloseSessionWindow(win);
                 PreviewSlot(true);strips.Remove(win);flyouts.Remove(win);shells.Remove(win);
                 foreach(var k in floating.Where(p=>p.Value==win).Select(p=>p.Key).ToArray())ClosePage(k);
                 if(browserOnly)BeginInvoke(new Action(ExitBrowserIfIdle));
@@ -614,7 +682,7 @@ sealed partial class Desktop
                 if(e.Control && (e.KeyCode is Keys.L or Keys.T or Keys.W or Keys.N or Keys.Tab) && key!="spotify"){
                     e.SuppressKeyPress=true;
                     (floating.TryGetValue(key,out var parent)?shells[parent].ui:web).Focus();
-                    TabEvent(key,new {browserStatus=new {key,shortcut=e.KeyCode==Keys.Tab&&e.Shift?"PrevTab":e.KeyCode.ToString()}});
+                    TabEvent(key,new {browserStatus=new {key,shortcut=e.KeyCode==Keys.T&&e.Shift?"Reopen":e.KeyCode==Keys.Tab&&e.Shift?"PrevTab":e.KeyCode.ToString()}});
                 }
             };
             pages[key]=view;

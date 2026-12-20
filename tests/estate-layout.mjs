@@ -383,9 +383,16 @@ try {
     localStorage['ely.house.v2.R:/Tests']=JSON.stringify({jobs:[
       {id:'1',agent:'Miku',status:'Done',task:'Make archive',answer:'DELIVER: results/archive.zip'},
       {id:'2',agent:'Ely',status:'Failed',task:'Check logs',answer:'Quota reached'},
-      {id:'3',agent:'Teto',status:'Working',task:'Design',answer:''}
+      {id:'3',agent:'Teto',status:'Working',task:'Design',answer:''},
+      {id:'4',agent:'Ely',status:'Done',task:'Send a note',answer:'Routine text\nDELIVER MESSAGE: Your draft is ready.'},
+      {id:'5',agent:'Neru',status:'Done',task:'Review',answer:'See [report](report.md)',changes:[{file:'report.md'}]}
     ]})
   })
+  if(process.argv.includes('--night'))await page.addInitScript(view=>{
+    localStorage['ely.estate3']=JSON.stringify({floor:3,walls:0})
+    localStorage['ely.house.hour']='0'
+    localStorage['ely.house.camera']=JSON.stringify(view)
+  },[Number(process.argv[3]),Number(process.argv[4]),2.5,-8,3.25])
   await page.goto('https://ely.local/index.html')
   await page.waitForSelector('.picker', { timeout: 6000 }).catch(() => {
     throw Error('Startup ' + errors)
@@ -402,10 +409,13 @@ try {
     await page.getByTitle('Workplace inbox').click()
     await page.locator('.delivery summary').first().click()
     await page.getByTitle('R:/Tests/results/archive.zip').waitFor()
-    assert.equal(await page.locator('.delivery').count(),3)
-    await page.locator('.delivery').getByText('Disconnected',{exact:true}).waitFor()
+    assert.equal(await page.locator('.delivery').count(),2)
     await page.locator('.delivery summary').nth(1).click()
-    await page.getByText('Quota reached',{exact:true}).waitFor()
+    await page.locator('.delivery p').getByText('Your draft is ready.',{exact:true}).waitFor()
+    assert.doesNotMatch(await page.locator('.housePanel').innerText(),/Routine text|Quota reached|Disconnected|report.md/)
+    const stage=await page.locator('.companion .stage').boundingBox()
+    const mail=await page.getByTitle('Workplace inbox').boundingBox()
+    assert(mail.y>stage.y+stage.height-65 && mail.x>stage.x+stage.width-65)
     const button=await page.locator('.projectPick').boundingBox()
     assert(button.x<(await page.getByTitle('Workplace inbox').boundingBox()).x)
     await page.screenshot({path:'.test/inbox.png'})
@@ -646,7 +656,11 @@ try {
   } else {
   await page.locator('.workModes button').nth(1).click()
   await page.waitForSelector('.residentHit[data-pose]', { state: 'attached' })
-  if (process.argv.includes('--social')) {
+  if (process.argv.includes('--night')) {
+    await page.waitForFunction(()=>document.querySelectorAll('[data-pose="Sleeping"]').length===4)
+    await page.waitForTimeout(1300)
+    await page.locator('.diorama').screenshot({path:'.test/bed-'+process.argv[3]+'.png'})
+  } else if (process.argv.includes('--social')) {
     await page.locator('.houseClock').click()
     const bubble=page.locator('.residentHit:visible em:not(:empty)').first()
     await bubble.waitFor({timeout:60000})

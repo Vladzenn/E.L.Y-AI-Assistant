@@ -111,15 +111,33 @@ function taskError(rows:Row[],agent:string){
   const reason=problem?.error?.data?.message||problem?.error?.message||problem?.message||rows[0]?.reason
   return agent+' failed. '+(typeof reason==='string'?reason.replace(/(?:sk-|Bearer |password[=:])\S+/gi,'[redacted]').slice(0,500):'Check the model or session in OpenCode.')
 }
-export function deliveries(job: Pick<Job,'answer'|'changes'>) {
-  const files=new Set<string>()
-  const add=(v:string)=>{if(v&&v.length<1024&&!/^(?:https?:|[\\/]{2})/i.test(v))files.add(v)}
-  for(const m of (job.answer||'').matchAll(/^\s*DELIVER:\s*([^\r\n]+)/gim))add(m[1].trim().replace(/^[`"]|[`"]$/g,''))
-  for(const m of (job.answer||'').matchAll(/\[[^\]]*\]\(([^)]+)\)|`([^`\n]+\.[a-z0-9]{1,10})`/gi)){
-    try{add(decodeURIComponent(m[1]||m[2]).replace(/^file:\/\/\//i,''))}catch{}
+export function deliveryMail(job: Pick<Job,'answer'>) {
+  const files = new Set<string>()
+  const messages: string[] = []
+  let fence = ''
+  for (const line of (job.answer || '').split(/\r?\n/)) {
+    const marker = line.trimStart().match(/^\x60{3,}|^~{3,}/)?.[0]
+    if (marker) {
+      if (!fence) fence = marker
+      else if (marker.startsWith(fence)) fence = ''
+      continue
+    }
+    if (fence) continue
+    const command = line.trim().match(/^DELIVER(?:\s+(MESSAGE|FILE))?:\s*(.+)$/i)
+    if (!command) continue
+    const body = command[2].trim()
+    const message = command[1]?.toLowerCase()==='message' ? body : body.match(/^MESSAGE:\s*(.*)$/i)?.[1]
+    if (message !== undefined) {
+      if(message.trim()) messages.push(message.trim())
+      continue
+    }
+    const path=body.replace(/^FILE:\s*/i,'').replace(/^[\x60"]|[\x60"]$/g,'')
+    if (path && path.length<1024 && !/^(?:[a-z][a-z+.-]+:|[\\/]{2})/i.test(path)) files.add(path)
   }
-  for(const change of job.changes||[])if(change.file && change.status!=='deleted')add(change.file)
-  return Array.from(files).slice(0,100)
+  return {files:Array.from(files).slice(0,100),messages}
+}
+export function deliveries(job: Pick<Job,'answer'|'changes'>) {
+  return deliveryMail(job).files
 }
 export type Job = {
   changes?: Row[]
@@ -463,7 +481,7 @@ export class Team {
         ' (' +
         roles[names.indexOf(agent)] +
         ') in E.L.Y Workplace. Work only on this assignment. Do not spawn agents. ' +
-        (!readOnly && !task.startsWith('Plan only.') ? 'For each requested file you actually created, add a final line DELIVER: followed by its exact project-relative or absolute local path. One path per line, no markup. This puts the file in the user inbox. Omit for text-only replies and JSON plans.\n' : '') +
+        (!task.startsWith('Plan only.') ? 'To send mail to the user, put each delivery on its own final line, outside Markdown. Use DELIVER: followed by an exact local path for each requested file you created or verified. Use DELIVER MESSAGE: followed by the message when asked to send a note. Omit delivery commands for routine replies, status updates and JSON plans.\n' : '') +
         (o.memory ? 'Project notes:\n' + o.memory + '\n' : '') +
         '\n' +
         task

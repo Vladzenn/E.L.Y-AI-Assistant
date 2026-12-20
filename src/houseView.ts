@@ -5,7 +5,7 @@ import * as T from 'three'
 import { buildHouse } from './house'
 import { names, team } from './team'
 import { sheets } from './sprites'
-import { atlasRows, phase, spriteFrame, sleepTransform } from './animation'
+import { atlasRows, phase, spriteFrame, sleepDirection } from './animation'
 import { initial, desk, bed, destination, pathBetween, facing, type Point } from './residentRoutes'
 function isActive(i: number) {
   return team.jobs.some(
@@ -548,9 +548,9 @@ export function openHouse(
         heading = Math.atan2(partner.x - loc.x, partner.z - loc.z)
       }
       const atRest = !point && !walking && (!selected || pitch > 1.19)
-      const asleep = atRest && p.pose === 'Sleeping'
+      const asleep = !point && !walking && p.pose === 'Sleeping'
       const overhead = pitch > 1.19
-      const dir = selected && !walking && !asleep ? 0 : facing(asleep ? p.home.heading : heading, angle)
+      const dir = asleep ? sleepDirection(p.home.heading, angle) : selected && !walking ? 0 : facing(heading, angle)
       const action =
         (selected || (speaking && !overhead)) && !walking && !asleep
           ? 0
@@ -589,7 +589,7 @@ export function openHouse(
       const shown = visible(loc.y) && !!map.image
       sprite.visible = shown
       p.bedSlope.value.set(0, 0)
-      sprite.material.rotation = overhead ? heading - angle : 0
+      sprite.material.rotation = overhead && !asleep ? heading - angle : 0
       sprite.center.set(0.5, 0.5)
       const size = 1.55
       sprite.scale.setScalar(size)
@@ -612,12 +612,8 @@ export function openHouse(
         const forward = Math.max(0, facingBed)
         const slope = (0.78 + 0.52 * Math.min(0, facingBed)) / Math.tan(pitch)
         p.bedSlope.value.set(slope, 0.06 + forward * 0.68)
-        const pose = sleepTransform(i, overhead, p.home.heading - angle, pitch, dir)
-        sprite.center.set(pose.x, pose.y)
-        sprite.material.rotation = pose.rotation
-        sprite.scale.setScalar(pose.size)
         sprite.position.set(
-          loc.x + Math.sign(loc.x) * 0.56,
+          loc.x + Math.sign(loc.x) * 0.47,
           loc.y + 1.02 + 0.39 * Math.cos(pitch) + (reduced ? 0 : 0.009 * Math.sin(time * 1.65 + i)),
           loc.z,
         )

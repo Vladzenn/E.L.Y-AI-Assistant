@@ -835,3 +835,118 @@
   color: var(--accent);
   border-radius: 20px;
 }
+
+.browserFlyout .browserOptions {
+  display: grid;
+  gap: 10px;
+  padding: 9px 11px;
+  min-width: 0;
+  flex: none;
+}
+.browserOptions label,
+.browserOptions button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+}
+.browserOptions label {
+  min-height: 26px;
+  cursor: pointer;
+}
+.browserOptions input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  flex: none;
+}
+.browserOptions select {
+  min-width: 0;
+  flex: 1;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: inherit;
+}
+.browserOptions small {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.browserOptions .importNow {
+  background: var(--tint);
+  color: var(--accent);
+  border: 1px solid var(--line);
+  justify-content: center;
+  padding: 10px;
+  border-radius: 8px;
+}
+.browserOptions small[role='status'] {
+  color: var(--accent);
+}
+.browserOptions button:disabled {
+  opacity: 0.5;
+}
+
+.addressBar .restorePrompt {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  border-radius: 10px;
+  color: var(--accent);
+}
+.restorePrompt button {
+  color: inherit;
+  white-space: nowrap;
+}
+
+.browserSpace .folderLabel {
+  cursor: grab;
+  touch-action: none;
+}
+.browserSpace .folderLabel:active {
+  cursor: grabbing;
+}
+.browserSpace .siteTabs .splitGap {
+  flex: 0 0 10px;
+  position: relative;
+  height: 32px;
+  width: 10px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  z-index: 2;
+}
+.browserSpace .splitGap svg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  width: 27px;
+  height: 28px;
+  padding: 4px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.1s;
+}
+.browserSpace .splitGap:is(:hover, :focus-visible) svg {
+  opacity: 1;
+  pointer-events: auto;
+}
+.browserSpace .splitGap[aria-pressed='true']::before {
+  content: '';
+  display: block;
+  margin: auto;
+  height: 18px;
+  width: 2px;
+  background: var(--accent);
+}

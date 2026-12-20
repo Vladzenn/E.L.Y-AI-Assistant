@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { assignments, deliveries, Team } from '../src/team.ts'
+import { assignments, deliveries, deliveryMail, Team } from '../src/team.ts'
 import { arrival } from '../src/arrival.ts'
 import { spriteFrame } from '../src/animation.ts'
 import { conversation, today } from '../src/life.ts'
@@ -78,11 +78,12 @@ test('distinct overhead activities and three hours of unique exchanges', () => {
   assert.equal(seen.size, 640)
 })
 
-test('Workplace deliveries preserve spaces and recover older local links without remote URLs',()=>{
+test('Workplace only accepts explicit deliveries and preserves spaces',()=>{
   assert.deepEqual(deliveries({
     answer:'DELIVER: results/final report.zip\n[report](summary%20notes.txt) [remote](https://example.org/archive.zip)',
     changes:[{file:'results/final report.zip'},{file:'obsolete',status:'deleted'},{file:'index.html'}]
-  }),['results/final report.zip','summary notes.txt','index.html'])
+  }),['results/final report.zip'])
+  assert.deepEqual(deliveryMail({answer:'DELIVER MESSAGE: Ready for you.\nRoutine update\nDELIVER: https://example.org/doc\n~~~\nDELIVER: example.zip\n~~~'}),{files:[],messages:['Ready for you.']})
 })
 
 test('refreshing a disconnected assignment recovers files without submitting work',async()=>{
