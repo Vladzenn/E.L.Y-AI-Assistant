@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useLayoutEffect, type RefObject } from 'react'
 import {
   Music2,
   SkipBack,
@@ -12,7 +12,58 @@ import {
 } from 'lucide-react'
 import { host } from './client'
 import { state as s } from './store'
-import { pageCommand, useSite } from './Browser'
+import './dock.css'
+const spotify = (action: string, options = {}) => host('spotify', { action, ...options })
+function useSpotify(
+  slot: RefObject<HTMLDivElement | null>,
+  visible: boolean,
+  receive: (info: Player) => void,
+  fail: (message: string) => void,
+) {
+  const callback = useRef(receive)
+  callback.current = receive
+  useLayoutEffect(() => {
+    if (!visible || !slot.current) return
+    const element = slot.current
+    let closed = false,
+      frame = 0
+    let lastBounds = ''
+    const place = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const box = element.getBoundingClientRect(),
+          px = (v: number) => Math.round(v * devicePixelRatio)
+        const bounds = [px(box.left), px(box.top), px(box.width), px(box.height)].join(',')
+        if (!box.width || !box.height || lastBounds === bounds) return
+        lastBounds = bounds
+        void spotify('show', {
+          x: px(box.left),
+          y: px(box.top),
+          w: px(box.width),
+          h: px(box.height),
+        })
+          .then((info) => {
+            if (info && !closed) callback.current(info)
+          })
+          .catch((e) => {
+            lastBounds = ''
+            if (!closed) fail(String(e))
+          })
+      })
+    }
+    const observer = new ResizeObserver(place)
+    observer.observe(element)
+    window.addEventListener('resize', place)
+    place()
+    return () => {
+      closed = true
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', place)
+      void spotify('hide').catch(() => {})
+    }
+  }, [visible])
+}
 
 const seconds = (stamp: string) => stamp.split(':').reduce((n, t) => 60 * n + Number(t), 0)
 type Player = { track?: string[]; title: string; playing: boolean; site: string }
@@ -32,7 +83,7 @@ function OutputMeter() {
       } catch {
         return
       }
-      if (!ended) timer = window.setTimeout(sample, 80)
+      if (!ended) timer = window.setTimeout(sample, 140)
     }
     void sample()
     return () => {
@@ -67,14 +118,14 @@ export function MusicDock() {
       s.team.playerOpen = false
     }
   }, [visible, open])
-  useSite(ref, 'spotify', visible && open, receive, fail)
+  useSpotify(ref, visible && open, receive, fail)
   useEffect(() => {
     if (!session || !visible || !s.foreground) return
     let ended = false,
       timer = 0
     async function check() {
       try {
-        const result = await pageCommand('spotify', 'status')
+        const result = await spotify('status')
         if (!ended && result) receive(result)
       } catch {}
       if (!ended) timer = window.setTimeout(check, 1600)
@@ -100,10 +151,10 @@ export function MusicDock() {
       receive(undefined)
     }
     try {
-      const result = await pageCommand('spotify', action)
-      if (result) receive(result)
+      const result = await spotify(action)
+      if (result) receive((prev) => ({ ...result, track: result.track ?? prev?.track }))
     } catch (e) {
-      expand(true)
+      if (action !== 'close') expand(true)
       fail(String(e))
     }
   }
@@ -124,9 +175,11 @@ export function MusicDock() {
         </button>
         {session && (
           <>
-            {s.foreground &&
-              player?.playing &&
-              !matchMedia('(prefers-reduced-motion: reduce)').matches && <OutputMeter />}
+            <span className="meterSlot">
+              {s.foreground &&
+                player?.playing &&
+                !matchMedia('(prefers-reduced-motion: reduce)').matches && <OutputMeter />}
+            </span>
             <button title="Previous track" onClick={() => control('previous')}>
               <SkipBack />
             </button>
@@ -147,15 +200,18 @@ export function MusicDock() {
           </>
         )}
       </div>
-      {player?.track?.[3] && (
-        <div className="musicTime">
-          {player.track[2]}
+      {(open || player?.track?.[3]) && (
+        <div
+          className="musicTime"
+          style={{ visibility: player?.track?.[3] ? 'visible' : 'hidden' }}
+        >
+          {player?.track?.[2] || '0:00'}
           <progress
             aria-label="Playback position"
-            max={seconds(player.track[3]) || 1}
-            value={seconds(player.track[2]) || 0}
+            max={seconds(player?.track?.[3] || '0:00') || 1}
+            value={seconds(player?.track?.[2] || '0:00') || 0}
           />
-          {player.track[3]}
+          {player?.track?.[3] || '0:00'}
         </div>
       )}
       {open && (
@@ -170,7 +226,7 @@ export function MusicDock() {
             <small>{player?.site || 'Opening Spotify...'}</small>
           </div>
           {error && <small role="status">{error}</small>}
-          <div ref={ref} className="siteViewport" />
+          <div ref={ref} className="musicViewport" />
         </>
       )}
     </section>

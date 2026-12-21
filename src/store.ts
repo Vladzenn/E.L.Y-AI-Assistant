@@ -92,8 +92,6 @@ export const defaults = {
   scene: 'Moonlight',
   speedText: 0,
   chatRead: true,
-  braveImportId:'',
-  browserBookmarks:[] as {url:string,title:string}[],
   webChat: false,
   priorityAlerts: {} as Record<string,{enabled:boolean,text:string}>,
   messenger: false, starredThread:'', messengerBackground:false, messengerVolume:70,
@@ -159,7 +157,18 @@ export const defaults = {
   dictationKey: 'Ctrl+Alt+Space',
 }
 export type Settings = typeof defaults
-const saved = JSON.parse(localStorage.getItem('preferences') || '{}')
+export function readStored(key:string, fallback:any):any {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || 'null')
+    if(value && typeof value==='object' && Array.isArray(value)===Array.isArray(fallback)) return value
+  } catch {}
+  return fallback
+}
+const saved = readStored('preferences', {})
+for (const [key,value] of Object.entries(defaults)) {
+  if (!(key in saved) || value==null) continue
+  if (saved[key]==null || typeof saved[key]!==typeof value || Array.isArray(value)!==Array.isArray(saved[key])) delete saved[key]
+}
 for(const key of Object.keys(saved.agentNotes||{})){
   if(key.endsWith(',"E.L.Y"]'))saved.agentNotes[key.slice(0,-8)+'"Ely"]']??=saved.agentNotes[key]
 }
@@ -219,7 +228,6 @@ export const state = {
   mini: false,
   editHud: false,
   wake: false,
-  browser:false,
   chatMode: false, messengerDot:false, messengerStatus:'Off',
   chatDrawer: false,
   localBusy: false,
@@ -1123,8 +1131,6 @@ export function events(x: Row) {
     return
   }
   if(typeof x.appFocus==='boolean'){state.foreground=x.appFocus;refresh();return}
-  if(x.manageExtensions){state.settingsTab='Interface';state.settings=true;refresh();return}
-  if(x.browserStatus){window.dispatchEvent(new CustomEvent('browserStatus',{detail:x.browserStatus}));return}
   if (x.dictate) {
     window.dispatchEvent(new CustomEvent('voiceTyping', { detail: x.editOnly }))
     return

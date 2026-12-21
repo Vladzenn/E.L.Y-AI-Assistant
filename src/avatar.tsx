@@ -71,7 +71,7 @@ export function Avatar({
   } = appearance ? {...pref,...appearance,avatar:true} : pref
   const tint=appearance?'':workTint()
   const fps = Math.min(
-    targetFps,
+    pref.performanceMode==='Low5'?8:targetFps,
     pref.performanceMode === 'Gaming' ? 8 : pref.performanceMode === 'Eco' ? 15 : 60,
   )
   useEffect(() => {
@@ -164,7 +164,7 @@ export function Avatar({
               : 0
     let volume = 0
     const idle = ['Idle', 'Disconnected', 'Completed'].includes(phase)
-    const delay = vector ? (idle ? Math.max(66, 1000 / fps) : 1000 / fps) : idle ? 250 : 125
+    const delay = pref.performanceMode==='Low5'?125:fps===5?200:vector ? (idle ? Math.max(66, 1000 / fps) : 1000 / fps) : idle ? 250 : 125
     function frame() {
       const now = performance.now()
       const t = motion ? now * 0.001 * (0.35 + motion / 110) : 0
@@ -307,7 +307,7 @@ export function Avatar({
     }
     const observer = new ResizeObserver(() => {
       const ratio = Math.min(
-        Math.max(vector && pref.performanceMode!=='Eco' ? 1.65 : 1.5, devicePixelRatio),
+        (fps===5 || pref.performanceMode==='Low5') ? Math.min(1.25,devicePixelRatio) : Math.max(vector && pref.performanceMode!=='Eco' ? 1.65 : 1.5, devicePixelRatio),
         (pixel ? 840 : vector ? 1440 : 2400) / Math.max(1, canvas.clientWidth, canvas.clientHeight),
       )
       canvas.width = Math.ceil(canvas.clientWidth * ratio)
@@ -315,7 +315,7 @@ export function Avatar({
       frame()
     })
     observer.observe(canvas)
-    let id = 0,
+    let id = 0, timer=0,
       last = 0
     function tick(time: number) {
       if (time - last >= delay - 1) {
@@ -323,10 +323,12 @@ export function Avatar({
         if (time - last > delay - 1) last = time
         if (canvas.clientWidth) frame()
       }
-      id = requestAnimationFrame(tick)
+      if(delay>=65)timer=window.setTimeout(()=>{id=requestAnimationFrame(tick)},Math.max(1,delay-(time-last)-10))
+      else id = requestAnimationFrame(tick)
     }
     if (motion && fps) id = requestAnimationFrame(tick)
     return () => {
+      clearTimeout(timer)
       cancelAnimationFrame(id)
       observer.disconnect()
     }
@@ -374,11 +376,11 @@ export function Avatar({
           : undefined
       }
       onPointerLeave={() => (pointer.current = null)}
-      className={motionAllowed() ? 'face' : 'face still'}
+      className={'face'+(motionAllowed()?'':' still')+(pref.gameSaver&&!state.foreground?' paused':'')}
       style={{ '--portrait-size': zoom + 'cqmin' } as React.CSSProperties}
     >
-      {showHud && state.visible && (!pref.gameSaver || state.foreground) && <CodeRain phase={workPhase} />}
-      {showHud && state.visible && (!pref.gameSaver || state.foreground) && (
+      {showHud && state.visible && <CodeRain phase={workPhase} />}
+      {showHud && state.visible && (
         <svg
           viewBox="0 0 500 400"
           aria-hidden="true"
@@ -450,7 +452,7 @@ export function Avatar({
           ))}
         </svg>
       )}
-      {showHud && state.visible && (!pref.gameSaver || state.foreground) && (
+      {showHud && state.visible && (
         <>
           <Dashboard phase={workPhase} live={live} />
         </>

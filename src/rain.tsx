@@ -99,8 +99,10 @@ function Waterfall({ text, count, speed }: { text: string; count: number; speed:
   const queue = useRef<string[]>([])
   const serial = useRef(0)
   const last = useRef(-Infinity)
+  const paused=pref.gameSaver&&!state.foreground
   const [tick, advance] = useState(0)
   useEffect(() => {
+    if(paused)return
     const pending = queue.current
     pending.splice(count)
     if (text && pending.length === count) pending[count - 1] = text
@@ -119,7 +121,7 @@ function Waterfall({ text, count, speed }: { text: string; count: number; speed:
       Math.max(0, gap - (performance.now() - last.current)),
     )
     return () => clearTimeout(timer)
-  }, [text, count, speed, tick])
+  }, [text, count, speed, tick, paused])
   return falling.map(({ id: i, text }) => {
     const lines = text.split('\n')
     return (
@@ -127,6 +129,7 @@ function Waterfall({ text, count, speed }: { text: string; count: number; speed:
         key={i}
         onAnimationEnd={() => setFalling((items) => items.filter((item) => item.id !== i))}
         style={{
+          animationTimingFunction:pref.performanceMode==='Low5'||pref.fps===5?'steps('+Math.max(1,Math.round((pref.performanceMode==='Low5'?6400:4000)/speed))+')':undefined,
           animationDuration: 800 / speed + 's',
           left: i % 2 ? 'auto' : 1 + (i % 3) * 3 + '%',
           right: i % 2 ? (i % 3) * 3 + 1 + '%' : 'auto',

@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {localPath,picture,showImage} from './imageViewer'
 import math from 'remark-math'
 import katex from 'rehype-katex'
@@ -78,7 +79,7 @@ export function CopyButton({ text }: { text: string }) {
     </button>
   )
 }
-export function Rich({ text }: { text: string }) {
+export const Rich = memo(function Rich({ text }: { text: string }) {
   return (
     <Markdown
       remarkPlugins={[gfm,math]} rehypePlugins={[[katex,{trust:false,strict:false,maxExpand:400,maxSize:20}]]}
@@ -121,7 +122,7 @@ export function Rich({ text }: { text: string }) {
       {text}
     </Markdown>
   )
-}
+})
 function Diff({ text }: { text: string }) {
   return (
     <pre>

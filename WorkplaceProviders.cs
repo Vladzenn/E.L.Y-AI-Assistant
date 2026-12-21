@@ -76,6 +76,7 @@ sealed partial class Desktop
         info.Environment["OPENCODE_SERVER_PASSWORD"]=password;
         info.Environment["OPENCODE_SERVER_USERNAME"]="opencode";
         var child=workServer=Process.Start(info)??throw new IOException("Could not start OpenCode.");
+        WorkerLifetime.Track(child);
         using var http=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(4)};
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(35));

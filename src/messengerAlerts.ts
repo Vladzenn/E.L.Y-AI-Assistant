@@ -88,7 +88,7 @@ export async function savePriority(id: string, text: string) {
 }
 export function useMessengerAlerts() {
   const id = pref.messengerBackground ? pref.starredThread : ''
-  const inChat = s.chatMode && !s.browser && !s.notebook
+  const inChat = s.chatMode && !s.notebook
   const priority = JSON.stringify(
     Object.entries(pref.priorityAlerts)
       .filter(([, v]) => v.enabled)

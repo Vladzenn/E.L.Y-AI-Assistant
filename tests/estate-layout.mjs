@@ -148,19 +148,11 @@ try {
           if(op==='messengerSnapshot'||op==='messengerPoll'){incoming({id:host,result:{id:'mom',name:'Mom',kind:'direct'}});return}
           if(op==='priorityCached'){incoming({id:host,result:false});return}
           if(op==='priorityVoice'){window.alertSaved=data;incoming({id:host,result:null});return}
-          if(op==='tabPreview'||op==='tabStrip'||op==='extensionPanel'||op==='extensionPins'){incoming({id:host,result:op==='extensionPins'?[]:null});return}
-          if(op==='extensionTools'){
-            incoming({id:host,result:[{name:'Test extension',id:'fixture',enabled:true,popup:true,options:true}]});return
-          }
           if(op==='openBrowser'){window.openedBrowser=true;incoming({id:host,result:true});return}
-          if(op==='browserImport'){
-            const page={title:'Test bookmark',url:'https://example.net/'}
-            incoming({id:host,result:data===null?{id:'test',total:1,bookmarks:[page]}:[{...page,last:Date.now(),visits:1}]});return
-          }
-          if(op==='browser'){
+          if(op==='spotify'){
             window.pages??=[]
-            window.pages.push(data)
-            const result=data.key==='spotify'?{playing:false,site:'open.spotify.com',title:'Spotify'}:{key:data.key,url:'https://example.org/',title:'Example',back:true,forward:false}
+            window.pages.push({...data,key:'spotify'})
+            const result={playing:false,site:'open.spotify.com',title:'Spotify'}
             incoming({id:host,result});return
           }
           if(op==='outputPeak'){incoming({id:host,result:0.28});return}
@@ -504,7 +496,7 @@ try {
     await page.evaluate(()=>window.incoming({appFocus:true}))
     await page.waitForFunction(n=>window.drawCalls>n && document.querySelector('.diorama')!==window.initialCanvas,start)
     console.log('Background WebGL draws stopped, context released and graphics restored')
-  }else if(process.argv.includes('--browser')){
+  }else if(process.argv.includes('--launcher')){
     const nav=label=>page.locator('.workModes').getByText(label,{exact:true}).click()
     const button=title=>page.getByTitle(title,{exact:true}).click()
     const capture=async name=>{await page.waitForTimeout(400);await page.screenshot({path:'.test/nav-'+name+'.png'})}
@@ -531,6 +523,9 @@ try {
       assert.deepEqual(await area(),before)
     }
     await page.mouse.move(500,150)
+    await page.evaluate(()=>window.incoming({appFocus:false}))
+    await page.locator('.face.paused .orbitHud').first().waitFor({state:'attached'})
+    await page.evaluate(()=>window.incoming({appFocus:true}))
     await page.keyboard.press('Control+,')
     await page.locator('.settings nav').getByText('Interface',{exact:true}).click()
     await page.getByLabel(/Auto-hide top/).click()
@@ -540,10 +535,12 @@ try {
     await page.getByTitle('Unmute Codex dialogue').waitFor()
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.preferences).mute),false)
     await button('Unmute Codex dialogue')
+    await page.evaluate(()=>window.dispatchEvent(new CustomEvent('dialogue',{detail:{kind:'Final',text:'Continuing across workspaces.'}})))
+    await page.waitForFunction(()=>window.lastVoice?.text.includes('Continuing across workspaces'))
     await nav('Chat')
     assert.deepEqual(await page.locator('.chatModes button').allTextContents(),['Local','Messenger'])
     await page.locator('.launchBrowser').hover()
-    await button('Open E.L.Y Browser')
+    await button('Open default browser')
     await page.waitForFunction(()=>window.openedBrowser)
     assert.equal(await page.locator('.browserSpace').count(),0)
     assert.equal(await page.locator('.chatModes button').first().textContent(),'Local')
@@ -551,6 +548,14 @@ try {
     await nav('Workplace')
     await button('Connect Spotify')
     await seen('spotify','show')
+    const music=page.locator('.musicOpen .musicViewport')
+    const bounds=await music.boundingBox()
+    for(const [title,command] of [['Previous track','previous'],['Next track','next'],['Playlists','library'],['Spotify','home']]){
+      if(command==='home'||command==='library')await page.locator('.musicLinks button').filter({hasText:title}).click()
+      else await button(title)
+      await seen('spotify',command)
+      assert.deepEqual(await music.boundingBox(),bounds)
+    }
     await button('Minimize player')
     await seen('spotify','hide')
     await button('Play or pause')
@@ -559,7 +564,9 @@ try {
     await button('Close Spotify and stop playback')
     await seen('spotify','close')
     await nav('Codex')
-    console.log('Standalone browser launcher, workspace switching, scoped mute and Spotify controls passed')
+    assert.equal(await page.getByTitle('Stop speech',{exact:true}).isEnabled(),true)
+    await button('Stop speech')
+    console.log('Default browser launcher, workspace switching, scoped mute and Spotify controls passed')
   }else if(process.argv.includes('--tools')){
     const button=title=>page.getByTitle(title,{exact:true}).click()
     const capture=async n=>{await page.waitForTimeout(550);await page.screenshot({path:'.test/rc5-'+n+'.png'})}

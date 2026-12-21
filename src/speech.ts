@@ -294,12 +294,10 @@ export function speechStart() {
   })
   window.addEventListener('dialogue', (e) => {
     const entry = (e as CustomEvent).detail
-    if(pref.workplace !== !!entry.workplace || entry.workplace)return
+    if(entry.workplace)return
     const text = normalize(entry.text)
     const translated = prepare(entry)
     if (
-      s.chatMode ||
-      s.notebook ||
       s.talkStage ||
       pref.codexMuted ||
       !pref.auto ||

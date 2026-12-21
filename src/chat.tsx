@@ -28,7 +28,7 @@ import {
   Square,
 } from 'lucide-react'
 import { host } from './client'
-import { state as s, pref, save, refresh } from './store'
+import { state as s, pref, save, refresh, readStored } from './store'
 import { persona, personalities, relationships } from './identity'
 import { Avatar, emotion } from './avatar'
 import { stop, replay, pause } from './speech'
@@ -44,10 +44,10 @@ type Room = {
 }
 type Memory = { text: string; scope: string; pin?: boolean }
 const fresh = (): Room => ({ id: crypto.randomUUID(), lines: [] })
-const library: Room[] = JSON.parse(localStorage.getItem('ely.rooms') || '[]')
+const library: Room[] = readStored('ely.rooms', []).filter((r:Room)=>typeof r?.id==='string' && Array.isArray(r.lines) && r.lines.every(l=>typeof l?.content==='string' && ['user','assistant'].includes(l.role)))
 const roomTitle = (r: Room) => r.title || r.lines[0]?.content.trim().slice(0, 85) || 'Untitled'
 let active = library.find((r) => !r.archived) || fresh()
-const memories: Memory[] = JSON.parse(localStorage.getItem('ely.mem') || '[]')
+const memories: Memory[] = readStored('ely.mem', []).filter((m:Memory)=>typeof m?.text==='string' && typeof m.scope==='string')
 export function download(name: string, value: unknown) {
   const a = document.createElement('a')
   a.download = name + '.json'
@@ -493,7 +493,7 @@ export function Chat() {
           title={blocked ? 'Finish the local reply or microphone session first' : label}
           onClick={() => {
             if (Number(pref.messenger) === index) return
-            stop()
+            if(!s.current?.codexDialogue)stop()
             s.chatDrawer = false
             open('')
             save({webChat: !!index, messenger: !!index})

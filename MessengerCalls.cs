@@ -50,7 +50,7 @@ sealed partial class Desktop
         return CoreWebView2PermissionState.Default;
     }
     Form CreateMessengerWindow(){
-        var win=new BrowserFrame{Text="Messenger",Icon=Icon,Width=640,Height=510,
+        var win=new CallFrame{Text="Messenger",Icon=Icon,Width=640,Height=510,
             MinimumSize=new Size(340,260),StartPosition=FormStartPosition.Manual,
             BackColor=Color.FromArgb(10,18,27)};
         var area=Screen.FromControl(this).WorkingArea;
@@ -178,5 +178,38 @@ sealed partial class Desktop
     async Task EnsureCallVisible(Form window){
         await Task.Delay(750);
         if(callWindow==window && callView?.Parent==window && !window.IsDisposed && !IsDisposed)FloatCall();
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool ReleaseCapture();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern int GetSystemMetricsForDpi(int index,int dpi);
+    struct FrameRect { public int Left,Top,Right,Bottom; }
+
+    // Keep WS_THICKFRAME and the system resize loop, with call controls in the caption space.
+    sealed class CallFrame:Form{
+        protected override void WndProc(ref Message m){
+            if(FormBorderStyle==FormBorderStyle.None){base.WndProc(ref m);return;}
+            if(m.Msg==0x83){ // WM_NCCALCSIZE
+                var rect=System.Runtime.InteropServices.Marshal.PtrToStructure<FrameRect>(m.LParam);
+                var edge=WindowState==FormWindowState.Maximized
+                    ?GetSystemMetricsForDpi(32,DeviceDpi)+GetSystemMetricsForDpi(92,DeviceDpi)
+                    :Math.Max(3,DeviceDpi/24);
+                rect.Left+=edge;rect.Top+=edge;rect.Right-=edge;rect.Bottom-=edge;
+                System.Runtime.InteropServices.Marshal.StructureToPtr(rect,m.LParam,false);
+                m.Result=IntPtr.Zero;
+                return;
+            }
+            if(m.Msg==0x84 && WindowState==FormWindowState.Normal){ // WM_NCHITTEST
+                var p=PointToClient(new Point(unchecked((int)m.LParam.ToInt64())));
+                var x=p.X<0 ? -1 : p.X>=ClientSize.Width ? 1 : 0;
+                var y=p.Y<0 ? -1 : p.Y>=ClientSize.Height ? 1 : 0;
+                m.Result=(IntPtr)(y<0 ? x<0?13:x>0?14:12 :
+                    y>0 ? x<0?16:x>0?17:15 : x<0?10:x>0?11:1);
+                return;
+            }
+            base.WndProc(ref m);
+        }
     }
 }

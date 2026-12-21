@@ -140,8 +140,9 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
     live && !pref.workplace && pref.imageHud && items.some((w) => w.kind === 'Image'),
   )
   const selected = items.find((w) => w.id === picked) ?? items[0]
+  const running=s.visible && (!pref.gameSaver || s.foreground)
   const active =
-    s.visible && (!pref.gameSaver || s.foreground) &&
+    running &&
     !s.notebook &&
     (edit || pref.resources) &&
     items.some((w) => w.kind === 'System' || w.kind === 'Storage')
@@ -159,6 +160,8 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
     let done = false,
       id = 0,
       n = 0
+    if(!running)return
+    tick(new Date())
     const clock = window.setInterval(() => tick(new Date()), 10000)
     async function sample() {
       try {
@@ -180,7 +183,7 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
       clearTimeout(id)
       clearInterval(clock)
     }
-  }, [active])
+  }, [active,running])
   const [W, H] = dim
   const portraitSpan = Math.min(W, Math.max(315, H * 1.65))
   const drag = useRef<{ widget: Widget; mode: string; x: number; y: number } | null>(null)
@@ -626,16 +629,17 @@ export function Dashboard({ phase, live }: { phase: string; live: boolean }) {
 function Waveform() {
   const ink = hudTint()
   const ref = useRef<HTMLCanvasElement>(null)
+  const slow=pref.performanceMode==="Low5"?125:pref.fps===5?200:0
   const playing = s.speaking && !s.paused && s.visible && (!pref.gameSaver || s.foreground) && !s.notebook
   useEffect(() => {
     const canvas = ref.current
-    if (!canvas) return
+    if (!canvas || (pref.gameSaver&&!s.foreground)) return
     const ctx = canvas.getContext('2d')!
     const samples = new Float32Array(42)
     let id = 0,
       last = 0
     function draw(t: number) {
-      if (playing) id = requestAnimationFrame(draw)
+      if (playing) id = slow?window.setTimeout(()=>draw(performance.now()),slow):requestAnimationFrame(draw)
       if (t && t - last < 32) return
       last = t
       samples.copyWithin(1, 0)
@@ -651,8 +655,8 @@ function Waveform() {
       }
     }
     draw(0)
-    return () => cancelAnimationFrame(id)
-  }, [playing, ink, pref.visualizer])
+    return () => slow?clearTimeout(id):cancelAnimationFrame(id)
+  }, [playing, ink, pref.visualizer,slow,s.foreground,pref.gameSaver])
   return (
     <canvas className="voiceTrace" aria-label="Speech waveform" ref={ref} width={600} height={52} />
   )

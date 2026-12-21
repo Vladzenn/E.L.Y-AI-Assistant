@@ -58,6 +58,7 @@ sealed class DialogueModel : IDisposable
                 Vision=true;
             }
             child = Process.Start(start)!;
+            WorkerLifetime.Track(child);
             child.BeginOutputReadLine();
             child.BeginErrorReadLine();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(exit.Token);

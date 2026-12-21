@@ -1,3 +1,4 @@
+declare const ELY_VERSION:string
 export type Row = Record<string, any>
 type Link = {
   postMessage: (x: Row) => void
@@ -121,7 +122,7 @@ export function isGeneratedPath(path: string) {
 export async function initialize() {
   await host('connect')
   const init = await rpc('initialize', {
-    clientInfo: { name: 'ely_desktop', title: 'E.L.Y', version: '1.0.0' },
+    clientInfo: { name: 'ely_desktop', title: 'E.L.Y', version: typeof ELY_VERSION==='string'?ELY_VERSION:'dev' },
     capabilities: {
       experimentalApi: true,
       optOutNotificationMethods: ['item/reasoning/textDelta'],

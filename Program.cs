@@ -1,4 +1,3 @@
-using System.IO.Pipes;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -11,88 +10,24 @@ namespace Ely;
 
 static class Program
 {
-    static string BrowserPipe=>"ELY.BrowserHost."+System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value+"."+Process.GetCurrentProcess().SessionId;
-    static bool ValidWebLink(string url)=>url.Length<=32768 && !url.Any(char.IsControl) &&
-        Uri.TryCreate(url,UriKind.Absolute,out var uri) && uri.Scheme is "https" or "http" &&
-        uri.Host.Length>0 && uri.Host!="ely.local" && uri.UserInfo.Length==0;
-    static void ForwardLink(string url){
-        using var pipe=new NamedPipeClientStream(".",BrowserPipe,PipeDirection.Out,PipeOptions.CurrentUserOnly);
-        pipe.Connect(4000);
-        using var writer=new StreamWriter(pipe);
-        writer.WriteLine(url);
-    }
-    static async Task ListenForLinks(Desktop window,CancellationToken token){
-        while(!token.IsCancellationRequested){
-            try{
-                using var pipe=new NamedPipeServerStream(BrowserPipe,PipeDirection.In,1,
-                    PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
-                await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
-                using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
-                timeout.CancelAfter(4000);
-                using var reader=new StreamReader(pipe);
-                var url=await reader.ReadLineAsync(timeout.Token).ConfigureAwait(false);
-                if(url!=null && ValidWebLink(url))window.BeginInvoke(new Action(()=>window.OpenBrowserWindow(url)));
-            }catch(OperationCanceledException){}catch(IOException){await Task.Delay(200).ConfigureAwait(false);}
-            catch(InvalidOperationException){return;}
-        }
-    }
     [STAThread]
     static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        var url=args.Length==2 && args[0]=="--browser" && !args[1].StartsWith("--")?args[1]:null;
-        string? Arg(string opt){var n=Array.IndexOf(args,opt);return n>=0&&n+1<args.Length?args[n+1]:null;}
-        var app=Arg("--web-app");
-        var profile=Arg("--profile")??"Default";
-        var incognito=args.Contains("--private");
-        if(!Desktop.ValidProfile(profile))return;
-        if(app!=null)url=app;
-        if(url!=null&&!ValidWebLink(url))return;
         var test = args.Contains("--exit-on-close");
 #if DEBUG
         test |= Environment.GetEnvironmentVariable("ELY_VERIFY") == "1" || Environment.GetEnvironmentVariable("ELY_VOICE_TEST") == "1";
 #endif
-        var browser=args.Contains("--browser");
-        var name=(browser ? @"Local\ELY.BrowserHost." : @"Local\ELY.Desktop.")+
-            Environment.UserName + (app!=null?".app."+Environment.ProcessId:incognito?".private":profile=="Default"?"":".profile."+profile.ToLowerInvariant()) + (test ? ".test." + Environment.ProcessId : "");
+        var name=@"Local\ELY.Desktop."+Environment.UserName+(test?".test."+Environment.ProcessId:"");
         using var activate=new EventWaitHandle(false,EventResetMode.AutoReset,name,out bool first);
-        using var settings=new EventWaitHandle(false,EventResetMode.AutoReset,name+".Extensions");
-        if(!first){
-            if(url!=null){
-                try{ForwardLink(url);}
-                catch(Exception e) when(e is TimeoutException or IOException or UnauthorizedAccessException){
-                    MessageBox.Show("The browser did not respond. Please retry the link.","E.L.Y Browser");
-                }
-            }else (args.Contains("--manage-extensions")?settings:activate).Set();
-            return;
-        }
-        using var window=new Desktop(test,browser,profile,incognito,app!=null);
+        if(!first){activate.Set();return;}
+        using var window=new Desktop(test);
         _=window.Handle;
-        void Queue(Action action){
-            try{window.BeginInvoke(action);}catch(InvalidOperationException){}
-        }
         var registration=ThreadPool.RegisterWaitForSingleObject(activate,(_,_)=>{
-            if(browser)Queue(window.OpenBrowserWindow);
-            else Queue(window.RestoreWindow);
+            try{window.BeginInvoke(new Action(window.RestoreWindow));}catch(InvalidOperationException){}
         },null,Timeout.Infinite,false);
-        var preferences=ThreadPool.RegisterWaitForSingleObject(settings,(_,_)=>{
-            if(!browser)Queue(window.ShowExtensions);
-        },null,Timeout.Infinite,false);
-        using var shutdown=new CancellationTokenSource();
-        try{
-            if(browser){
-                if(!test&&!incognito&&profile=="Default"&&app==null)_=ListenForLinks(window,shutdown.Token);
-                Queue(()=>window.StartBrowser(url));
-                Application.Run();
-            }else{
-                if(args.Contains("--manage-extensions"))settings.Set();
-                Application.Run(window);
-            }
-        }finally{
-            shutdown.Cancel();
-            preferences.Unregister(null);
-            registration.Unregister(null);
-        }
+        try{Application.Run(window);}
+        finally{registration.Unregister(null);}
     }
 }
 
@@ -159,60 +94,32 @@ sealed partial class Desktop : Form
     readonly NotifyIcon tray = new();
     readonly ContextMenuStrip menu = new();
     bool exiting, wasMax;
-    readonly TaskCompletionSource browserReady=new(TaskCreationOptions.RunContinuationsAsynchronously);
-    readonly bool browserOnly;
-    CoreWebView2Environment? shellEnvironment;
-    int opening;
-    bool showExtensions;
-    public void ShowExtensions(){
-        showExtensions=true;
-        if(web.CoreWebView2==null)return;
-        RestoreWindow();
-        Emit(new{manageExtensions=true});
-        showExtensions=false;
+    static string Field(JsonElement node,params string[] keys){
+        foreach(var k in keys)if(node.ValueKind!=JsonValueKind.Object || !node.TryGetProperty(k,out node))return "";
+        return node.ValueKind==JsonValueKind.String?node.GetString()??"":"";
     }
-    public async void StartBrowser(string? url){
-        try{
-            shellEnvironment=await CoreWebView2Environment.CreateAsync(null,Path.Combine(home,"WebView"));
-            browserReady.TrySetResult();
-            OpenBrowserWindow(url??StartUrl);
-        }catch(Exception ex){
-            MessageBox.Show(ex.Message,"E.L.Y Browser");
-            Application.ExitThread();
+    static void ViewMemory(CoreWebView2 core,bool active)
+    {
+        try {
+            core.MemoryUsageTargetLevel=active ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low;
+        } catch(NotImplementedException) { } // Older WebView2 runtime
+    }
+
+    [DllImport("shlwapi.dll", CharSet=CharSet.Unicode)]
+    static extern int AssocQueryString(uint flags,uint kind,string association,string verb,StringBuilder output,ref uint length);
+
+    static void OpenDefaultBrowser(){
+        // Ask the Windows HTTPS association for the browser executable. No home URL or profile overrides.
+        var path=new StringBuilder(32768);
+        uint count=(uint)path.Capacity;
+        const uint protocol=0x1000, executable=2;
+        if(AssocQueryString(protocol,executable,"https","open",path,ref count)!=0 ||
+           !Path.IsPathFullyQualified(path.ToString()) || !File.Exists(path.ToString()) ||
+           Path.GetFileName(path.ToString()).StartsWith("E.L.Y",StringComparison.OrdinalIgnoreCase)){
+            Process.Start(new ProcessStartInfo("ms-settings:defaultapps"){UseShellExecute=true});
+            return;
         }
-    }
-    void ExitBrowserIfIdle(){
-        if(browserOnly && !exiting && opening==0 && shells.Count==0){
-            exiting=true;
-            Application.ExitThread();
-        }
-    }
-    static void LaunchMode(string mode){
-        Process.Start(new ProcessStartInfo(Application.ExecutablePath,mode){UseShellExecute=false});
-    }
-    int shortcutSerial;
-    public void OpenBrowserWindow()=>OpenBrowserWindow(StartUrl);
-    public void OpenBrowserWindow(string address)=>OpenBrowserWindow(address,null);
-    async void OpenBrowserWindow(string address, JsonElement? snapshot){
-        opening++;
-        try{
-            await browserReady.Task;
-            if(IsDisposed||exiting)return;
-            if(address!=StartUrl){
-                var target=shells.Keys.LastOrDefault(w=>!w.IsDisposed&&strips.ContainsKey(w));
-                if(target!=null){
-                    if(target.WindowState==FormWindowState.Minimized)target.WindowState=FormWindowState.Normal;
-                    target.Activate();
-                    SendStrip(target,new{browserStatus=new{external=address}});
-                    return;
-                }
-            }
-            var key="w0_tab"+(++shortcutSerial);
-            if(snapshot.HasValue)restoring[key]=snapshot.Value;
-            await BrowserCommand(JsonSerializer.SerializeToElement(new{key,action="detach",url=address}));
-        }catch(Exception e){
-            if(!IsDisposed)MessageBox.Show(e.Message,"E.L.Y Browser");
-        }finally{opening--;ExitBrowserIfIdle();}
+        Process.Start(new ProcessStartInfo(path.ToString()){UseShellExecute=false});
     }
     public void RestoreWindow()
     {
@@ -233,21 +140,8 @@ sealed partial class Desktop : Form
         if (!Visible || WindowState == FormWindowState.Minimized) capture?.Cancel();
         if (web.CoreWebView2 != null) Emit(new { visibility = Visible && WindowState != FormWindowState.Minimized });
     }
-    public Desktop(bool exitOnClose,bool standalone=false,string profile="Default",bool incognito=false,bool app=false)
+    public Desktop(bool exitOnClose)
     {
-        browserOnly=standalone;
-        if(standalone){
-            // No assistant document, tray, shortcuts, scheduled jobs or model startup.
-            if(exitOnClose)home=Path.Combine(Environment.CurrentDirectory,"browser-test-profile");
-            privateMode=incognito;
-            appMode=app;
-            profileName=incognito?"Private":profile;
-            if(incognito)home=Path.Combine(home,"Private");
-            else if(profile!="Default")home=Path.Combine(home,"Profiles","User-"+profile);
-            Directory.CreateDirectory(home);
-            web.Dispose();
-            return;
-        }
         testInstance = exitOnClose;
         dictation = new Dictation(() =>
         {
@@ -278,7 +172,7 @@ sealed partial class Desktop : Form
         };
         void FocusState(bool active){
             if(web.CoreWebView2==null)return;
-            BrowserMemory(web.CoreWebView2,active);
+            ViewMemory(web.CoreWebView2,active);
             Emit(new {appFocus=active});
         }
         Activated+=(_,_)=>FocusState(true);
@@ -307,8 +201,7 @@ sealed partial class Desktop : Form
             SetWake(false);
             capture?.Dispose();
             dictation.Dispose();
-            CloseSessionWindow(this);
-            foreach(var w in shells.Keys.ToArray())w.Close();
+            CloseSpotify();
             foreach(var window in messengerWindows.ToArray())window.Dispose();
             messengerTimer.Dispose();
             alertPlayer?.Dispose();
@@ -327,7 +220,7 @@ sealed partial class Desktop : Form
     protected override void WndProc(ref Message m)
     {
         // Maximized Windows caption sits outside the WebView client rectangle.
-        if(!browserOnly && m.Msg is 0xA0 or 0x2A2 or 0x86 && web?.CoreWebView2 != null){
+        if(m.Msg is 0xA0 or 0x2A2 or 0x86 && web?.CoreWebView2 != null){
             int zone=-1;
             if(m.Msg==0xA0 && IsMax && !full && ClientSize.Width>0){
                 var cursor=PointToClient(Cursor.Position);
@@ -396,7 +289,7 @@ sealed partial class Desktop : Form
             core.NewWindowRequested += (_, a) => a.Handled = true;
             core.PermissionRequested += (_, a) => a.State = CoreWebView2PermissionState.Deny;
             core.WebMessageReceived += Receive;
-            core.NavigationCompleted += (_, _) => {WindowVisibility();if(showExtensions)ShowExtensions();};
+            core.NavigationCompleted += (_, _) => {WindowVisibility();};
             core.DocumentTitleChanged += (_, _) => Text = core.DocumentTitle;
 
 #if DEBUG
@@ -419,13 +312,12 @@ sealed partial class Desktop : Form
             }
 #endif
             core.Navigate("https://ely.local/index.html");
-            browserReady.TrySetResult();
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "E.L.Y · WebView2"); Quit(); }
     }
     void Emit(object obj)
     {
-        if (!browserOnly && !IsDisposed && !Disposing) web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(obj));
+        if (!IsDisposed && !Disposing) web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(obj));
     }
     static string Resolve()
     {
@@ -448,7 +340,10 @@ sealed partial class Desktop : Form
         try
         {
             while (await child.StandardOutput.ReadLineAsync() is string line && child == server)
-                web.CoreWebView2.PostWebMessageAsJson(line);
+            {
+                try { web.CoreWebView2.PostWebMessageAsJson(line); }
+                catch(ArgumentException) { continue; }
+            }
         }
         catch (Exception) { }
         if (server == child) { Shutdown(); Emit(new { offline = "Codex disconnected. Reconnect to resume your thread." }); }
@@ -468,6 +363,7 @@ sealed partial class Desktop : Form
             WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
         };
         server = Process.Start(info) ?? throw new Exception("Could not launch Codex.");
+        WorkerLifetime.Track(server);
         server.BeginErrorReadLine();
         input = server.StandardInput;
         _ = Read(server);
@@ -491,22 +387,8 @@ sealed partial class Desktop : Form
             object? value = null;
             switch (msg.GetProperty("op").GetString())
             {
-                case "extensionTools": value=await ExtensionTools(msg.GetProperty("data")); break;
-                case "browserTools":value=await BrowserTools(msg.GetProperty("data"),this);break;
-                case "session":value=BrowserSession(this,"",msg.GetProperty("data"));break;
-                case "tabStrip":RegisterStrip(this,msg.GetProperty("data"));break;
-                case "openBrowser":LaunchMode("--browser");break;
-                case "tabPreview":DragFeedback(msg.GetProperty("data"));break;
-                case "extensionPanel": ExtensionPanel(this,web,msg.GetProperty("data"));break;
-                case "extensionPins":value=await InitialPins();break;
-                case "defaultBrowser":Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=ELYBrowser"){UseShellExecute=true});break;
-                case "suggestionSetting":value=GoogleEnabled;break;
-                case "setSuggestionSetting":SetGoogleEnabled(msg.GetProperty("data").GetBoolean());value=GoogleEnabled;break;
-                case "googleSuggestions":value=await GoogleSuggestions(msg.GetProperty("data").GetString()??"");break;
-                case "browserProfiles":value=BrowserProfiles().Select(p=>p.Id).ToArray();break;
-                case "importSelected":value=await ImportSelected(msg.GetProperty("data"));break;
-                case "browserImport": value=await ImportedBrowserData(msg.GetProperty("data")); break;
-                case "browser": value=await BrowserCommand(msg.GetProperty("data")); break;
+                case "openBrowser": if(!testInstance)OpenDefaultBrowser();break;
+                case "spotify": value=await SpotifyCommand(msg.GetProperty("data"));break;
                 case "outputPeak": value=meter.Read(); break;
                 case "priorityCached":value=File.Exists(PriorityPath(msg.GetProperty("data")));break;
                 case "priorityVoice": await SavePriorityVoice(msg.GetProperty("data"));break;
@@ -614,7 +496,16 @@ sealed partial class Desktop : Form
                         try{
                             var full=Path.IsPathFullyQualified(path)?Path.GetFullPath(path):Path.GetFullPath(path,root);
                             if(!System.Text.RegularExpressions.Regex.IsMatch(full,@"^[A-Za-z]:[\\/]")||full.AsSpan(2).Contains(':'))continue;
-                            if(File.Exists(full))files.Add(full);
+                            if(!Path.IsPathFullyQualified(root) || !File.Exists(full))continue;
+                            var relative=Path.GetRelativePath(root,full);
+                            if(Path.IsPathRooted(relative)||relative.StartsWith(@"..\",StringComparison.Ordinal))continue;
+                            var cursor=Path.GetFullPath(root);
+                            bool safe=true;
+                            foreach(var part in relative.Split(Path.DirectorySeparatorChar)){
+                                cursor=Path.Combine(cursor,part);
+                                if((File.GetAttributes(cursor)&FileAttributes.ReparsePoint)!=0){safe=false;break;}
+                            }
+                            if(safe)files.Add(full);
                         }catch(Exception ex) when(ex is ArgumentException or IOException or NotSupportedException){}
                     }
                     value=files;
@@ -710,12 +601,12 @@ sealed partial class Desktop : Form
                     break;
                 case "checkRelease":
                     using(var client=new HttpClient{Timeout=TimeSpan.FromSeconds(12)}){
-                        client.DefaultRequestHeaders.UserAgent.ParseAdd("ELY-Desktop/2.2");
+                        client.DefaultRequestHeaders.UserAgent.ParseAdd("ELY-Desktop/"+typeof(Desktop).Assembly.GetName().Version?.ToString(3));
                         using var response=await client.GetAsync("https://api.github.com/repos/Vladzenn/E.L.Y-AI-Assistant/releases/latest");
                         if(response.StatusCode==System.Net.HttpStatusCode.NotFound){value="No published release found.";break;}
                         response.EnsureSuccessStatusCode();
                         using var release=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-                        value="Installed 2.2.0 · Latest "+release.RootElement.GetProperty("tag_name").GetString();
+                        value="Installed "+typeof(Desktop).Assembly.GetName().Version?.ToString(3)+" · Latest "+release.RootElement.GetProperty("tag_name").GetString();
                     }
                     break;
                 case "compact":

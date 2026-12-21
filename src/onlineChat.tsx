@@ -108,7 +108,7 @@ export function OnlineChat({ switcher }: { switcher: ReactNode }) {
         <button
           title="Return to ChatGPT home"
           onClick={() => {
-            stop()
+            if(s.current?.onlineReply)stop()
             notify('')
             retry((x) => x + 1)
             void host('webChatReload').catch(() => notify('Could not reload ChatGPT.'))

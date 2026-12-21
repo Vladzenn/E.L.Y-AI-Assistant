@@ -57,6 +57,7 @@ static class Voice
                 foreach (var arg in new[] { "-I", "-X", "utf8", "-c", source.ReadToEnd() }) info.ArgumentList.Add(arg);
                 info.Environment["OPENBLAS_NUM_THREADS"] = "1";
                 worker = Process.Start(info) ?? throw new InvalidOperationException();
+                WorkerLifetime.Track(worker);
                 worker.PriorityClass = ProcessPriorityClass.BelowNormal;
             }
             current = worker;

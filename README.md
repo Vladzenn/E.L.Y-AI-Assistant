@@ -2,7 +2,7 @@
 
 E.L.Y is a Windows desktop companion for coding, team assignments, conversation and planning. The four tabs are Codex, Workplace, Chat and Notebook. They share a customizable animated avatar, voice controls and a layout that adapts to wide, tall and compact windows.
 
-[Download E.L.Y 3.0.1 for Windows x64](https://github.com/Vladzenn/E.L.Y-AI-Assistant/releases/tag/v3.0.1) | [Setup and troubleshooting](GUIDE.md)
+[Download E.L.Y for Windows x64](https://github.com/Vladzenn/E.L.Y-AI-Assistant/releases/latest) | [Setup and troubleshooting](GUIDE.md)
 
 ## Getting started
 
@@ -67,27 +67,9 @@ Settings > Interface changes the app background independently of avatar colors. 
 
 ## Browser
 
-Run `E.L.Y.exe --browser` or use the E.L.Y Browser shortcut to browse without starting the assistant. Both modes ship in the same executable. The browser runs in its own process, keeps working when you quit the assistant and exits when its last window closes. The two modes share bookmarks and a WebView2 browsing profile. Website pages have no access to the desktop command bridge.
+browser feature in indefinite hiatus. R.I.P.
 
-- The standalone browser offers **Restore pages?** below the menu after a normal exit with saved tabs or an unexpected exit. In **Settings > Get started**, turn off **Ask before restoring after a normal exit** to resume automatically, or choose the new tab page.
-- Right-click a tab to pin it. Search open tabs with **Ctrl+Shift+A**. Ctrl+scroll changes per-site zoom. Click the percentage to reset to 100%. Use the browser menu for reader mode, picture-in-picture and desktop site shortcuts. Shortcuts open HTTPS pages in compact windows and do not install an offline web app package.
-- **Ctrl+J** shows downloads for the current process, with pause, resume when available, cancel and show in folder. **Ctrl+Shift+N** opens a private window. Downloaded files remain on disk. Use profiles in Settings to separate regular browsing data.
-- Manage site permissions, remove site cookies and clear browsing data in Settings. **Settings > System** controls graphics acceleration for website views after restart.
-- Open **Passwords and autofill** in the browser menu to add, search, change or delete logins. Import a Brave or Chrome password CSV locally. The manager stores logins encrypted for the current Windows user and browser profile. Reveal, export, update and deletion use Windows Hello when available. If Hello is not configured, create a dedicated password manager passphrase at the first verification prompt. Keep this passphrase safe as it cannot be recovered. Password exports are plaintext. Store them securely and remove them when you are finished.
-- Choose an account on a matching HTTPS sign-in field. The manager checks the exact origin including the port. Private windows, cross-origin frames and HTTP pages do not receive these suggestions. WebView2 has its own password saving and autofill controls. Its existing passwords are separate from the manager.
-- Ad filtering uses [Brave's adblock-rust with EasyList](filters/NOTICE.md). The build includes a fixed snapshot of network rules. Cosmetic filtering and scriptlets are not included.
-- Use **Ctrl+Shift+T** or **History** to reopen a tab. Each window remembers its last 25 closed tabs in memory. History can also reopen recently closed windows while the process is running.
-- Recovery saves tab URLs, titles, groups and split views locally in the E.L.Y profile. Background pages load when selected. Recovery cannot reconstruct unsent forms, page navigation stacks or sign-in state. Some sensitive links reopen as blank tabs.
-- Hover over the top-left corner of the main app and click the globe to open an independent browser window. Press **Ctrl+H** for the history page. Inactive pages can sleep while audio keeps playing.
-- Ctrl-click individual tabs or Shift-click a range. Right-click the selection and choose **Add to group**. Double-click **Untitled** to rename the folder. Use the arrow to collapse it, drag tabs onto its label to add them, and drag past the folder boundary to remove them. Hover between neighboring groups and click the split icon to show them side by side. Drag a folder name onto another folder to swap their positions. The plus button and Ctrl+T open ungrouped tabs. Middle-click a tab to open a new background tab. Grouped tabs keep the new tab in the same folder. Links opened in background tabs also stay with their source group.
-- The menu beside the address bar contains history, bookmarks and settings. Suggestions match open tabs, bookmarks, recent visits and imported history locally. Arrow keys select a result, Enter opens it and Tab accepts the visible completion. Backspace dismisses the selected suffix. Ctrl+R and F5 reload the selected page. Click Stop during loading to cancel. Right-click selected page text to search Google in a new tab.
-- Choose **Browser menu > Settings > Import browser data** and select a local Brave, Chrome, Edge or Firefox profile. Choose bookmarks, history or the Home button URL. Imports skip duplicate bookmarks and retain the newest history entry per URL. If the database is busy, close the source browser and retry.
-- **Google search suggestions** is on by default outside private windows. It sends eligible partial searches typed into the Web address bar to Google before you press Enter. Turn it off in Settings under Search to keep suggestions local.
-- Sites can remember sign-ins with persistent cookies in the E.L.Y profile. Brave sign-in sessions are not imported.
-- In standalone mode, drag a tab away to open a window. Drag the only tab or empty strip space to move the window. Drop it on another standalone tab strip to merge. Drag within a strip to reorder. Use Ctrl+N for an independent window.
-- Ctrl+L selects the address, Ctrl+T opens a tab and Ctrl+W closes it. Click a speaker to mute a tab. The sliders on the new tab page change the clock and wallpaper. Hover over a shortcut to edit it.
-- The puzzle menu lists imported extensions and lets you pin tools. Manage extensions opens the assistant settings. Some extensions require features unavailable in WebView2.
-- After registration, choose **Settings > Interface > Set default in Windows** to select E.L.Y Browser for HTTP and HTTPS links. Imported data stays in the local profile.
+Hover over the top-left corner and click the globe to open your Windows default browser. Change it under **Settings > Apps > Default apps** in Windows.
 
 ## Chat and speech
 
@@ -138,14 +120,14 @@ Local settings and WebView data live under `%LOCALAPPDATA%\ELY`. Treat exported 
 
 ## Build and verify
 
-Use Node.js 24, npm, .NET SDK 10, PowerShell 7, stable Rust with Cargo and the MSVC build tools, and Edge on Windows x64. Run from the repository root.
+Use Node.js 24, npm, .NET SDK 10, PowerShell 7 and Edge on Windows x64. Run from the repository root.
 
 ```powershell
 npm ci
 npm run package
 npm test
 node tests/estate-layout.mjs
-node tests/estate-layout.mjs --browser
+node tests/estate-layout.mjs --launcher
 node tests/walk-preview.mjs
 node tests/messenger-dom.mjs
 ```

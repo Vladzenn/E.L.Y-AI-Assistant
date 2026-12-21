@@ -828,7 +828,7 @@ function transition(change:()=>void){
   active?.scrollIntoView({block:'nearest',inline:'nearest'})
   if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
   active?.animate([{backgroundColor:'var(--accent)',color:'var(--bg)'},{backgroundColor:'var(--tint)',color:'var(--accent)'}],{duration:240})
-  const groups = ['.body>aside .navScroll,.localNav,.notebook nav,.plannerNav','.companion,.notebook main,.planner article,.localChat>main:not(.onlineChat),.localTools,.browserToolbar,.houseWorld','.work .log,.teamDock']
+  const groups = ['.body>aside .navScroll,.localNav,.notebook nav,.plannerNav','.companion,.notebook main,.planner article,.localChat>main:not(.onlineChat),.localTools,.houseWorld','.work .log,.teamDock']
   groups.forEach((selector,i)=>{
     for(const panel of document.querySelectorAll<HTMLElement>(selector)){
       if (!panel.offsetWidth) continue
@@ -973,7 +973,7 @@ function App() {
     >
       <header className="top">
         <div className="edgeZone"><div className="edgePanel"><Mark />
-        <button className="launchBrowser" title="Open E.L.Y Browser" onClick={()=>run(host('openBrowser'))}><Globe/></button>
+        <button className="launchBrowser" title="Open default browser" onClick={()=>run(host('openBrowser'))}><Globe/></button>
         {s.wake && (
           <button
             title="Stop listening for Hey Ellie"
@@ -1012,13 +1012,13 @@ function App() {
               onClick={() => transition(() => {
                 if(active)return
                 setDrawer(false)
-                if(!i&&pref.workplace!==(index===1)){cancelVoice();stop();save({workplace:index===1})}
+                if(!i&&pref.workplace!==(index===1)){cancelVoice();if(!s.current?.codexDialogue)stop();save({workplace:index===1})}
                 s.notebook = false
                 showBook(false)
                 pref.webChat=pref.messenger
                 if (s.chatMode === !!i && !i) return
                 cancelVoice()
-                stop()
+                if(!s.current?.codexDialogue)stop()
                 if (pref.unlinked && s.chatMode!==!!i) {
                   const fields = [
                     'hair',
@@ -1058,7 +1058,7 @@ function App() {
           <button
             aria-pressed={book} disabled={s.editHud} className={book ? 'chosen' : ''}
             onClick={() => transition(() => {
-              stop()
+              if(!s.current?.codexDialogue)stop()
               cancelVoice()
               mark(true)
               s.notebook = true
