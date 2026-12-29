@@ -1093,7 +1093,9 @@ export function respond(x: Row, approve: boolean, values: Row = {}) {
     {
       type: 'decision',
       id: 'decision:' + x.id,
-      text: approve ? 'Approved or answered' : 'Declined',
+      text: x.method === 'item/tool/requestUserInput'
+        ? (approve ? 'Answered' : 'Skipped')
+        : (approve ? 'Approved' : 'Declined'),
     },
     x.params.turnId,
     true,
@@ -1102,6 +1104,7 @@ export function respond(x: Row, approve: boolean, values: Row = {}) {
 }
 export function status() {
   if (!state.online) return 'Disconnected'
+  if (state.requests[0]?.method === 'item/tool/requestUserInput') return 'Awaiting answer'
   if (state.requests.length) return 'Awaiting approval'
   if (state.talkStage) return state.talkStage
   if (state.speaking && !state.paused) return 'Speaking'

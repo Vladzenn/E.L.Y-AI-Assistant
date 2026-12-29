@@ -351,7 +351,7 @@ sealed partial class Desktop : Form
     void Connect()
     {
         Shutdown();
-        var info = new ProcessStartInfo(Resolve(), "app-server --listen stdio://")
+        var info = new ProcessStartInfo(Resolve(), "-c features.default_mode_request_user_input=true app-server --listen stdio://")
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -511,6 +511,10 @@ sealed partial class Desktop : Form
                     value=files;
                     break;
                 }
+                case "openLocalFile":
+                    var launch = LocalFileLink.Resolve(msg.GetProperty("data").GetString() ?? "");
+                    if (!testInstance) Process.Start(launch);
+                    break;
                 case "openLink":
                     var link = msg.GetProperty("data").GetString() ?? "";
                     if (link.Any(char.IsControl)) throw new ArgumentException("Invalid link.");

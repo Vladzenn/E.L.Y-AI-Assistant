@@ -540,6 +540,45 @@ option {
   justify-content: end;
   gap: 10px;
 }
+.questions {
+  border-color: var(--accent);
+}
+.questions fieldset {
+  min-width: 0;
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+.questions fieldset + fieldset {
+  margin-top: 18px;
+}
+.questions legend {
+  color: var(--accent);
+}
+.questions p {
+  margin: 4px 0 10px;
+}
+.questions fieldset button,
+.questions input {
+  display: block;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  padding: 9px 12px;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: inherit;
+}
+.questions small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.questions button[aria-pressed="true"] {
+  background: var(--tint);
+  border-color: var(--accent);
+}
 .entry {
   padding-block: 3px;
   overflow-wrap: anywhere;

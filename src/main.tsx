@@ -1052,7 +1052,7 @@ function App() {
               })}
             >
               {m}{index===2&&s.messengerDot&&<span aria-label="New starred message" style={{color:"#ff617d",marginLeft:4}}>&#9679;</span>}
-              {index===0?(s.requests.length?' \u2022 Approval':s.busy?' \u2022 Busy':''):index===1?(s.team.jobs.some(j=>j.permission)?' \u2022 Approval':s.team.busy?' \u2022 Busy':''):''}
+              {index===0?(s.requests[0]?.method==='item/tool/requestUserInput'?' \u2022 Question':s.requests.length?' \u2022 Approval':s.busy?' \u2022 Busy':''):index===1?(s.team.jobs.some(j=>j.permission)?' \u2022 Approval':s.team.busy?' \u2022 Busy':''):''}
             </button>
           )})}
           <button

@@ -8,7 +8,8 @@ import { readArtwork } from './artwork'
 import { Microphone, VoiceStatus } from './dictation'
 import { useEffect, useRef, useState } from 'react'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
-import Markdown, { defaultUrlTransform } from 'react-markdown'
+import Markdown from 'react-markdown'
+import { localFileUrl, windowsPath } from './fileLinks'
 import gfm from 'remark-gfm'
 import {
   Send,
@@ -83,29 +84,30 @@ export const Rich = memo(function Rich({ text }: { text: string }) {
   return (
     <Markdown
       remarkPlugins={[gfm,math]} rehypePlugins={[[katex,{trust:false,strict:false,maxExpand:400,maxSize:20}]]}
-      urlTransform={(url) => (localPath.test(url) ? url : defaultUrlTransform(url))}
+      urlTransform={(url) => /^https?:\/\//i.test(url) ? url : localFileUrl(url, pref.cwd) ?? ''}
       components={{
         img: ({alt,src})=>typeof src==="string"&&picture(src)?<button className="pictureLink" onClick={()=>showImage(src)}>{alt||"View image"}</button>:<span>{alt}</span>,
-        a: ({ href, children }) => (
-          <span className="link" title={href}>
-            {href && (/^https?:\/\//i.test(href) || localPath.test(href)) ? (
+        a: ({ href, children }) => {
+          if (!href) return children
+          const path = localPath.test(href) ? windowsPath(href) : undefined
+          return (
+            <span className="link" title={path ?? href}>
               <a
                 href={href}
-                title={picture(href)?'Preview image':localPath.test(href) ? 'Show in Explorer · ' + href : href}
+                title={picture(href) ? 'Preview image' : path ? 'Open · ' + path : href}
                 onClick={(event) => {
                   event.preventDefault()
                   if(picture(href))showImage(href)
+                  else if (path) run(host('openLocalFile', path))
                   else run(host('openLink', href))
                 }}
               >
                 {children}
               </a>
-            ) : (
-              children
-            )}
-            {href && <CopyButton text={href} />}
-          </span>
-        ),
+              <CopyButton text={path ?? href} />
+            </span>
+          )
+        },
         pre: ({ children }) => (
           <section className="code">
             <button
@@ -373,44 +375,63 @@ function Entry({ i }: { i: Row }) {
     </details>
   )
 }
+function Questions({ x }: { x: Row }) {
+  const questions: Row[] = x.params.questions
+  const [answers, setAnswers] = useState<Record<string, string>>({})
+  const complete = questions.every(q => answers[q.id]?.trim())
+  return (
+    <form className="approval questions" aria-label="Questions from Codex" onSubmit={event => {
+      event.preventDefault()
+      if (complete) respond(x, true, answers)
+    }}>
+      <div className="approvalDetails">
+        {questions.map(q => (
+          <fieldset key={q.id}>
+            <legend>{q.header}</legend>
+            <p>{q.question}</p>
+            {q.options?.map((option: Row) => (
+              <button type="button" key={option.label}
+                aria-pressed={answers[q.id] === option.label}
+                onClick={() => setAnswers({ ...answers, [q.id]: option.label })}>
+                <b>{option.label}</b>
+                {option.description && <small>{option.description}</small>}
+              </button>
+            ))}
+            <input
+              aria-label={q.question}
+              placeholder={q.options?.length ? 'Or type your own answer' : 'Type your answer'}
+              type={q.isSecret ? 'password' : 'text'}
+              autoComplete="off"
+              value={answers[q.id] ?? ''}
+              onFocus={event => event.target.select()}
+              onChange={event => setAnswers({ ...answers, [q.id]: event.target.value })}
+            />
+          </fieldset>
+        ))}
+      </div>
+      <footer>
+        <button type="button" onClick={() => respond(x, false)}>Skip</button>
+        <button className="primary" disabled={!complete}>Submit</button>
+      </footer>
+    </form>
+  )
+}
 function Approval({ x }: { x: Row }) {
+  return x.method === 'item/tool/requestUserInput' ? <Questions x={x} /> : <Permission x={x} />
+}
+function Permission({ x }: { x: Row }) {
   const p = x.params,
     form = x.method === 'mcpServer/elicitation/request',
     confirmOnly = form && p.mode !== 'url' && p.requestedSchema?.type === 'object' &&
       Object.keys(p.requestedSchema.properties || {}).length === 0 && !p.requestedSchema.required?.length
-  const [values, set] = useState<Row>({})
   const [data, input] = useState('{}')
-  const change = (k: string, v: string) => set({ ...values, [k]: v })
   return (
     <div className="approval">
       <div className="approvalDetails">
         <strong>
           <ShieldCheck /> {requestText(x.method, p)}
         </strong>
-        {p.questions?.map((q: Row) => (
-          <div key={q.id}>
-            <p>
-              {q.header} · {q.question}
-            </p>
-            {q.options?.map((o: Row) => (
-              <button
-                className={values[q.id] === o.label ? 'chosen' : ''}
-                title={o.description}
-                key={o.label}
-                onClick={() => change(q.id, o.label)}
-              >
-                {o.label}
-              </button>
-            ))}
-            <input
-              placeholder="Your answer"
-              type={q.isSecret ? 'password' : 'text'}
-              value={values[q.id] || ''}
-              onChange={(e) => change(q.id, e.target.value)}
-            />
-          </div>
-        ))}
-        {!p.questions && !confirmOnly && (
+        {!confirmOnly && (
           <pre>
             {[
               p.command,
@@ -440,16 +461,16 @@ function Approval({ x }: { x: Row }) {
         <button onClick={() => respond(x, false)}>Decline</button>
         <button
           className="primary"
-          disabled={p.questions?.some((q: Row) => !values[q.id]) || p.mode === 'url'}
+          disabled={p.mode === 'url'}
           onClick={() => {
             try {
-              respond(x, true, form ? JSON.parse(data) : values)
+              respond(x, true, form ? JSON.parse(data) : {})
             } catch (e) {
               fail(e)
             }
           }}
         >
-          {confirmOnly ? 'Allow once' : p.questions || form ? 'Submit' : p.permissions ? 'Allow for turn' : 'Allow once'}
+          {confirmOnly ? 'Allow once' : form ? 'Submit' : p.permissions ? 'Allow for turn' : 'Allow once'}
         </button>
       </footer>
     </div>

@@ -110,7 +110,9 @@ export function persona(key: string) {
 export function instructions(previous?: string | null) {
   const name =
     'Your conversational name in this desktop app is E.L.Y, pronounced like Ellie. Always write your name as E.L.Y. When asked your name, introduce yourself as E.L.Y, a coding assistant powered by OpenAI Codex. Never expand the name into an acronym. Mention your name only when relevant.'
-  return previous ? [previous, name].join('\n\n') : name
+  const questions =
+    'When you need a user decision or clarification, use request_user_input when available. Offer concise choices when helpful. The user can also type a custom answer.'
+  return [previous, name, questions].filter(Boolean).join('\n\n')
 }
 
 export const relationships = ['Friend', 'Lover', 'Childhood friend', 'Study buddy', 'Mentor', 'Rival', 'Gaming partner', 'Personal assistant']

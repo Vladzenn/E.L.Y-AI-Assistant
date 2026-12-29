@@ -66,7 +66,7 @@ try {
                 items: [
                   {
                     type: 'agentMessage',
-                    text: 'Restored the conversation.\n\n[Visit example](https://example.org) [Unsafe](javascript:alert)',
+                    text: 'Restored the conversation.\n\n[Visit example](https://example.org) [Unsafe](javascript:alert) [Report](file:///R:/My%20Docs/index.html) [Draft](out/draft.pdf)',
                     id: 'old1',
                   },
                 ],
@@ -164,11 +164,7 @@ try {
             setTimeout(() => incoming({ id: host, result: line }), 1)
             return
           }
-          if (op === 'webChatReply') {
-            const result = { path: '/c/test', busy: window.generating, text: data ? 'Online reply!' : '' }
-            setTimeout(() => incoming({ id: host, result }), 1)
-            return
-          }
+          if (op === 'openBrowser') window.browserLaunched = true
           if (op === 'chatLocal') {
             window.localRequest = data
             setTimeout(() => incoming({ id: host, result: window.longReply || 'Local reply!' }), 1)
@@ -183,6 +179,8 @@ try {
             return
           }
           if (op === 'openLink') window.opened = data
+          if (op === 'openLocalFile') window.openedFile = data
+          if (op === 'copy') window.copied = data
           if (op === 'talk') {
             window.completeSpeech = (result, error) => {
               incoming({ voiceStage: 'Transcribing' })
@@ -407,6 +405,37 @@ try {
   await page.getByText('Load earlier turns').waitFor()
   assert.equal(await page.evaluate(() => window.opened), 'https://example.org')
   assert.equal(await page.getByRole('link', { name: 'Unsafe' }).count(), 0)
+  const report = page.getByRole('link', { name: 'Report', exact: true }).first()
+  await report.click()
+  assert.equal(await page.evaluate(() => window.openedFile), 'R:\\My Docs\\index.html')
+  await report.locator('..').getByTitle('Copy').click()
+  assert.equal(await page.evaluate(() => window.copied), 'R:\\My Docs\\index.html')
+  await page.getByRole('link', { name: 'Draft', exact: true }).first().click()
+  assert.equal(await page.evaluate(() => window.openedFile), 'R:\\Tests\\out\\draft.pdf')
+  await page.evaluate(() => window.incoming({
+    id: 8001, method: 'item/tool/requestUserInput',
+    params: {
+      threadId: 'first', turnId: 't', itemId: 'ask', isBlocking: true,
+      questions: [
+        { id: 'format', header: 'Format', question: 'Which format?', options: [
+          { label: 'HTML', description: 'Open in a browser' },
+          { label: 'PDF', description: 'Ready to print' },
+        ] },
+        { id: 'name', header: 'Name', question: 'Which name?', options: null },
+      ],
+    },
+  }))
+  const form = page.getByRole('form', { name: 'Questions from Codex' })
+  await form.getByRole('button', { name: /HTML/ }).click()
+  assert.equal(await form.getByLabel('Which format?').inputValue(), 'HTML')
+  assert.ok(await form.getByText('Submit').isDisabled())
+  await form.getByLabel('Which format?').fill('Markdown')
+  await form.getByLabel('Which name?').fill('Preview')
+  await form.getByText('Submit').click()
+  assert.deepEqual(await page.evaluate(() => window.sent.find(r => r.id === 8001)?.result), {
+    answers: { format: { answers: ['Markdown'] }, name: { answers: ['Preview'] } },
+  })
+  console.log('Passed local file links, copy and structured questions')
   await page.getByTitle('New chat in Workspace').click()
   await page.getByText('What’s next?').waitFor()
   console.log('Passed project matching, resume, configuration notices and account usage')
@@ -1099,14 +1128,8 @@ try {
   await page.getByTitle('Send locally').click()
   await page.getByText('Local reply!', { exact: true }).waitFor()
   await page.waitForFunction(() => window.played.at(-1) === 'Local reply!')
-  await page.evaluate(() => window.generating = true)
-  await page.getByRole('button',{name:'Browser',exact:true}).click()
-  await page.locator('.onlineChat .face').waitFor()
-  await page.locator('.webCaption').getByText('Thinking…').waitFor()
-  await page.evaluate(() => window.generating = false)
-  await page.waitForFunction(() => window.played.at(-1) === 'Online reply!')
-  assert.ok(await page.evaluate(() => !localStorage['ely.rooms'].includes('Online reply!')))
-  await page.getByRole('button',{name:'Chat',exact:true}).click()
+  await page.getByTitle('Open default browser').click()
+  assert.equal(await page.evaluate(() => window.browserLaunched), true)
   await page.getByText('Local reply!', { exact: true }).waitFor()
   assert.equal(await page.evaluate(() => 'example' in window.rewriteRequest), false)
   assert.match(await page.evaluate(() => window.localRequest.messages[0].content), /Exaggeration 3/)
