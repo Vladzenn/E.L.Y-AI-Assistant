@@ -81,6 +81,7 @@ import {
   manage,
 } from './store'
 import { base, Dock, Workspace, CopyButton, Rich } from './workspace'
+import { DialogueChoices } from './dialogueChoices'
 import './main.css'
 function Mark() {
   return (
@@ -740,6 +741,9 @@ function Companion() {
             <ChevronRight />
           </button>
         </div>
+        {!pref.workplace && !s.requests.length && s.choicePrompt && (
+          <DialogueChoices key={s.choicePrompt.key} prompt={s.choicePrompt} />
+        )}
         <div key={entry?.key} className={'quote ' + (!entry ? 'muted' : '')}>
           {!pref.workplace&&s.opening
             ? 'Opening ' + s.opening.title + '…'

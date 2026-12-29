@@ -1,0 +1,54 @@
+.app .companion .dialogue:has(.dialogueChoices) {
+  height: clamp(195px, 38vh, 370px);
+}
+.dialogueChoices ~ .quote,
+.dialogueChoices ~ .leaf {
+  display: none;
+}
+.dialogueChoices {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 6px;
+}
+.choiceList {
+  overflow: auto;
+  flex: 1;
+  align-content: center;
+}
+.choiceList fieldset {
+  min-width: 0;
+  border: 0;
+  margin: 6px 0;
+  padding: 2px;
+}
+.choiceList legend {
+  font: var(--font)/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+.choiceList fieldset div, .choiceActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.choiceList fieldset button {
+  flex: 1 1 110px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  background: var(--tint);
+  color: inherit;
+}
+.choiceList fieldset button[aria-pressed=true] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 12px var(--tint);
+}
+.choiceList input {
+  width: 100%;
+  margin-top: 7px;
+}
+.dialogue .choiceActions button {
+  padding: 6px 14px;
+}

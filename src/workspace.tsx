@@ -265,6 +265,7 @@ function ImageViewEntry({ item }: { item: Row }) {
 }
 
 function Entry({ i }: { i: Row }) {
+  const [expanded, setExpanded] = useState(!!i.expanded)
   if(i.type==='exitedReviewMode'||i.type==='enteredReviewMode')return <article className="agent"><header>{i.type==='exitedReviewMode'?'Review findings':'Code review'}</header><Rich text={i.review||''}/></article>
   if (i.type === 'imageView') return <ImageViewEntry key={i.key || i.id} item={i} />
   if (i.type === 'imageGeneration') return <GeneratedImage i={i} />
@@ -327,9 +328,10 @@ function Entry({ i }: { i: Row }) {
   return (
     <details
       className={'event ' + (i.status === 'failed' || i.type === 'warning' ? 'warn' : '')}
-      open={i.expanded}
+      open={expanded}
       onToggle={(e) => {
         i.expanded = e.currentTarget.open
+        setExpanded(i.expanded)
       }}
     >
       <summary>
@@ -342,7 +344,7 @@ function Entry({ i }: { i: Row }) {
           <small>{i.exitCode != null ? 'Exit ' + i.exitCode : i.status}</small>
         )}
       </summary>
-      {cmd ? (
+      {!expanded ? null : cmd ? (
         <>
           <pre>
             {i.cwd}

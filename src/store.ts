@@ -261,6 +261,7 @@ export const state = {
   older: '' as string,
   items: rows(),
   requests: rows(),
+  choicePrompt: null as Row | null,
   history: rows(),
   limits: null as Row | null,
   pendingResume: null as PendingResume | null,
@@ -682,6 +683,7 @@ export function reset(next = '') {
     items: [],
     history: [],
     requests: [],
+    choicePrompt: null,
     older: '',
     draft: '',
     files: [],
@@ -817,7 +819,9 @@ export const canSend = () =>
   !state.talkStage &&
   !state.requests.length &&
   (!state.busy || !!state.turn)
-export async function send(spoken?: string) {
+export async function send(spoken?: string, answering?: Row) {
+  const prompt = state.choicePrompt
+  if (answering && answering !== prompt) return
   const text = (spoken ?? state.draft).trim()
   const files = spoken === undefined ? state.files : []
   if (!canSend() || (!text && !files.length)) return
@@ -833,6 +837,7 @@ export async function send(spoken?: string) {
         expectedTurnId: state.turn,
         input: inputs(text, files, selected()?.inputModalities?.includes('image') ?? true),
       })
+      if (state.choicePrompt === prompt) state.choicePrompt = null
       if (steeredThread === state.thread)
         window.dispatchEvent(new CustomEvent('steered', { detail: previous }))
       if (spoken === undefined) {
@@ -840,7 +845,7 @@ export async function send(spoken?: string) {
         state.files = []
       }
     } catch (error) {
-      if (spoken !== undefined) state.draft = [state.draft, spoken].filter(Boolean).join(' ')
+      if (spoken !== undefined && !answering) state.draft = [state.draft, spoken].filter(Boolean).join(' ')
       fail(error)
     } finally {
       state.loading = false
@@ -885,6 +890,7 @@ export async function send(spoken?: string) {
       input: inputs(text, files, selected()?.inputModalities?.includes('image') ?? true),
     })
     if (state.busy) state.turn = r.turn.id
+    if (state.choicePrompt === prompt) state.choicePrompt = null
     if (spoken === undefined) {
       state.draft = ''
       state.files = []
@@ -1050,6 +1056,12 @@ function record(item: Row, turn: string, completed = false, old = false) {
     if (!old) window.dispatchEvent(new CustomEvent('dialogue', { detail: entry }))
   }
   if (old) return
+  // Async choices arrive as ordinary messages. They have no JSON-RPC request
+  // ID and may still be answered after the originating turn finishes.
+  if (completed && !prev?.completed && row.type === 'agentMessage' && row.questions?.length) {
+    state.choicePrompt = row
+    notifyTask('Codex has a question.')
+  }
   if (
     completed &&
     !prev?.completed &&

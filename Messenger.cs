@@ -94,6 +94,8 @@ sealed partial class Desktop
             if(IsDisposed || messenger?.CoreWebView2 is not {} core)return;
             bool show=!messengerBounds.IsEmpty;
             bool monitor=!show && (CallOptions.background || watchedThread.Length>0 || priorityFiles.Count>0 || messengerWindows.Count>0);
+            // Keep alert monitoring alive while asking WebView2 to release caches.
+            ViewMemory(core, show || messengerWindows.Count > 0);
             core.IsMuted=!show && !CallOptions.background;
             if(!show) messenger.Visible=false;
             if(core.IsSuspended && (show || monitor))core.Resume();
